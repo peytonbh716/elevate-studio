@@ -1,0 +1,107 @@
+'use strict';
+/* Pages for people without a login: a client's portal, a studio's booking page. (Public forms have their own small page: form-page.js.)
+   They reuse the same screens as the studio's client preview; every action is sent to the server, which checks it and replies with fresh data. */
+(function () {
+  const PAGE = document.body.dataset.page, KEY = decodeURIComponent(location.pathname.split('/')[2] || ''), OPS = [];
+  const content = () => document.getElementById('content');
+  async function pub(method, url, body) {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || 'That did not work. Try again.'), { status: r.status });
+    return j;
+  }
+  const fail = e => { content().innerHTML = `<div class="doc">${empty(e.status === 404 ? 'This link is not active' : 'Something went wrong', e.message)}</div>`; };
+  save = () => { };
+  go = () => render();
+  const head = () => (applyLook(S.settings && S.settings.studio && S.settings.studio.look), '') + (() => { const br = (S.settings.custom || {}).brand || (S.settings.studio || {}).brand || {}, logo = brandImg(br.logo), fav = document.getElementById('fav'); if (fav && brandImg(br.icon)) fav.href = brandImg(br.icon);
+    return `<div class="pub-head">${logo ? `<img class="brand-logo" src="${esc(logo)}" alt="${esc(S.settings.studio.name)}">` : `<div class="brand-mark">${esc((S.settings.studio.name || 'S').trim().charAt(0).toUpperCase())}</div><b style="font-family:var(--font-display);font-size:17px">${esc(S.settings.studio.name)}</b>`}</div>`; })();
+
+  /* ---------- portal ---------- */
+  if (PAGE === 'portal') {
+    const base = '/api/public/portal/' + encodeURIComponent(KEY);
+    PORTAL_FILES_BASE = base + '/files';
+    render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || ''; content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}</div>`; afterRender(); };
+    selectProposal = (pr, packageId, addonIds) => { OPS.push({ op: 'select', id: pr.id, packageId, addonIds }); };
+    signContract = (c, sig) => { OPS.push({ op: 'sign', id: c.id, sig }); };
+    payPart = (inv, partId) => { OPS.push({ op: 'payTest', invoiceId: inv.id, partId }); };
+    submitForm = (fs, answers) => { OPS.push({ op: 'form', id: fs.id, answers }); };
+    receiveMessage = (p, body) => { OPS.push({ op: 'message', body }); };
+    bookAppt = (type, date, slot, who) => { OPS.push({ op: 'book', typeId: type.id, date, slot, notes: who.notes || '', answers: who.answers || [] }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
+    commit = async () => {
+      const ops = OPS.splice(0); if (!ops.length) return render();
+      try { const r = await pub('POST', base + '/ops', { ops }); S = r.state; if (r.error) { toast(r.error, 'bad'); closeModal(); if (PD.doc && PD.doc.kind === 'proposal') { const pr = S.proposals.find(x => x.id === PD.doc.id), c = pr && S.contracts.find(x => x.id === pr.contractId); PD.step = !pr || pr.status !== 'accepted' ? Math.min(PD.step, 1) : c && c.clientSig ? 3 : 2; } } }
+      catch (e) { toast(e.message, 'bad'); }
+      render();
+    };
+    const openDoc = ACT['portal.doc'];
+    // Recording that a document was opened must never redraw the page: the client may already be typing.
+    ACT['portal.doc'] = d => { pub('POST', base + '/ops', { ops: [{ op: 'viewed', kind: d.kind, id: d.id }] }).catch(() => { }); openDoc(d); };
+    ACT['portal.stripe'] = async (d, el) => {
+      const box = document.getElementById('ap-consent'), save = d.provider === 'stripe' && !!(box && box.checked);
+      el.disabled = true; el.innerHTML = '<span class="spin"></span> Opening secure checkout';
+      try { const r = await pub('POST', base + '/checkout', { invoiceId: d.inv, partId: d.part, provider: d.provider || 'stripe', save }); location.href = r.url; }
+      catch (e) { toast(e.message, 'bad'); render(); }
+    };
+    ACT['portal.autopayOff'] = () => { OPS.push({ op: 'autopayOff' }); toast('Automatic payments are off'); commit(); };
+    (async () => {
+      try {
+        const qs = new URLSearchParams(location.search), back = qs.get('paid') ? { session: qs.get('paid') } : qs.get('pp') && qs.get('token') ? { paypal: qs.get('token') } : qs.get('sq') ? { square: qs.get('sq') } : null;
+        if (back) { try { const r = await pub('POST', base + '/confirm', back); S = r.state; const ok = r.result === 'paid' || r.result === 'already'; toast(ok ? 'Payment received. Thank you!' : 'We could not confirm that payment yet. The studio will follow up.', ok ? '' : 'bad'); } catch (e) { toast(e.message, 'bad'); } history.replaceState(null, '', location.pathname); }
+        if (!S.projects || !S.projects.length) S = (await pub('GET', base)).state;
+        render();
+        // Files the studio shared with this client arrive after the page is up.
+        pub('GET', base + '/files').then(r => { if (r.files && r.files.length) { PORTAL_FILES.splice(0, PORTAL_FILES.length, ...r.files); render(); } }).catch(() => { });
+      } catch (e) { fail(e); }
+    })();
+  }
+
+  /* ---------- booking page ----------
+     /book/<studio>                    every event type that is on
+     /book/<studio>/<event-type>       one event type (also how a hidden type is reached)
+     /book/<studio>/change/<token>     the link in a confirmation email: move or cancel that booking
+     Add ?embed=1 when it sits inside another website; name, email and ad tracking in the address are picked up. */
+  if (PAGE === 'book') {
+    const seg = location.pathname.split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } }), CHANGE = seg[3] === 'change' ? (seg[4] || '') : '', TYPE = CHANGE ? '' : (seg[3] || '');
+    const qs = new URLSearchParams(location.search), EMBED = qs.get('embed') === '1', url = '/api/public/book/' + encodeURIComponent(KEY), api = url + '?' + new URLSearchParams(CHANGE ? { change: CHANGE } : TYPE ? { type: TYPE } : {}).toString();
+    const KEEP = /^(utm_source|utm_medium|utm_campaign|utm_content|utm_term|fbclid|gclid|msclkid|ttclid)$/;
+    qs.forEach((v, k) => { if (KEEP.test(k) && v) BK.track[k] = String(v).slice(0, 300); });
+    if (qs.get('_page')) BK.track.page_url = qs.get('_page').slice(0, 300); if (qs.get('_ref')) BK.track.referrer = qs.get('_ref').slice(0, 300);
+    const hs = new URLSearchParams(location.hash.slice(1));   // a form's calendar step passes these after the #, which is never sent to a server
+    BK.pre = { name: (qs.get('name') || hs.get('name') || '').slice(0, 120), email: (qs.get('email') || hs.get('email') || '').slice(0, 200) };
+    if (EMBED) document.body.classList.add('embed');
+    let mine = null, picking = false;
+    const tell = msg => { if (EMBED && window.parent !== window) try { window.parent.postMessage(msg, '*'); } catch (e) { /* not inside a frame */ } };
+    const sized = () => tell({ crmBookHeight: Math.ceil(document.documentElement.scrollHeight) });
+    const reset = () => { const t = TYPE && S.settings.sessionTypes.find(x => x.slug === TYPE); Object.assign(BK, { type: mine ? mine.typeId : t ? t.id : null, only: !!(t || mine), date: null, month: '', pid: '', move: null, done: null }); };
+    const mineBody = () => {
+      const when = `${fmtLong(mine.start.slice(0, 10))} at ${hm12(hm(mine.start.slice(11)))}`;
+      if (mine.status !== 'confirmed') return `<h1>This booking was cancelled</h1><p class="muted" style="margin:8px 0 14px">${esc(mine.title)}, ${esc(when)}.</p><a class="btn primary" href="/book/${encodeURIComponent(KEY)}">Book a new time</a>`;
+      if (picking) return `<h1>Pick a new time</h1><p class="muted" style="margin:6px 0 14px">Now: ${esc(when)}</p>${bookingBody()}<div class="row" style="margin-top:14px"><button class="btn ghost" data-act="bk.keep">Keep my time</button></div>`;
+      return `<h1>Your booking</h1><p style="margin:10px 0 16px"><b>${esc(mine.title)}</b><br>${esc(when)}<br>${esc(mine.location || '')}</p><div class="row"><button class="btn primary" data-act="bk.pick">Pick a new time</button><button class="btn danger" data-act="bk.cancelAsk">Cancel this booking</button></div>`;
+    };
+    render = () => {
+      document.title = 'Book with ' + S.settings.studio.name;
+      const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">A confirmation is on its way to your email.</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
+      content().innerHTML = `${head()}<div class="doc book-doc">${body}</div>`; sized();
+    };
+    openBooking = () => { if (!OPS.length) render(); };   // while a booking is on its way to the server, wait for the answer before showing it
+    ACT['bk.pick'] = () => { picking = true; Object.assign(BK, { type: mine.typeId, only: true, move: mine.id, date: null, month: '', done: null }); render(); };
+    ACT['bk.keep'] = () => { picking = false; BK.move = null; render(); };
+    ACT['bk.cancelAsk'] = () => openModal('Cancel this booking?', `<p>Your time will be given up. You can book a new one any time.</p><div class="modal-foot"><button class="btn" data-act="modal.close">Keep my booking</button><button class="btn danger" data-act="bk.cancel">Cancel my booking</button></div>`, { noFocus: true });
+    ACT['bk.cancel'] = async () => { closeModal(); try { const r = await pub('POST', url, { change: CHANGE, action: 'cancel' }); S = r.state; mine = S.mine || mine; if (r.error) toast(r.error, 'bad'); else toast('Your booking is cancelled'); } catch (e) { toast(e.message, 'bad'); } render(); };
+    bookAppt = (type, date, slot, who) => { OPS.push({ typeId: type.id, type: TYPE, date, slot, name: who.name, email: who.email, notes: who.notes || '', answers: who.answers || [], tracking: who.tracking || {} }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
+    moveAppt = (a, date, slot) => { const t = S.settings.sessionTypes.find(x => x.id === a.typeId); OPS.push({ change: CHANGE, action: 'move', date, slot }); return Object.assign(a, { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + (t ? t.duration : 30))}` }); };
+    commit = async () => {
+      const op = OPS.pop(); OPS.length = 0; if (!op) return render();
+      const done = BK.done; BK.done = null; closeModal();
+      try {
+        const r = await pub('POST', url, op); S = r.state; if (S.mine) mine = S.mine;
+        if (r.error) { toast(r.error, 'bad'); BK.date = null; }
+        else { BK.done = done; picking = false; BK.move = null; tell({ crmBooked: true }); const go = done && done.type && /^https?:\/\//i.test(done.type.redirect || '') ? done.type.redirect : ''; if (go) { render(); return setTimeout(() => { if (EMBED) tell({ crmBookRedirect: go }); else location.href = go; }, 900); } }
+      } catch (e) { toast(e.message, 'bad'); }
+      render();
+    };
+    window.addEventListener('resize', sized);
+    pub('GET', api).then(r => { S = r.state; mine = S.mine || null; reset(); render(); }).catch(fail);
+  }
+})();

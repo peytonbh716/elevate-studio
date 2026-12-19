@@ -1,0 +1,361 @@
+'use strict';
+/* Shell, routing, dialogs and small HTML builders shared by every view. */
+const ACT = {}, FORM = {}, CHG = {}, VIEWS = {};
+const ICON = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20H10v-6h4v6h4.5V9.5"/>',
+  pipeline: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="6.5" rx="1.4"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  messages: '<path d="M4.5 4.5h15A1.5 1.5 0 0 1 21 6v9a1.5 1.5 0 0 1-1.5 1.5H12l-5 4v-4H4.5A1.5 1.5 0 0 1 3 15V6a1.5 1.5 0 0 1 1.5-1.5z"/>',
+  money: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.4c-.4-.9-1.4-1.5-2.8-1.5-1.6 0-2.8.8-2.8 2 0 2.8 5.7 1.2 5.7 4.1 0 1.2-1.2 2.1-2.9 2.1-1.5 0-2.6-.6-3-1.6M12 6v1.9M12 16.1V18"/>',
+  setup: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'
+};
+const icon = k => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+/* Six places. Each one lists the screens inside it, shown as tabs across the top of the page. */
+const NAV = [
+  ['home', 'Home', [['dashboard', 'Dashboard'], ['tasks', 'Tasks']]],
+  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
+  ['calendar', 'Calendar', [['calendar', 'Calendar'], ['scheduler', 'Scheduler']]],
+  ['messages', 'Emails', [['inbox', 'Emails']]],
+  ['money', 'Finances', [['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
+  ['setup', 'Setup', [['setup-home', 'All setup'], ['forms', 'Forms'], ['workflows', 'Workflows'], ['templates', 'Templates'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
+];
+if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
+const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit']);
+const sectionOf = r => r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' ? NAV.find(g => g[0] === 'setup') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
+const tabKey = t => TAB_ALIAS[t] || t;
+
+/* ---------- builders ---------- */
+const pill = (text, tone = '') => `<span class="pill ${tone}">${esc(text)}</span>`;
+const TONE = { draft: '', sent: 'info', viewed: 'info', accepted: 'good', signed: 'warn', countersigned: 'good', paid: 'good', partial: 'accent', overdue: 'bad', submitted: 'good', logged: '', queued: 'warn', sending: 'info', failed: 'bad', received: 'accent', confirmed: 'good', cancelled: '' };
+const LABEL = { signed: 'Signed, needs countersign', countersigned: 'Fully signed', partial: 'Partly paid', logged: 'Logged, not delivered', queued: 'Waiting for approval', sent: 'Sent' };
+const statusPill = s => pill(LABEL[s] || s.charAt(0).toUpperCase() + s.slice(1), TONE[s] || '');
+function dateBlock(ds) {
+  if (!ds) return '<div class="dateblock tbd" aria-label="Date not set"><i>Date</i><b>TBD</b></div>';
+  const d = pd(ds); return `<div class="dateblock" aria-label="${esc(fmtD(ds))}"><i>${d.toLocaleDateString('en-US', { month: 'short' })}${d.getFullYear() === new Date().getFullYear() ? '' : ' ’' + String(d.getFullYear()).slice(2)}</i><b>${d.getDate()}</b></div>`;
+}
+const opts = (list, val) => list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
+const fld = (label, name, val = '', o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><input id="f-${esc(o.id || name)}" name="${esc(name)}" type="${o.type || 'text'}" value="${esc(val)}" ${o.req ? 'required' : ''} ${o.attrs || ''}>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
+const sel = (label, name, list, val, o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><select id="f-${esc(o.id || name)}" name="${esc(name)}" ${o.attrs || ''}>${o.blank != null ? `<option value="">${esc(o.blank)}</option>` : ''}${opts(list, val)}</select>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
+const area = (label, name, val = '', o = {}) => `<label class="field ${o.full === false ? '' : 'full'}"><span>${esc(label)}</span><textarea id="f-${esc(o.id || name)}" name="${esc(name)}" ${o.req ? 'required' : ''} style="min-height:${o.h || 90}px" ${o.attrs || ''}>${esc(val)}</textarea>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
+const chk = (label, name, on, o = {}) => `<label class="check"><input type="checkbox" id="f-${esc(o.id || name)}" name="${esc(name)}" value="${esc(o.value || '1')}" ${on ? 'checked' : ''} ${o.attrs || ''}><span>${label}</span></label>`;
+const foot = (label = 'Save', extra = '') => `<div class="modal-foot">${extra}<button type="button" class="btn" data-act="modal.close">Cancel</button><button class="btn primary">${esc(label)}</button></div>`;
+/* Small drawings that give empty pages and Setup some character. Each is a glass panel with one bright line drawing on it.
+   The colours come from the look (--i1, --i2, --i3 in app.css), so every look gets its own version. */
+const ILLO = {
+  board: '<rect x="14" y="20" width="26" height="56" rx="7"/><rect x="47" y="20" width="26" height="40" rx="7"/><rect x="80" y="20" width="26" height="26" rx="7"/><path class="il" d="M21 32h12M21 41h8M54 32h12M54 41h8M87 32h12"/>',
+  mail: '<rect x="18" y="24" width="84" height="52" rx="10"/><path class="il" d="M26 34l34 24 34-24"/><circle class="id" cx="96" cy="26" r="7"/>',
+  chat: '<rect x="14" y="18" width="62" height="38" rx="12"/><rect x="46" y="46" width="60" height="34" rx="12"/><path class="il" d="M26 32h34M26 42h20M58 60h34M58 69h18"/>',
+  cal: '<rect x="20" y="20" width="80" height="60" rx="10"/><path class="il" d="M20 36h80M38 14v12M82 14v12"/><circle class="id" cx="44" cy="52" r="4"/><circle class="id" cx="60" cy="52" r="4"/><circle class="id" cx="76" cy="66" r="4"/>',
+  check: '<rect x="22" y="16" width="76" height="66" rx="10"/><path class="il" d="M34 34l6 6 10-11M34 58l6 6 10-11M60 37h26M60 61h20"/>',
+  money: '<rect x="16" y="26" width="88" height="50" rx="10"/><circle class="il" cx="60" cy="51" r="13"/><path class="il" d="M60 43v16M55 47c0-5 10-5 10 0s-10 3-10 8 10 5 10 0"/>',
+  doc: '<rect x="28" y="12" width="64" height="74" rx="9"/><path class="il" d="M40 30h40M40 42h40M40 54h24M42 72c6-8 10 4 16-2s8-4 14 0"/>',
+  people: '<rect x="14" y="18" width="92" height="62" rx="12"/><circle class="il" cx="46" cy="42" r="9"/><path class="il" d="M28 68c2-11 10-15 18-15s16 4 18 15"/><circle class="il" cx="78" cy="44" r="7"/><path class="il" d="M70 60c6-3 18-2 22 8"/>',
+  chart: '<rect x="16" y="16" width="88" height="64" rx="10"/><path class="il" d="M30 64l16-16 12 9 24-25"/><circle class="id" cx="82" cy="32" r="5"/>',
+  flow: '<rect x="12" y="34" width="28" height="28" rx="8"/><rect x="46" y="12" width="28" height="28" rx="8"/><rect x="46" y="56" width="28" height="28" rx="8"/><rect x="80" y="34" width="28" height="28" rx="8"/><path class="il" d="M40 44l6-12M40 52l6 12M74 26l6 14M74 70l6-14"/>',
+  brush: '<rect x="18" y="18" width="84" height="60" rx="12"/><circle class="id" cx="40" cy="40" r="7"/><circle class="il" cx="62" cy="36" r="7"/><circle class="il" cx="82" cy="46" r="7"/><path class="il" d="M32 64h56"/>',
+  plug: '<rect x="18" y="20" width="36" height="56" rx="10"/><rect x="66" y="20" width="36" height="56" rx="10"/><path class="il" d="M54 40h12M54 56h12"/><circle class="id" cx="36" cy="48" r="5"/><circle class="id" cx="84" cy="48" r="5"/>',
+  gear: '<rect x="18" y="16" width="84" height="64" rx="12"/><path class="il" d="M32 34h56M32 48h56M32 62h56"/><circle class="id" cx="48" cy="34" r="5"/><circle class="id" cx="74" cy="48" r="5"/><circle class="id" cx="42" cy="62" r="5"/>',
+  pulse: '<rect x="16" y="20" width="88" height="56" rx="12"/><path class="il" d="M26 50h16l8-16 12 30 9-20 5 6h18"/>',
+  spark: '<rect x="24" y="16" width="72" height="64" rx="14"/><path class="il" d="M60 30v36M42 48h36M48 36l24 24M72 36L48 60"/>'
+};
+// One shared colour run for every drawing's lines, taken from the look's three colours.
+if (typeof document !== 'undefined' && !document.getElementById('illo-run')) document.addEventListener('DOMContentLoaded', () => { if (!document.getElementById('illo-run')) document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="illo-run" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="110" y2="96"><stop offset="0" style="stop-color:var(--i1,var(--accent))"/><stop offset=".5" style="stop-color:var(--i2,var(--accent))"/><stop offset="1" style="stop-color:var(--i3,var(--accent))"/></linearGradient></defs></svg>'); });
+const illo = (kind, size) => `<svg class="illo" viewBox="0 0 120 96" width="${size || 120}" height="${Math.round((size || 120) * 0.8)}" aria-hidden="true">${ILLO[kind] || ILLO.spark}</svg>`;
+const ILLO_FOR = { dashboard: 'chart', tasks: 'check', pipeline: 'board', leads: 'board', contacts: 'people', documents: 'doc', 'client-view': 'people', calendar: 'cal', scheduler: 'cal', inbox: 'mail', texts: 'chat', list: 'mail', invoices: 'money', expenses: 'money', reports: 'chart', hub: 'people', forms: 'doc', workflows: 'flow', templates: 'doc', customize: 'brush', connections: 'plug', 'studio-settings': 'gear', status: 'pulse' };
+const ILLO_TAB = { emails: 'mail', texts: 'chat', files: 'doc', day: 'cal', deliverables: 'check', tasks: 'check' };
+// An empty spot on a page: a small drawing, a title, one line. The drawing follows the page unless one is named.
+const empty = (title, text, kind) => `<div class="empty">${illo(kind || (V.route === 'project' ? ILLO_TAB[V.tab] : ILLO_FOR[V.route]) || 'spark', 96)}<b>${esc(title)}</b>${esc(text || '')}</div>`;
+const projLink = p => p ? `<a href="#project-${p.id}" data-act="go" data-to="project-${p.id}">${esc(p.name)}</a>` : '<span class="muted">No project</span>';
+function formVals(f) {
+  const out = {}; const fd = new FormData(f);
+  for (const [k, v] of fd.entries()) { if (k.endsWith('[]')) (out[k.slice(0, -2)] = out[k.slice(0, -2)] || []).push(v); else out[k] = typeof v === 'string' ? v.trim() : v; }
+  return out;
+}
+
+/* ---------- toast + modal ---------- */
+function toast(text, tone = '') { const t = document.createElement('div'); t.className = 'toast ' + tone; t.textContent = text; t.setAttribute('role', 'status'); $('#toasts').appendChild(t); setTimeout(() => t.remove(), tone === 'bad' ? 7000 : 3200); }
+function openModal(title, body, o = {}) {
+  const r = $('#modal-root');
+  r.innerHTML = `<div class="modal ${o.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
+  r.classList.add('open'); r.scrollTop = 0;
+  if (typeof applyWords === 'function') applyWords(r);
+  const f = r.querySelector('input:not([type=hidden]):not([type=checkbox]),textarea,select'); if (f && !o.noFocus) try { f.focus({ preventScroll: true }); } catch (e) { }
+}
+function closeModal() { const r = $('#modal-root'); r.classList.remove('open'); r.innerHTML = ''; }
+ACT['modal.close'] = closeModal;
+function confirmModal(title, text, act, data = {}, label = 'Confirm') {
+  if (UNDO_ASKED.has(act) && typeof ACT[act] === 'function') return undoable('undo.del', null, () => ACT[act](data));   // removed at once, with Undo, instead of a question
+  const d = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ');
+  openModal(title, `<p>${esc(text)}</p><div class="modal-foot"><button class="btn" data-act="modal.close">Cancel</button><button class="btn primary" data-act="${act}" ${d}>${esc(label)}</button></div>`, { noFocus: true });
+}
+function showCopyModal(filename, data) {
+  openModal(filename, `<p class="small muted" style="margin-bottom:8px">Saving files is not available in this view. Copy the contents instead.</p><textarea class="inp" id="copy-area" style="min-height:260px;font:12px/1.4 ui-monospace,monospace" readonly>${esc(data)}</textarea><div class="modal-foot"><button class="btn primary" data-act="copy" data-from="copy-area">Copy</button></div>`, { wide: true, noFocus: true });
+}
+ACT.copy = d => { const el = d.from ? document.getElementById(d.from) : null; const text = el ? (el.value ?? el.textContent) : d.text; try { navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Copy was blocked. Select the text and copy it by hand.', 'bad')); } catch (e) { toast('Copy was blocked. Select the text and copy it by hand.', 'bad'); } };
+
+/* ---------- routing ---------- */
+function parseHash() {
+  const h = (location.hash || '').replace(/^#/, '');
+  if (h.startsWith('project-') && proj(h.slice(8))) return { route: 'project', id: h.slice(8) };
+  const first = !h && S && S.settings && (S.settings.custom || {}).start;   // the studio can choose which page opens first
+  return { route: ROUTES.includes(h) && h !== 'project' ? h : (ROUTES.includes(first) ? first : 'dashboard'), id: null };
+}
+// A page outside this person's role (a role the owner made in Settings, Team) opens Home instead.
+const roleStops = to => typeof roleBlocks === 'function' && roleBlocks(sectionOf(to.startsWith('project-') ? 'project' : to)[0]);
+function go(to, opt) {
+  if (roleStops(to)) to = 'dashboard';
+  if (V.route === 'project' && V.id) (V.tabMem = V.tabMem || {})[V.id] = V.tab;   // so the Back button returns to the tab that was open
+  if ((to === 'form-edit' || to === 'proposal-edit' || to === 'client-view') && V.route !== to) V.cameFrom = { to: V.route === 'project' ? 'project-' + V.id : V.route, tab: V.tab };
+  document.body.classList.remove('tools-open');
+  const prev = V.route + '|' + V.id;
+  if (typeof czReveal === 'function') czReveal(to);   // a page that was switched off comes back the first time it is opened
+  if (to.startsWith('project-')) { V.route = 'project'; V.id = to.slice(8); } else { V.route = to; V.id = null; }
+  V.mode = V.route === 'client-view' ? 'client' : 'studio';
+  if (prev !== V.route + '|' + V.id && V.route === 'project') V.tab = V.tabNext || 'overview';
+  if (prev !== V.route + '|' + V.id) V.homeIn = true;   // the Home page plays its opening once each time it is opened
+  V.tabNext = null;
+  try { if (location.hash !== '#' + to) { if (opt && opt.replace && history.replaceState) history.replaceState(null, '', '#' + to); else location.hash = to; } } catch (e) { }
+  render();
+}
+// Leaving an editor or a preview: back to the page it was opened from, and the editor does not stay in the Back history.
+function goBackOr(fallback, tab) { const f = V.cameFrom; V.cameFrom = null; if (f && f.to && !['form-edit', 'proposal-edit', 'client-view'].includes(f.to)) { V.tabNext = f.tab || null; go(f.to, { replace: true }); if (f.tab && V.route === 'project') { V.tab = tabKey(f.tab); render(); } return; } if (tab) V.tabNext = tab; go(fallback, { replace: true }); }
+ACT.go = d => { const t = d.tab && tabKey(d.tab); if (t) V.tabNext = t; go(d.to); if (t) { V.tab = t; render(); } };
+ACT.tab = d => { V.tab = tabKey(d.tab); render(); };
+window.addEventListener('hashchange', () => { const r = parseHash(); if (roleStops(r.route)) return go('dashboard'); if (r.route !== V.route || r.id !== V.id) { V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio'; if (r.route === 'project') V.tab = (V.tabMem || {})[r.id] || 'overview'; render(); } });
+
+/* ---------- shell ---------- */
+function navCounts() {
+  const td = today();
+  return {
+    inbox: S.messages.filter(m => (m.dir === 'in' && !m.read) || m.status === 'queued').length,
+    tasks: S.tasks.filter(t => !t.done && t.due && t.due <= td).length,
+    pipeline: activeProjects().filter(p => p.stage === 'inquiry' && !p.firstResponseAt).length
+  };
+}
+// The logo is type, not a picture, so each theme can draw it its own way.
+const ELEVATE_LOGO = '<div class="logo" role="img" aria-label="Elevate, by Peyton Helm"><span class="logo-word" aria-hidden="true">Elevate</span><span class="logo-by" aria-hidden="true">by Peyton Helm</span></div>';
+/* ---------- phones ----------
+   A phone shows four sections in the bottom bar and a "More" button for the rest. These pieces are hidden on a computer
+   (the "phone" block at the end of app.css), so the desktop layout does not change. */
+ICON.more = '<circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/>';
+function navMore(list, sec, counts) {
+  const rest = list.slice(4); if (!rest.length) return ''; const here = rest.some(s => s[0] === sec[0]), n = rest.reduce((t, s) => t + s[2].reduce((u, x) => u + (counts[x[0]] || 0), 0), 0);
+  return `<a href="#more" class="nav-more ${here ? 'on' : ''}" data-act="nav.more" ${here ? 'aria-current="page"' : ''}>${icon('more')}<span>More</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
+}
+ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(4);
+  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
+ACT['nav.pick'] = (d, el, e) => { if (e) e.preventDefault(); closeModal(); go(d.to); };
+// On a phone, long lists of choices stay folded until asked for: a card's extra rows (data-more) and a page's filters.
+ACT['ui.more'] = (d, el) => { const box = el.closest('[data-more]'); if (box) { const open = box.classList.toggle('open'); el.textContent = open ? 'Show less' : el.dataset.label; } };
+ACT['ui.tools'] = (d, el) => { const open = document.body.classList.toggle('tools-open'); el.textContent = open ? 'Hide filters' : (d.label || 'Filters'); if (V.route === 'pipeline') render(); };
+function renderShell() {
+  $('#app').innerHTML = `
+  <aside class="rail" id="rail"><div class="brand" id="brand"></div>
+    <nav class="nav" id="nav" aria-label="Main"></nav><div class="rail-foot" id="rail-foot"></div></aside>
+  <div class="main"><div id="banners"></div>
+    <div class="topbar"><div class="search"><input id="search" type="search" placeholder="Search, or type what you want to do" autocomplete="off" aria-label="Search everything, or type a command" title="Search or jump anywhere (Ctrl K or /)"><div id="search-pop" class="search-pop hide"></div></div>
+      <button class="btn primary" data-act="quick.open" id="quick-btn" aria-haspopup="dialog"><span aria-hidden="true">+</span> New</button></div>
+    <main class="content" id="content"></main></div>`;
+}
+let lastKey = '';
+function render() {
+  applyLook(S.settings && S.settings.studio && S.settings.studio.look);
+  if (typeof ensureStages === 'function' && S.settings && S.settings.stages && ensureStages()) save();
+  if (typeof ensureTypes === 'function' && S.settings && S.settings.sessionTypes && ensureTypes()) save();
+  const c = $('#content'); if (!c) return;
+  const key = [V.route, V.id, V.tab, V.mode].join('|'); const keep = key === lastKey ? c.scrollTop : 0; lastKey = key;
+  const counts = navCounts();
+  { const br = (S.settings.custom || {}).brand || {}, name = S.settings.studio.name || 'Your studio', box = $('#brand');   // the Elevate logo, drawn by the theme (app.css, "the logo"), then the studio this is
+    // On a hosted CRM the name is a button: one login can hold several businesses, each with its own leads, pipeline and numbers.
+    box.innerHTML = HOSTED && typeof bizMenu === 'function' ? `${ELEVATE_LOGO}<button type="button" class="logo-studio biz" id="biz-btn" data-act="biz.menu" title="Switch business" aria-haspopup="dialog"><span>${esc(name)}</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>` : `${ELEVATE_LOGO}<div class="logo-studio" title="${esc(name)}">${esc(name)}</div>`;
+    const fav = document.getElementById('fav'); if (fav) fav.href = brandImg(br.icon) || '/icon-192.png'; }
+  const navList = typeof navNow === 'function' ? navNow() : NAV, sec0 = sectionOf(V.route), sec = navList.find(s => s[0] === sec0[0]) || sec0;
+  if (typeof applyCustom === 'function') applyCustom();
+  $('#nav').innerHTML = navList.map(([k, l, items]) => { const n = items.reduce((t, x) => t + (counts[x[0]] || 0), 0); return `<a href="#${items[0][0]}" data-act="go" data-to="${items[0][0]}" class="${sec[0] === k ? 'on' : ''}" ${sec[0] === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`; }).join('') + navMore(navList, sec, counts);
+  const sub = V.route !== 'project' && V.route !== 'form-edit' && V.route !== 'workflow-edit' && V.route !== 'proposal-edit' && sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${sec[2].map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
+  $('#rail-foot').innerHTML = (CAP.storage === 'server' ? '' : `<span>${esc(storageLabel())}</span>`) + (CREDIT.text ? (/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : `<span>${esc(CREDIT.text)}</span>`) : '');
+  $('#banners').innerHTML = (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
+    + (CAP.storage === 'memory' ? `<div class="banner info">This view cannot store data, so changes disappear when you close it.</div>` : '')
+    + (typeof hostedBanners === 'function' ? hostedBanners() : '')
+    + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
+  let html;
+  try { html = (VIEWS[V.route] || VIEWS.dashboard)(); } catch (e) { console.error(e); html = `<div class="card">${empty('This screen hit a problem', e.message)}</div>`; }
+  c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', sub) : sub + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
+  const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
+  if (V.route === 'form-edit' && typeof fbPreview === 'function') fbPreview();
+  if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
+  if (typeof homeAfter === 'function') homeAfter();
+  if (typeof applyWords === 'function') applyWords(document.getElementById('app'));
+  if (typeof afterRender === 'function') afterRender();
+}
+function commit() { tick(); save(); render(); }
+
+/* ---------- global events ---------- */
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal-root') return closeModal();
+  const el = e.target.closest('[data-act]'); if (!el) { $('#search-pop')?.classList.add('hide'); return; }
+  if (el.tagName === 'A' || e.target.closest('a[href^="#"]')) e.preventDefault();   // a button inside a linked card must not also follow the link
+  const inner = e.target.closest('input,select,textarea,label,a[target]'); if (inner && inner !== el && el.contains(inner)) return;
+  const fn = ACT[el.dataset.act]; if (fn) undoable(el.dataset.act, el, () => busyWhile(el, fn(el.dataset, el, e)));
+});
+document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const fn = FORM[f.dataset.form]; if (fn) busyWhile(e.submitter, fn(formVals(f), f, e.submitter)); });
+document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el.type === 'checkbox' ? el.checked : el.value, el.dataset, el); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); $('#search-pop')?.classList.add('hide'); } });
+document.addEventListener('input', e => {
+  if (e.target.id !== 'search') return;
+  const q = e.target.value.trim().toLowerCase(), pop = $('#search-pop');
+  if (q.length < 2) return searchStart();
+  pop.innerHTML = cmdMatch(q) + searchAll(q) || '<div class="empty">Nothing found. Try a client\'s name, or a page such as Invoices.</div>';
+  pop.classList.remove('hide');
+});
+/* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
+   a few things to try, so people can see what it does without being told. Ctrl K (Cmd K on a Mac) or / opens it from anywhere. */
+function cmdList() {
+  const out = [['New lead', 'lead.new', ''], ['New task', 'quick.task', '']]; if (typeof ACT['wf.open'] === 'function') out.push(['New workflow', 'wf.open', '']);
+  if (typeof HOSTED !== 'undefined' && HOSTED && typeof ACT['biz.menu'] === 'function') out.push(['Switch business', 'biz.menu', '']);
+  (typeof navNow === 'function' ? navNow() : NAV).forEach(g => g[2].forEach(([r, l]) => out.push(['Go to ' + (l === g[1] || g[2].length === 1 ? g[1] : g[1] + ', ' + l), 'go', r])));
+  return out;
+}
+const cmdBtn = c => `<button data-act="${c[1]}"${c[1] === 'go' ? ` data-to="${esc(c[2])}"` : ' data-id=""'} class="cmd"><span><b>${esc(c[0])}</b></span><span class="small muted nowrap">${c[1] === 'go' ? 'Page' : 'Action'}</span></button>`;
+function cmdMatch(q) { const words = q.replace(/^(go to|open|show)\s+/, '').split(/\s+/).filter(Boolean); return cmdList().filter(c => words.every(w => c[0].toLowerCase().includes(w))).slice(0, 5).map(cmdBtn).join(''); }
+function searchStart() { const pop = $('#search-pop'), box = $('#search'); if (!pop || !box || document.activeElement !== box) return pop && pop.classList.add('hide'); const all = cmdList(), pick = ['New lead', 'New task'].map(n => all.find(c => c[0] === n)).concat(all.filter(c => c[1] === 'go').slice(0, 3)).filter(Boolean); pop.innerHTML = `<div class="cmd-tip small muted">Type a name to find a client, an email or an invoice. Or type what you want to do and press Enter.</div>${pick.map(cmdBtn).join('')}`; pop.classList.remove('hide'); }
+document.addEventListener('focusin', e => { if (e.target.id === 'search' && e.target.value.trim().length < 2) searchStart(); });
+document.addEventListener('keydown', e => {
+  const box = $('#search'); if (!box) return;
+  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) && !e.target.isContentEditable && !$('#modal-root .modal'))) { e.preventDefault(); box.focus(); box.select(); return; }
+  if (e.target !== box) return; const pop = $('#search-pop'), items = pop ? [...pop.querySelectorAll('button')] : [];
+  if (e.key === 'Enter' && items.length) { e.preventDefault(); (pop.querySelector('button.at') || items[0]).click(); box.value = ''; box.blur(); pop.classList.add('hide'); }
+  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) { e.preventDefault(); const i = items.findIndex(b => b.classList.contains('at')), n = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((b, k) => b.classList.toggle('at', k === (i < 0 && e.key === 'ArrowUp' ? items.length - 1 : i < 0 ? 0 : n))); const at = pop.querySelector('button.at'); if (at) at.scrollIntoView({ block: 'nearest' }); }
+});
+/* A button that starts something slow shows it is working straight away, so nobody presses twice or wonders if it took. */
+function busyWhile(btn, result) { if (!result || typeof result.then !== 'function' || !btn || !btn.classList || !btn.classList.contains('btn')) return result; btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); const done = () => { btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); }; result.then(done, done); return result; }
+/* Undo instead of "Are you sure?". Removing something that lives only in this CRM's own lists happens at once, with an Undo button for
+   a few seconds. Anything that also removes files or cuts a connection on the server cannot be put back, so those still ask first. */
+const UNDO_NEVER = /^(h\.|host\.|gal\.|site\.|data\.|imp\.|proj\.delete|cz\.resetAll|portal\.|list\.|wfc\.|fb\.|pb\.|store\.|modal\.)/;
+const UNDO_ASKED = new Set(['form.del2', 'cz.fieldRm2', 'payer.rm']);   // invoices and signed agreements still ask first: they are records of money and signatures
+let UNDO_IN = false;
+function undoable(act, el, run) {
+  const removes = !UNDO_NEVER.test(act) && (/(^|\.)(del|delete|remove|rm)[A-Za-z0-9]*$|Del[0-9]?$|Rm[0-9]?$/.test(act) || (el && el.classList && el.classList.contains('danger') && /del|rm|remove/i.test(act)));
+  if (!removes || UNDO_IN || typeof S === 'undefined' || typeof KEYS === 'undefined') return run();
+  let before; try { before = JSON.stringify(KEYS.map(k => S[k])); } catch (e) { return run(); }
+  UNDO_IN = true;
+  let out; try { out = run(); } finally { UNDO_IN = false; } if (out && typeof out.then === 'function') return out;
+  let after = ''; try { after = JSON.stringify(KEYS.map(k => S[k])); } catch (e) { return out; }
+  if (after !== before && !$('#modal-root .modal')) toastUndo('Removed.', () => { const was = JSON.parse(before); KEYS.forEach((k, i) => { S[k] = was[i]; }); commit(); toast('Brought back'); });
+  return out;
+}
+function toastUndo(text, undo) { const t = document.createElement('div'); t.className = 'toast undo'; t.setAttribute('role', 'status'); const s = document.createElement('span'); s.textContent = text; const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-undo'; b.textContent = 'Undo'; b.addEventListener('click', () => { t.remove(); undo(); }); t.append(s, b); $('#toasts').appendChild(t); setTimeout(() => t.remove(), 8000); }
+
+/* ---------- email editor ----------
+   A box you type in with Bold, Italic, Underline, Quote, Link and Image. What it saves is the plain markup emailHtml reads
+   (core.js), kept in a hidden text box with the field's name, so every form reads it like any other text box. */
+const RT_BTNS = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['quote', '&ldquo; Quote', 'Quote'], ['link', 'Link', 'Add a link'], ['image', 'Image', 'Add an image']];
+const RT_DOC = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['blk', 'Title', 'Large title', 'h2'], ['blk', 'Heading', 'Heading', 'h3'], ['blk', 'Subheading', 'Subheading', 'h4'], ['blk', 'Normal', 'Normal text', 'div'], ['blk', 'Small', 'Small print', 'h6'], ['list', '&bull; List', 'Bulleted list']];
+const rich = (label, name, val = '', o = {}) => { const id = 'f-' + (o.id || name), img = typeof mailUpload === 'function';
+  if (o.doc) return `<div class="field full rt rt-doc" data-doc="1"><span>${esc(label)}</span><div class="rt-bar">${RT_DOC.map(([k, h, t, b]) => `<button type="button" class="rt-b" data-rt-do="${k}"${b ? ` data-b="${b}"` : ''} title="${t}" aria-label="${t}">${h}</button>`).join('')}<span class="rt-size" hidden></span></div><div class="rt-link" hidden><input type="url"><button type="button" data-rt-do="linkok"></button></div>
+    <div class="rt-ed doc" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(label)}" style="min-height:${o.h || 300}px"><div class="body">${contractBody(val, true)}</div></div>
+    <textarea class="rt-src" id="${esc(id)}" name="${esc(name)}" ${o.req ? 'required' : ''} tabindex="-1" aria-hidden="true">${esc(val)}</textarea>${o.help ? `<small>${esc(o.help)}</small>` : ''}</div>`;
+  return `<div class="field full rt"><span>${esc(label)}</span><div class="rt-bar">${RT_BTNS.filter(b => img || b[0] !== 'image').map(([k, h, t]) => `<button type="button" class="rt-b" data-rt-do="${k}" title="${t}" aria-label="${t}">${h}</button>`).join('')}
+    <span class="rt-size" hidden><span class="small muted">Image size</span>${[['160', 'Small'], ['320', 'Medium'], ['', 'Full']].map(([w, l]) => `<button type="button" class="rt-b" data-rt-do="size" data-w="${w}">${l}</button>`).join('')}</span></div>
+    <div class="rt-link" hidden><input type="url" class="inp" placeholder="https://" aria-label="Link address"><button type="button" class="btn sm" data-rt-do="linkok">Add link</button></div>
+    <div class="rt-ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(label)}" style="min-height:${o.h || 160}px">${emailHtml(val)}</div>
+    <textarea class="rt-src" id="${esc(id)}" name="${esc(name)}" ${o.req ? 'required' : ''} tabindex="-1" aria-hidden="true">${esc(val)}</textarea><input type="file" accept="image/*" class="rt-file" hidden>${o.help ? `<small>${esc(o.help)}</small>` : ''}</div>`; };
+// What is in the box, written back as markup.
+function rtText(node, doc) {
+  if (doc) return rtDocText(node);
+  let out = ''; const block = t => { if (out && !out.endsWith('\n')) out += '\n'; out += t; if (!t.endsWith('\n')) out += '\n'; }, wrap = (el, a, b) => { const t = rtText(el); out += t.trim() ? t.replace(/^(\s*)([\s\S]*?)(\s*)$/, (m, x, y, z) => x + a + y + (b || a) + z) : t; };
+  node.childNodes.forEach(n => {
+    if (n.nodeType === 3) { out += n.textContent.replace(/ /g, ' '); return; } if (n.nodeType !== 1) return; const tag = n.tagName;
+    if (tag === 'BR') out += '\n';
+    else if (tag === 'IMG') { const src = n.getAttribute('src') || '', w = n.getAttribute('width'); if (/^https:\/\//.test(src)) out += `![${(n.getAttribute('alt') || '').replace(/[\]\[|\n]/g, ' ')}${w ? '|' + parseInt(w, 10) : ''}](${src})`; }
+    else if (tag === 'B' || tag === 'STRONG') wrap(n, '**'); else if (tag === 'I' || tag === 'EM') wrap(n, '*'); else if (tag === 'U') wrap(n, '__');
+    else if (tag === 'A') { const href = n.getAttribute('href') || '', t = rtText(n); out += /^(https?:\/\/|mailto:)/.test(href) && t.trim() && t.trim() !== href ? `[${t.trim().replace(/[\]\[\n]/g, ' ')}](${href})` : (t.trim() ? t : href); }
+    else if (tag === 'BLOCKQUOTE') block(rtText(n).replace(/\n+$/, '').split('\n').map(l => '> ' + l).join('\n'));
+    else if (/^(DIV|P|LI|H[1-6])$/.test(tag)) block(rtText(n)); else out += rtText(n);
+  });
+  return out;
+}
+// A contract or other document: one line per paragraph. A mark at the start of a line says what kind of line it is
+// ("#+ " title, "# " heading, "## " subheading, "~ " small print, "- " a bullet). contractBody (views-b.js) reads the same marks.
+function rtDocText(root) { const lines = [], inl = n => rtText(n).replace(/\n+/g, ' ').trim(), MARK = { H1: '#+ ', H2: '#+ ', H3: '# ', H4: '## ', H5: '## ', H6: '~ ' };
+  const walk = node => node.childNodes.forEach(n => { if (n.nodeType === 3) { if (n.textContent.trim()) lines.push(n.textContent.replace(/\u00a0/g, ' ').trim()); return; } if (n.nodeType !== 1) return; const tag = n.tagName;
+    if (tag === 'UL' || tag === 'OL') { n.querySelectorAll(':scope > li').forEach(li => { const t = inl(li); if (t) lines.push('- ' + t); }); }
+    else if (MARK[tag]) { const t = inl(n); if (t) lines.push(MARK[tag] + t); }
+    else if ((tag === 'DIV' || tag === 'P' || tag === 'BLOCKQUOTE') && n.querySelector('div,p,ul,ol,h1,h2,h3,h4,h5,h6')) walk(n);
+    else if (tag === 'DIV' || tag === 'P' || tag === 'BLOCKQUOTE' || tag === 'LI') { rtText(n).split('\n').forEach(t => { if (t.trim()) lines.push((n.classList.contains('doc-sm') ? '~ ' : '') + t.trim()); }); }
+    else if (tag === 'BR') { /* a break between blocks */ } else { const t = inl(n); if (t) lines.push(t); } });
+  walk(root); return lines.join('\n\n').replace(/(^|\n)(- [^\n]*)\n\n(?=- )/g, '$1$2\n'); }
+function rtSync(box) { const ta = box.querySelector('.rt-src'); ta.value = rtText(box.querySelector('.rt-ed'), !!box.dataset.doc).replace(/\n{3,}/g, '\n\n').replace(/\s+$/, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); }
+// After code puts new text in the hidden box (a template was picked, a draft arrived), show it in the editor.
+function rtPull(id) { const ta = document.getElementById(id), box = ta && ta.closest('.rt'); if (box) box.querySelector('.rt-ed').innerHTML = box.dataset.doc ? `<div class="body">${contractBody(ta.value, true)}</div>` : emailHtml(ta.value); }
+function rtRange(box, save) { const sel = window.getSelection(), ed = box.querySelector('.rt-ed'); if (save) { box._r = sel.rangeCount && ed.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null; return; } ed.focus(); if (box._r) { sel.removeAllRanges(); sel.addRange(box._r); } }
+document.addEventListener('mousedown', e => { if (e.target.closest('.rt-bar button')) e.preventDefault(); });   // keep the selected words selected
+document.addEventListener('click', e => {
+  const img = e.target.tagName === 'IMG' && e.target.closest('.rt-ed'); document.querySelectorAll('.rt').forEach(b => { const on = img && b.contains(img); b._img = on ? e.target : (b.contains(e.target) && e.target.closest('.rt-bar') ? b._img : null); b.querySelector('.rt-size').hidden = !b._img; });
+  const btn = e.target.closest('[data-rt-do]'); if (!btn) return; const box = btn.closest('.rt'), ed = box.querySelector('.rt-ed'), act = btn.dataset.rtDo, row = box.querySelector('.rt-link');
+  if (act === 'bold' || act === 'italic' || act === 'underline') { ed.focus(); document.execCommand(act); }
+  else if (act === 'blk') { ed.focus(); document.execCommand('formatBlock', false, btn.dataset.b); }
+  else if (act === 'list') { ed.focus(); document.execCommand('insertUnorderedList'); }
+  else if (act === 'quote') { ed.focus(); const n = window.getSelection().anchorNode, inside = n && (n.nodeType === 1 ? n : n.parentElement).closest('blockquote'); document.execCommand('formatBlock', false, inside && ed.contains(inside) ? 'div' : 'blockquote'); }
+  else if (act === 'link') { rtRange(box, true); row.hidden = !row.hidden; if (!row.hidden) row.querySelector('input').focus(); return; }
+  else if (act === 'linkok') { const inp = row.querySelector('input'); let u = inp.value.trim(); if (u && !/^(https?:\/\/|mailto:)/i.test(u)) u = 'https://' + u; if (!/^(https?:\/\/|mailto:)\S+$/i.test(u)) return toast('Type the full link, starting with https://', 'bad');
+    rtRange(box); const sel = window.getSelection(); if (sel.isCollapsed) document.execCommand('insertHTML', false, `<a href="${esc(u)}">${esc(u)}</a> `); else document.execCommand('createLink', false, u); inp.value = ''; row.hidden = true; }
+  else if (act === 'image') { rtRange(box, true); box.querySelector('.rt-file').click(); return; }
+  else if (act === 'size' && box._img) { if (btn.dataset.w) box._img.setAttribute('width', btn.dataset.w); else box._img.removeAttribute('width'); }
+  rtSync(box);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest('.rt-link')) { e.preventDefault(); e.target.closest('.rt-link').querySelector('button').click(); } });
+document.addEventListener('input', e => { const ed = e.target.closest && e.target.closest('.rt-ed'); if (ed) rtSync(ed.closest('.rt')); });
+document.addEventListener('paste', e => { const ed = e.target.closest && e.target.closest('.rt-ed'); if (!ed) return; e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });   // pasted words come in plain, without another page's styling
+document.addEventListener('change', async e => {
+  if (!e.target.classList || !e.target.classList.contains('rt-file')) return; const box = e.target.closest('.rt'), file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  try { const url = await mailUpload(file); rtRange(box); document.execCommand('insertHTML', false, `<img src="${esc(url)}" alt="" width="320">`); rtSync(box); } catch (err) { toast(err.message || 'That image could not be added.', 'bad'); }
+});
+
+// Each table cell remembers its column's heading, so a phone (which stacks a row's values) can say what a number is.
+function labelTables() { document.querySelectorAll('#content table.tbl').forEach(t => { const heads = [...t.querySelectorAll('thead th')].map(h => h.textContent.trim()); t.querySelectorAll('tbody tr').forEach(r => [...r.children].forEach((td, i) => { if (heads[i]) td.dataset.th = heads[i]; })); }); }
+const renderBase = render; render = function () { const r = renderBase.apply(this, arguments); try { labelTables(); } catch (e) { } return r; };
+
+/* ---------- search: everything in the CRM ----------
+   People and projects first, then what was said (emails, texts, notes), then documents, tasks, stages and pages. */
+function searchAll(q) {
+  const has = (...xs) => xs.filter(Boolean).join(' ').toLowerCase().includes(q), out = [], cut = (t, n = 70) => { t = String(t || '').replace(/\s+/g, ' ').trim(); const i = t.toLowerCase().indexOf(q); return i > 30 ? '…' + t.slice(i - 20, i - 20 + n) : t.slice(0, n); };
+  const add = (kind, title, sub, to, tab) => out.push(`<button data-act="go" data-to="${to}"${tab ? ` data-tab="${tab}"` : ''}><span><b>${esc(title)}</b><br><span class="small muted">${esc(sub || '')}</span></span><span class="small muted nowrap">${kind}</span></button>`);
+  const pn = id => { const p = proj(id); return p ? p.name : ''; }, lim = (list, n) => list.slice(0, n);
+  lim(S.projects.filter(p => { const c = contactOf(p); return has(p.name, p.venue, p.city, p.source, p.notes, c.name, c.partnerName, c.email, c.phone, (typeof czFields === 'function' ? czFields().map(f => cfVal(p, f.id)).join(' ') : '')); }), 6).forEach(p => add(p.status === 'lost' ? 'Lost' : p.bookedAt ? 'Client' : 'Lead', p.name, [stage(p.stage).name, p.venue, contactOf(p).email].filter(Boolean).join(' · '), 'project-' + p.id));
+  lim(S.contacts.filter(c => has(c.name, c.partnerName, c.email, c.phone) && !S.projects.some(p => p.contactId === c.id)), 3).forEach(c => add('Contact', c.name, c.email, 'contacts'));
+  lim(S.messages.filter(m => proj(m.projectId) && has(m.subject, m.body)).sort((a, b) => String(b.ts).localeCompare(String(a.ts))), 4).forEach(m => add('Email', m.subject || '(no subject)', pn(m.projectId) + ' · ' + cut(m.body), 'project-' + m.projectId, 'emails'));
+  lim((S.texts || []).filter(t => proj(t.projectId) && has(t.body)).sort((a, b) => String(b.ts).localeCompare(String(a.ts))), 3).forEach(t => add('Text', cut(t.body, 50), pn(t.projectId), 'project-' + t.projectId, 'texts'));
+  lim(S.tasks.filter(t => !t.hidden && has(t.title, t.notes)), 3).forEach(t => add(t.done ? 'Task, done' : 'Task', t.title, pn(t.projectId), t.projectId && proj(t.projectId) ? 'project-' + t.projectId : 'tasks', t.projectId ? 'tasks' : ''));
+  lim(S.invoices.filter(i => proj(i.projectId) && has(i.number, i.title)), 3).forEach(i => add('Invoice', i.number + (i.title ? ' · ' + i.title : ''), pn(i.projectId), 'project-' + i.projectId, 'files'));
+  lim(S.contracts.filter(c => proj(c.projectId) && has(c.title)), 3).forEach(c => add('Contract', c.title, pn(c.projectId), 'project-' + c.projectId, 'files'));
+  lim(S.proposals.filter(x => proj(x.projectId) && has(x.title)), 2).forEach(x => add('Proposal', x.title, pn(x.projectId), 'project-' + x.projectId, 'files'));
+  lim(S.projects.filter(p => (p.activity || []).some(a => a.kind === 'note' && has(a.text))), 2).forEach(p => add('Note', p.name, cut(p.activity.find(a => a.kind === 'note' && has(a.text)).text), 'project-' + p.id));
+  lim(stagesOn().filter(st => has(st.name)), 2).forEach(st => add('Stage', st.name, activeProjects().filter(p => p.stage === st.id).length + ' in this stage', 'pipeline'));
+  navNow().forEach(sec => sec[2].forEach(([r, l]) => { if (has(l) && out.length < 16) add('Page', l, sec[1], r); }));
+  return out.slice(0, 16).join('');
+}
+/* ---------- the + button: the things people start most ---------- */
+const QUICK = [['lead.new', 'New lead', 'Add someone who got in touch'], ['quick.task', 'New task', 'Something to remember'], ['quick.go', 'Book a call', 'Open your scheduler', 'scheduler'], ['quick.go', 'Calendar', 'See or add what is coming up', 'calendar'], ['quick.go', 'Emails', 'Read and reply', 'inbox'], ['quick.claude', 'Ask Claude', 'Have your Claude do it for you']];
+ACT['quick.open'] = () => openModal('What do you want to do?', `<div class="quick" id="quick">${QUICK.map(q => `<button type="button" class="quick-b" data-act="${q[0]}"${q[3] ? ` data-to="${q[3]}"` : ''}><b>${q[1]}</b><span class="small muted">${q[2]}</span></button>`).join('')}</div>`, { noFocus: true });
+ACT['quick.go'] = d => { closeModal(); go(d.to); };
+ACT['quick.task'] = () => openModal('New task', `<form data-form="quick.task"><div class="fgrid">${fld('What needs doing', 'title', '', { req: 1, full: 1 })}${fld('Due', 'due', today(), { type: 'date' })}</div>${foot('Add task')}</form>`);
+FORM['quick.task'] = v => { if (!String(v.title || '').trim()) return toast('Type the task.', 'bad'); addTask({ title: String(v.title).trim(), due: v.due || '' }); closeModal(); toast('Task added'); commit(); };
+/* Claude does the work through the studio's own Claude (the connection on the Integrations page). There is no Claude inside
+   the CRM: a button here opens Claude in a new tab with the request already typed, so nobody pays for an API. */
+const claudeUrl = t => 'https://claude.ai/new?q=' + encodeURIComponent(t);
+const CLAUDE_ASKS = {
+  any: ['Look at my pipeline in Elevate and tell me who I should follow up with today, and draft each message.', 'Go through my leads in Elevate and write a personal reply to everyone who has not had one.', 'Summarize this month in my Elevate CRM: new leads, calls, bookings and what is overdue.', 'Add a task in Elevate for each client whose contract is still unsigned.'],
+  website: ['Add a page for my albums and prints to my Elevate website, in the same style as the rest of my site.', 'Rewrite my Elevate website home page in my own voice. Ask me five questions first.', 'Change the layout of the reviews on my Elevate website so one large review shows at a time.', 'Build me a completely custom website in Elevate from scratch. Ask me what I want first.'],
+  proposal: ['Make a proposal template in Elevate that matches my website. Ask me for my website address and my packages first.', 'Write a proposal in Elevate for my newest lead using my packages, and show it to me before anything is sent.'],
+  contract: ['Create a contract template in Elevate from the contract I paste in next. Keep my wording exactly.', 'Read my contract template in Elevate and tell me what is unclear or missing. Do not change it.'],
+  email: ['Rewrite my email templates in Elevate so they sound like me. Ask me for three emails I have written first.', 'Make a workflow in Elevate that follows up three times with leads who have not replied.'],
+  gallery: ['Write the delivery email for my newest gallery in Elevate, warm and short, and show it to me first.']
+};
+const claudeAsk = (topic, label) => `<button type="button" class="btn sm claude-b" data-act="claude.ask" data-topic="${topic}">${label || 'Do it with Claude'}</button>`;
+ACT['claude.ask'] = d => { const list = (CLAUDE_ASKS[d.topic] || []).concat(d.topic && d.topic !== 'any' ? [] : []), asks = list.length ? list : CLAUDE_ASKS.any;
+  openModal('Do it with Claude', `<p>Your own Claude can do this for you inside Elevate. Pick a request, or type your own. It opens Claude with the request ready to send.</p><p class="small muted" style="margin:6px 0 12px">First time? Connect Claude once on the <a href="#connections" data-act="go" data-to="connections">Integrations</a> page (under Setup).</p><div class="sb-asks">${asks.map(t => `<a class="sb-ask" href="${esc(claudeUrl(t))}" target="_blank" rel="noopener"><span>${esc(t)}</span><b>Open in Claude</b></a>`).join('')}</div><form data-form="claude.own" class="row" style="gap:8px;flex-wrap:nowrap"><input class="inp" name="q" placeholder="Or type what you want Claude to do" aria-label="Your own request" style="flex:1;min-width:0"><button class="btn primary">Open in Claude</button></form>`, { noFocus: true }); };
+const claudeCard = (topic, text) => `<div class="card claude-card" style="margin-top:14px"><div class="row between"><div class="grow"><b>Do it with Claude</b><div class="small muted">${esc(text)}</div></div>${claudeAsk(topic, 'Ask Claude')}</div></div>`;
+ACT['quick.claude'] = () => ACT['claude.ask']({ topic: 'any' });
+FORM['claude.own'] = v => { const q = String(v.q || '').trim(); if (!q) return toast('Type what you want Claude to do.', 'bad'); window.open(claudeUrl(q + ' (in my Elevate CRM)'), '_blank', 'noopener'); };

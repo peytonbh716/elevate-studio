@@ -1,0 +1,214 @@
+'use strict';
+const PORTAL_FILES = []; let PORTAL_FILES_BASE = '';   // files a studio shared with this client (Cloudflare version)
+/* Client view: what a client sees. Proposal, signature, payment, questionnaire, messages. Then app start-up. */
+const PD = { doc: null, step: 0, pk: '', addons: [] };
+const SIG = { mode: 'typed', strokes: [] };
+ACT['portal.open'] = d => { V.portalProject = d.id; PD.doc = null; PD.viaDoc = false; go('client-view'); };
+ACT['portal.list'] = () => { V.portalProject = null; PD.doc = null; V.cameFrom = null; render(); };
+ACT['portal.return'] = () => { PD.doc = null; goBackOr('client-view'); };
+ACT['portal.doc'] = d => {
+  closeModal();
+  const src = { proposal: S.proposals, contract: S.contracts, invoice: S.invoices, form: S.formSends }[d.kind].find(x => x.id === d.id); if (!src) return;
+  V.portalProject = src.projectId; PD.doc = { kind: d.kind, id: d.id }; PD.viaDoc = V.route !== 'client-view'; PD.step = 0; PD.pk = ''; PD.addons = []; SIG.strokes = []; SIG.mode = 'typed';
+  const p = proj(src.projectId), now = nowISO();
+  if (d.kind === 'proposal' && !src.viewedAt && src.status !== 'draft') { src.viewedAt = now; if (src.status === 'sent') src.status = 'viewed'; log(p, 'proposal', 'Client opened the proposal'); }
+  if (d.kind === 'invoice' && !src.viewedAt && src.status !== 'draft') { src.viewedAt = now; log(p, 'invoice', `Client opened invoice ${src.number}`); }
+  if (d.kind === 'contract' && src.status === 'sent' && !src.audit.some(a => a.event === 'Opened by client')) src.audit.push({ ts: now, event: 'Opened by client' });
+  if (d.kind === 'proposal' && src.status === 'accepted') { const c = S.contracts.find(x => x.id === src.contractId); PD.step = c && c.clientSig ? 3 : 2; PD.pk = src.selected.packageId; PD.addons = src.selected.addonIds.slice(); }
+  save(); go('client-view');
+};
+ACT['portal.home'] = () => { if (PD.viaDoc && V.cameFrom) { PD.viaDoc = false; return ACT['portal.return'](); } PD.doc = null; render(); };
+CHG['portal.pick'] = v => { V.portalProject = v; PD.doc = null; render(); };
+CHG['portal.q'] = v => { V.f.portalQ = v; render(); };
+
+VIEWS['client-view'] = () => {
+  const list = S.projects.filter(p => p.status === 'active').sort((a, b) => (a.eventDate || '9').localeCompare(b.eventDate || '9'));
+  if (!list.length) return `<div class="card">${empty('No projects yet', 'Add a lead to preview the client portal.')}</div>`;
+  const p = proj(V.portalProject);
+  // No portal chosen: every client's portal in one list.
+  if (!p || p.status !== 'active') { const f = V.f.portalQ || '', rows = list.filter(x => !f || (x.name + ' ' + coupleName(contactOf(x))).toLowerCase().includes(f.toLowerCase())), link = x => (typeof HOSTED !== 'undefined' && HOSTED && x.portalToken ? PORTAL_BASE + '/p/' + x.portalToken : '');
+    return `<div class="page-head"><div><h1>Client portals</h1><p>Every client has a private page for their proposal, contract, payments and questionnaires. Open one to see exactly what they see. Portals, proposals and invoices use your brand: your logo, colors and fonts.</p></div><div class="row"><button class="btn primary" data-act="cz.open" data-k="portal" id="portal-design">Design the portal</button><button class="btn" data-act="cz.open" data-k="brand" id="portal-brand">Match my brand</button><input class="inp" type="search" placeholder="Find a client" aria-label="Find a client" value="${esc(f)}" data-chg="portal.q" style="width:220px"></div></div>
+    <div class="card" id="portal-list">${rows.length ? `<div class="list">${rows.map(x => { const todo = clientTodos(x).length; return `<div class="item"><div class="grow"><b>${esc(coupleName(contactOf(x)))}</b><div class="small muted">${esc(x.eventDate ? fmtD(x.eventDate) : 'No date yet')} · ${todo ? todo + (todo === 1 ? ' thing' : ' things') + ' waiting on them' : 'Nothing waiting on them'}</div></div><button class="btn sm" data-act="portal.open" data-id="${x.id}">Open portal</button>${link(x) ? `<button class="btn sm" data-act="copy" data-text="${esc(link(x))}">Copy link</button>` : ''}<button class="btn sm ghost" data-act="go" data-to="project-${x.id}">Project</button></div>`; }).join('')}</div>` : empty('No client found', 'Try another name.')}</div>`; }
+  const back = V.cameFrom && V.cameFrom.to && V.cameFrom.to.startsWith('project-');
+  const bar = `<div class="note row between" style="margin-bottom:14px"><span><b>This is a preview</b> of ${esc(coupleName(contactOf(p)))}'s portal. Anything you do here is saved as if they did it.</span><span class="row">${back ? `<button class="btn sm" data-act="portal.return" id="portal-return">‹ Back to the project</button>` : ''}<button class="btn sm" data-act="portal.list" id="portal-all">All client portals</button></span></div>`;
+  return `<div class="portal" style="${esc(portalVars(portalCfg()))}">${bar}${PD.doc ? portalDoc(p) : portalHome(p)}</div>`;
+};
+
+function clientTodos(p) {
+  const out = [];
+  S.proposals.filter(x => x.projectId === p.id && ['sent', 'viewed'].includes(x.status)).forEach(x => out.push({ text: 'Review your proposal and choose a package', sub: x.title, kind: 'proposal', id: x.id, btn: 'Open proposal' }));
+  S.contracts.filter(x => x.projectId === p.id && x.status === 'sent' && (S.settings.payerView || !x.payerId)).forEach(x => out.push({ text: x.kind === 'amendment' || x.kind === 'addendum' ? 'Sign a change to your agreement' : 'Sign your agreement', sub: x.title, kind: 'contract', id: x.id, btn: 'Review and sign' }));
+  S.invoices.filter(x => x.projectId === p.id && x.status !== 'draft').forEach(inv => { const part = inv.schedule.find(x => !x.paidAt); if (part) out.push({ text: `Pay your ${part.label.toLowerCase()}: ${money(part.amount)}`, sub: `Due ${fmtD(part.due)}${part.due < today() ? ' (past due)' : ''}`, kind: 'invoice', id: inv.id, btn: 'View and pay' }); });
+  S.formSends.filter(x => x.projectId === p.id && x.status === 'sent').forEach(x => out.push({ text: 'Fill in: ' + (S.forms.find(f => f.id === x.formId)?.name || 'questionnaire'), sub: 'Takes about ten minutes', kind: 'form', id: x.id, btn: 'Start' }));
+  return out;
+}
+/* ---------- the portal's own layout and look (Customize, Client portal) ----------
+   Saved in settings.custom.portal. A client's page receives it as settings.studio.portal. Every word is escaped when drawn,
+   photos must be https or the studio's own uploads, and links must be https. */
+const PORTAL_SECS = [['steps', 'Your next steps'], ['about', 'A note for you'], ['delivery', 'Your photos and films'], ['payments', 'Payments'], ['files', 'Files'], ['documents', 'Documents'], ['timeline', 'Your event day timeline'], ['links', 'Helpful links'], ['messages', 'Messages']];
+const PORTAL_HALF = ['payments', 'files', 'documents', 'links'];
+const PORTAL_WIDTH = { narrow: 720, medium: 880, wide: 1080 };
+const portalCfg = () => (S.settings.custom || {}).portal || (S.settings.studio || {}).portal || {};
+const portalOrder = c => { const o = (c.order || []).filter((k, i, a) => PORTAL_SECS.some(s => s[0] === k) && a.indexOf(k) === i); return o.concat(PORTAL_SECS.map(s => s[0]).filter(k => !o.includes(k))); };
+const portalLabel = (c, k) => String((c.labels || {})[k] || '').trim() || PORTAL_SECS.find(s => s[0] === k)[1];
+const portalPhoto = v => (typeof ppUrl === 'function' ? ppUrl(v) : '');
+/* The portal's own colors, fonts and width, as CSS variables. Empty when nothing was changed, so the portal follows the brand. */
+function portalVars(c) {
+  const st = c.style || {}, has = ['bg', 'card', 'ink', 'accent', 'headFont', 'bodyFont', 'btn'].some(k => st[k]) || (st.radius !== '' && st.radius != null), out = [];
+  if (has && typeof ppVars === 'function') { out.push(ppVars(st).replace(/;?--pp-w:[^;]+/, '')); if (ppHex(st.accent)) out.push(`--hero:${st.accent}`, `--hero-ink:${ppLum(st.accent) > 0.4 ? '#111111' : '#ffffff'}`, `--hero-muted:${ppLum(st.accent) > 0.4 ? 'rgba(17,17,17,.72)' : 'rgba(255,255,255,.8)'}`); if (typeof ppFonts === 'function') portalFonts(st); }
+  out.push(`--portal-w:${PORTAL_WIDTH[c.width] || PORTAL_WIDTH.medium}px`); return out.filter(Boolean).join(';');
+}
+function portalFonts(st) {
+  if (typeof document === 'undefined') return; const fams = [st.headFont, st.bodyFont].filter((f, i, a) => f && PP_FONTS.includes(f) && a.indexOf(f) === i), id = 'portal-fonts'; let el = document.getElementById(id);
+  if (!fams.length) { if (el) el.remove(); return; } const href = 'https://fonts.googleapis.com/css2?' + fams.map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap';
+  if (!el) { el = document.createElement('link'); el.id = id; el.rel = 'stylesheet'; document.head.appendChild(el); } if (el.getAttribute('href') !== href) el.setAttribute('href', href);
+}
+function portalCover(p, c, pv) {
+  const st = S.settings.studio, ct = contactOf(p), td = today(), days = p.eventDate ? dayDiff(p.eventDate, td) : null, f = v => esc(fill(v, p)).replace(/\n/g, '<br>');
+  const kind = ['photo', 'split', 'plain'].includes(c.cover) ? c.cover : 'band', img = kind === 'photo' || kind === 'split' ? portalPhoto(c.src) : '';
+  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}">${img ? `<img class="ph-img" src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${pv ? 'Payments from ' + esc(pv) + ' · ' : ''}${esc(fmtLong(p.eventDate))}${p.venue ? ' · ' + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
+}
+function portalHome(p) {
+  const c = contactOf(p), st = S.settings.studio, cfg = portalCfg(), todos = clientTodos(p), H = k => esc(portalLabel(cfg, k));
+  const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'), pv = S.settings.payerView || '', cs = S.contracts.filter(x => x.projectId === p.id && x.status !== 'draft' && (pv || !x.payerId)), fss = S.formSends.filter(x => x.projectId === p.id && x.status === 'submitted');
+  const ms = S.messages.filter(m => m.projectId === p.id && (m.dir === 'in' || !['queued', 'failed'].includes(m.status))).sort((a, b) => a.ts.localeCompare(b.ts)).slice(-8);
+  const links = p.deliverables.filter(d => d.done && d.link), ab = cfg.about || {}, abImg = portalPhoto(ab.src), own = (cfg.links || []).filter(x => x && x.q && /^https:\/\/[^\s"'<>]+$/i.test(x.a || '')).slice(0, 12);
+  const sec = {
+    steps: () => `<div class="card" data-sec="steps"><div class="card-head"><h2>${todos.length ? H('steps') : 'You are all caught up'}</h2></div><div class="stack tight">
+      ${todos.map((t, i) => `<div class="todo"><span class="n">${i + 1}</span><div class="grow"><b>${esc(t.text)}</b><div class="small muted">${esc(t.sub)}</div></div><button class="btn primary sm" data-act="portal.doc" data-kind="${t.kind}" data-id="${t.id}">${t.btn}</button></div>`).join('') || '<p class="muted">Nothing needs your attention right now.</p>'}
+      ${(S.settings.availability || {}).portalBook && !pv ? `<div class="todo"><span class="n">+</span><div class="grow"><b>Book a call with ${esc(first(st.owner))}</b><div class="small muted">Pick a time that works for you</div></div><button class="btn sm" data-act="sched.public" data-pid="${p.id}">See times</button></div>` : ''}</div></div>`,
+    about: () => (ab.text && !pv ? `<div class="card portal-about${abImg ? ' has-img' : ''}" data-sec="about">${abImg ? `<img src="${esc(abImg)}" alt="">` : ''}<div><div class="card-head"><h2>${ab.title ? esc(fill(ab.title, p)) : H('about')}</h2></div><p>${esc(fill(ab.text, p)).replace(/\n/g, '<br>')}</p></div></div>` : ''),
+    delivery: () => (links.length ? `<div class="card" data-sec="delivery"><div class="card-head"><h2>${H('delivery')}</h2></div><div class="row">${links.map(d => `<a class="btn primary" href="${esc(d.link)}" target="_blank" rel="noopener">${esc(d.name)}</a>`).join('')}</div></div>` : ''),
+    payments: () => `<div class="card" data-sec="payments"><div class="card-head"><h2>${H('payments')}</h2></div>${invs.length ? invs.map(inv => `<div class="list">${inv.schedule.map(x => `<div class="item"><div class="grow"><b>${esc(x.label)}</b><div class="small muted">${x.paidAt ? 'Paid ' + fmtD(ymd(new Date(x.paidAt))) + (x.paidBy ? ' by ' + esc(x.paidBy) : '') : x.due ? 'Due ' + fmtD(x.due) : 'No due date yet'}</div></div><span class="num">${money(x.amount)}</span>${x.paidAt ? pill('Paid', 'good') : ''}</div>`).join('')}</div><button class="btn sm" style="margin-top:8px" data-act="portal.doc" data-kind="invoice" data-id="${inv.id}">Open invoice ${esc(inv.number)}</button>`).join('') : '<p class="muted small">No invoices yet.</p>'}</div>`,
+    files: () => (typeof PORTAL_FILES !== 'undefined' && PORTAL_FILES.length ? `<div class="card" data-sec="files"><div class="card-head"><h2>${H('files')}</h2></div><div class="list">${PORTAL_FILES.map(f => `<div class="item"><div class="grow"><b>${esc(f.name)}</b></div><a class="btn sm" href="${f.url ? esc(f.url) : PORTAL_FILES_BASE + '/' + encodeURIComponent(f.id)}" ${f.url ? 'target="_blank" rel="noopener"' : 'download'}>${f.url ? 'Open' : 'Download'}</a></div>`).join('')}</div></div>` : ''),
+    documents: () => `<div class="card" data-sec="documents"><div class="card-head"><h2>${H('documents')}</h2></div><div class="list">${cs.map(x => `<div class="item click" data-act="portal.doc" data-kind="contract" data-id="${x.id}"><div class="grow"><b>${esc(x.title)}</b><div class="small muted">${x.clientSig ? 'Signed ' + fmtD(ymd(new Date(x.clientSig.ts))) : signersOf(x) && x.signers.some(g => g.sig) ? x.signers.filter(g => g.sig).length + ' of ' + x.signers.length + ' signed' : 'Waiting for your signature'}</div></div>${x.clientSig ? pill('Signed', 'good') : pill('To sign', 'warn')}</div>`).join('')}${fss.map(x => `<div class="item"><div class="grow"><b>${esc(S.forms.find(f => f.id === x.formId)?.name || 'Questionnaire')}</b><div class="small muted">Completed ${fmtD(ymd(new Date(x.submittedAt)))}</div></div>${pill('Done', 'good')}</div>`).join('') || (cs.length ? '' : '<p class="muted small">Your agreement and questionnaires appear here.</p>')}</div></div>`,
+    timeline: () => (p.timeline.length ? `<div class="card" data-sec="timeline"><div class="card-head"><h2>${H('timeline')}</h2></div>${p.timeline.slice().sort((a, b) => a.time.localeCompare(b.time)).map(r => `<div class="tl"><time>${hm12(hm(r.time))}</time><div><b>${esc(r.title)}</b></div><span></span></div>`).join('')}</div>` : ''),
+    links: () => (own.length && !pv ? `<div class="card" data-sec="links"><div class="card-head"><h2>${H('links')}</h2></div><div class="list">${own.map(x => `<div class="item"><div class="grow"><b>${esc(x.q)}</b></div><a class="btn sm" href="${esc(x.a)}" target="_blank" rel="noopener">Open</a></div>`).join('')}</div></div>` : ''),
+    messages: () => `<div class="card" id="portal-msgs" data-sec="messages"${pv ? ' hidden' : ''}><div class="card-head"><h2>${H('messages')}</h2></div><div class="stack tight">${ms.map(m => `<div class="msg ${m.dir === 'in' ? 'out' : ''}">${m.dir === 'out' ? `<b>${esc(m.subject)}</b>\n` : ''}${m.dir === 'out' ? `<span class="mail-body" style="white-space:normal;display:block">${emailHtml(m.body)}</span>` : esc(m.body)}<small>${m.dir === 'in' ? 'You' : esc(st.owner)} · ${esc(fmtDT(m.ts))}</small></div>`).join('') || '<p class="muted small">No messages yet.</p>'}</div>
+      <form data-form="portal.msg" class="row nowrap" style="margin-top:12px;align-items:flex-end"><input type="hidden" name="id" value="${p.id}"><label class="field grow"><span>Write to ${esc(first(st.owner))}</span><textarea name="body" id="portal-msg" style="min-height:54px" required></textarea></label><button class="btn primary">Send</button></form></div>`
+  };
+  // The sections in the studio's order. With two columns, small sections that sit next to each other share a row.
+  const hid = cfg.hidden || {}, two = Number(cfg.cols) !== 1, parts = []; let run = [];
+  const flush = () => { if (run.length) parts.push(run.length > 1 ? `<div class="grid g2">${run.join('')}</div>` : run[0]); run = []; };
+  portalOrder(cfg).forEach(k => { if (hid[k] && k !== 'steps') return; const h = sec[k](); if (!h) return; if (two && PORTAL_HALF.includes(k)) run.push(h); else { flush(); parts.push(h); } }); flush();
+  return `${portalCover(p, cfg, pv)}<div class="stack">${parts.join('')}</div>`;
+}
+FORM['portal.msg'] = v => { receiveMessage(proj(v.id), v.body); toast('Message sent to the studio'); commit(); };
+
+/* ---------- client documents ---------- */
+function portalDoc(p) {
+  const back = `<button class="btn sm ghost" data-act="portal.home" style="margin-bottom:10px">Back to your portal</button>`, d = PD.doc;
+  if (d.kind === 'proposal') return back + proposalFlow(S.proposals.find(x => x.id === d.id), p);
+  if (d.kind === 'contract') { const c = S.contracts.find(x => x.id === d.id); return back + (c ? signBlock(c, p) : empty('This document was withdrawn', '')); }
+  if (d.kind === 'invoice') { const inv = S.invoices.find(x => x.id === d.id); return back + (inv ? payBlock(inv, p) : empty('This invoice was withdrawn', '')); }
+  const fs = S.formSends.find(x => x.id === d.id), f = fs && S.forms.find(x => x.id === fs.formId);
+  if (!fs || !f) return back + empty('This form was withdrawn', '');
+  return back + `<div class="doc"><h1>${esc(f.name)}</h1><p class="muted" style="margin-bottom:14px">${esc(f.intro)}</p>${fs.status === 'submitted' ? `<div class="note">${esc(f.thanks)}</div>` : `<form data-form="portal.form" class="fgrid"><input type="hidden" name="id" value="${fs.id}">${formFields(f, fs.answers)}<div class="full"><button class="btn primary">Submit</button></div></form>`}</div>`;
+}
+FORM['portal.form'] = (v, el) => { const fs = S.formSends.find(x => x.id === v.id), f = S.forms.find(x => x.id === fs.formId), ans = cfRead(el, f), miss = cfMissing(f, ans); if (miss.length) return toast('Please answer: ' + miss.join(', '), 'bad'); submitForm(fs, ans); toast('Questionnaire submitted'); commit(); };
+
+function proposalFlow(pr, p) {
+  if (!pr) return empty('This proposal was withdrawn', '');
+  if (pr.status === 'draft') return `<div class="doc">${empty('Not sent yet', 'Send this proposal to the client before previewing their view.')}</div>`;
+  const names = ['Choose your package', 'Add-ons', 'Sign agreement', 'Pay retainer'], c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId);
+  const paid = inv && inv.schedule[0] && inv.schedule[0].paidAt;
+  const steps = `<div class="steps">${names.map((n, i) => `<span class="${i === PD.step ? 'on' : i < PD.step ? 'done' : ''}">${i + 1}. ${n}</span>`).join('')}</div>`;
+  let body = '';
+  if (PD.step === 0) {
+    const pks = pr.packageIds.map(id => pkg(id)).filter(Boolean), packs = b => `${ppPacks(pks, b, { live: true, sel: PD.pk })}
+      <div class="modal-foot"><button class="btn primary" data-act="pp.step" data-s="1" ${PD.pk ? '' : 'disabled'}>Continue</button></div>`;
+    body = pr.page ? ppPage(pr, p, { packages: packs }) : `<p style="margin-bottom:14px;white-space:pre-wrap">${esc(pr.message)}</p>${packs(null)}`;
+  } else if (PD.step === 1) {
+    const k = pkg(PD.pk), adds = pr.addonIds.map(id => S.addons.find(a => a.id === id)).filter(Boolean), total = k.price + adds.filter(a => PD.addons.includes(a.id)).reduce((s, a) => s + a.price, 0);
+    body = `<p class="muted" style="margin-bottom:10px">Optional extras for ${esc(k.name)}.</p><div class="stack tight">${adds.map(a => `<label class="todo"><input type="checkbox" data-chg="pp.addon" data-id="${a.id}" ${PD.addons.includes(a.id) ? 'checked' : ''} id="pp-ad-${a.id}" style="accent-color:var(--accent)"><div class="grow"><b>${esc(a.name)}</b></div><span class="num">${money(a.price)}</span></label>`).join('') || '<p class="muted">No add-ons offered with this proposal.</p>'}</div>
+      <div class="card" style="margin-top:14px;background:var(--surface-2)"><div class="row between"><b>Your total</b><b class="num" style="font-size:20px">${money(total)}</b></div></div>
+      <div class="modal-foot"><button class="btn" data-act="pp.step" data-s="0">Back</button><button class="btn primary" data-act="pp.accept" data-id="${pr.id}">Continue to the agreement</button></div>`;
+  } else if (PD.step === 2) {
+    body = c ? signBlock(c, p, true) : empty('Agreement missing', '');
+  } else {
+    body = inv ? payBlock(inv, p, true) + (paid ? `<div class="note" style="margin-top:14px;border-color:var(--good);color:var(--good)"><b>You are booked!</b> ${esc(fmtLong(p.eventDate))} is officially yours.</div>` : '') : empty('Invoice missing', '');
+  }
+  // A designed proposal brings its own background, colors, fonts and width; the later steps (extras, agreement, payment) sit on a card in the same design.
+  if (pr.page) return `<div class="pp pp-doc" style="${esc(ppVars(pr.page.style))}"><div class="pp-in">${PD.step === 0 ? body : `<div class="pp-b pp-top"><h1>${esc(pr.title)}</h1>${steps}</div><div class="pp-b"><div class="pp-card">${body}</div></div>`}</div></div>`;
+  return `<div class="doc" style="max-width:820px"><h1>${esc(pr.title)}</h1><p class="muted" style="margin-bottom:14px">From ${esc(S.settings.studio.owner)} at ${esc(S.settings.studio.name)}</p>${steps}${body}</div>`;
+}
+ACT['pp.pk'] = d => { PD.pk = d.id; render(); };
+ACT['pp.step'] = d => { PD.step = Number(d.s); render(); };
+CHG['pp.addon'] = (on, d) => { PD.addons = on ? [...new Set([...PD.addons, d.id])] : PD.addons.filter(x => x !== d.id); render(); };
+ACT['pp.accept'] = d => { const pr = S.proposals.find(x => x.id === d.id); selectProposal(pr, PD.pk, PD.addons); PD.step = 2; SIG.strokes = []; commit(); };
+
+function signBlock(c, p, inFlow) {
+  const signed = !!c.clientSig, cn = contactOf(p), list = signersOf(c), left = list ? list.filter(g => !g.sig) : [];
+  return `<div class="${inFlow ? '' : 'doc'}"><div class="body">${contractBody(c.bodyFinal)}</div>
+    <div class="grid g2" style="margin-top:16px">${list ? list.map(g => `<div class="sigbox"><h4>${esc(g.name)}</h4>${g.sig ? sigView(g.sig) : '<span class="muted small">Not signed yet</span>'}</div>`).join('') : `<div class="sigbox"><h4>Your signature</h4>${signed ? sigView(c.clientSig) : '<span class="muted small">Sign below</span>'}</div>`}<div class="sigbox"><h4>${esc(S.settings.studio.name)}</h4>${sigView(c.studioSig)}</div></div>
+    ${signed ? (inFlow ? `<div class="modal-foot"><button class="btn primary" data-act="pp.step" data-s="3">Continue to payment</button></div>` : `<div class="note" style="margin-top:14px">Signed on ${esc(fmtDT(c.clientSig.ts))}. A copy stays in your portal.</div>`) : `
+    <form data-form="portal.sign" class="stack" style="margin-top:16px"><input type="hidden" name="id" value="${c.id}">
+      <div class="seg" style="align-self:flex-start"><button type="button" class="${SIG.mode === 'typed' ? 'on' : ''}" data-act="sig.mode" data-m="typed">Type it</button><button type="button" class="${SIG.mode === 'drawn' ? 'on' : ''}" data-act="sig.mode" data-m="drawn">Draw it</button></div>
+      ${left.length > 1 ? `<div class="note">${left.length} people still need to sign: ${esc(left.map(g => g.name).join(' and '))}. Each person signs in their own name, one at a time.</div>${sel('Who is signing now?', 'signerId', left.map(g => [g.id, g.name]), SIG.who && left.some(g => g.id === SIG.who) ? SIG.who : left[0].id, { attrs: 'data-chg="sig.who"' })}` : `<input type="hidden" name="signerId" value="${left.length ? left[0].id : ''}">`}
+      ${fld('Your full legal name', 'name', left.length ? (left.find(g => g.id === SIG.who) || left[0]).name : cn.name, { req: 1, id: 'sig-name' })}
+      ${SIG.mode === 'drawn' ? `<div><canvas class="sigpad" id="sigpad" width="600" height="150" aria-label="Signature pad"></canvas><button type="button" class="btn sm ghost" data-act="sig.clear" style="margin-top:4px">Clear</button></div>` : ''}
+      ${chk('I have read this agreement and agree that this electronic signature is my signature.', 'agree', false, { attrs: 'required', id: 'sig-agree' })}
+      <div><button class="btn primary">Sign agreement</button></div></form>`}</div>`;
+}
+ACT['sig.mode'] = d => { SIG.mode = d.m; SIG.strokes = []; render(); };
+CHG['sig.who'] = v => { SIG.who = v; SIG.strokes = []; render(); };
+ACT['sig.clear'] = () => { SIG.strokes = []; drawSig(); };
+function drawSig() {
+  const cv = $('#sigpad'); if (!cv) return; const g = cv.getContext('2d'); g.clearRect(0, 0, 600, 150); g.lineWidth = 2.5; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = getComputedStyle(document.body).color;
+  SIG.strokes.forEach(s => { g.beginPath(); s.forEach((pt, i) => i ? g.lineTo(pt[0], pt[1]) : g.moveTo(pt[0], pt[1])); g.stroke(); });
+}
+function afterRender() {
+  const cv = $('#sigpad'); if (!cv) return; drawSig(); let cur = null;
+  const pt = e => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 600), Math.round((e.clientY - r.top) / r.height * 150)]; };
+  cv.addEventListener('pointerdown', e => { e.preventDefault(); cur = [pt(e)]; SIG.strokes.push(cur); try { cv.setPointerCapture(e.pointerId); } catch (x) { } });
+  cv.addEventListener('pointermove', e => { if (!cur) return; cur.push(pt(e)); drawSig(); });
+  const end = () => { cur = null; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+}
+FORM['portal.sign'] = v => {
+  const c = S.contracts.find(x => x.id === v.id); if (!v.agree) return toast('Check the box to confirm your signature.', 'bad');
+  if (SIG.mode === 'drawn' && SIG.strokes.reduce((n, s) => n + s.length, 0) < 8) return toast('Draw your signature in the box first.', 'bad');
+  signContract(c, { name: v.name, mode: SIG.mode, strokes: SIG.mode === 'drawn' ? SIG.strokes : null, signerId: v.signerId || '' }); SIG.strokes = []; SIG.who = '';
+  // How many people still have to sign after this one. (On a client's own page the signature is confirmed by the server a moment later.)
+  const mine = v.signerId || ((signersOf(c) || []).find(g => !g.sig) || {}).id, more = signersOf(c) ? c.signers.filter(g => !g.sig && g.id !== mine).length : 0;
+  if (!more && PD.doc && PD.doc.kind === 'proposal') PD.step = 3; toast(more ? `Signed. ${more} more ${more === 1 ? 'signature is' : 'signatures are'} needed.` : 'Agreement signed'); commit();
+};
+
+function payBlock(inv, p, inFlow) {
+  const t = invTotals(inv), next = inv.schedule.find(x => !x.paidAt), link = inv.payLink || S.settings.payments.link, pm = typeof ME === 'object' && ME && ME.config ? Object.assign({}, S.settings.payments, ME.config) : S.settings.payments, stripe = !!pm.stripe, online = (pm.stripe ? 1 : 0) + (pm.paypal ? 1 : 0) + (pm.square ? 1 : 0), test = !online && pm.test !== false, ap = p.autopay || {}, left = inv.schedule.filter(x => !x.paidAt).length;
+  return `<div class="${inFlow ? '' : 'doc'}">${inFlow ? '' : `<div class="row between top"><div><h1>Invoice ${esc(inv.number)}</h1><p class="muted">${esc(S.settings.studio.name)} · ${esc(inv.title)}</p></div>${statusPill(invStatus(inv))}</div>`}
+    <div class="tblwrap" style="margin-top:12px"><table class="tbl"><tbody>${inv.items.map(it => `<tr><td>${esc(it.desc)}${it.qty !== 1 ? ` <span class="muted">× ${it.qty}</span>` : ''}</td><td class="num">${money(it.qty * it.price)}</td></tr>`).join('')}${t.disc ? `<tr><td>Discount</td><td class="num">−${money(t.disc)}</td></tr>` : ''}${t.tax ? `<tr><td>Tax</td><td class="num">${money(t.tax)}</td></tr>` : ''}<tr><td><b>Total</b></td><td class="num"><b>${money(t.total)}</b></td></tr></tbody></table></div>
+    <h4 style="margin:14px 0 4px">Payment schedule</h4><div class="list">${inv.schedule.map(x => `<div class="item"><div class="grow"><b>${esc(x.label)}</b><div class="small muted">${x.paidAt ? 'Paid ' + fmtD(ymd(new Date(x.paidAt))) + ' · ' + esc(x.method) : 'Due ' + fmtD(x.due)}</div></div><span class="num">${money(x.amount)}</span>${x.paidAt ? pill('Paid', 'good') : ''}</div>`).join('')}</div>
+    ${inv.notes ? `<p class="small muted" style="margin-top:8px">${esc(inv.notes)}</p>` : ''}
+    ${next ? `<div class="card" style="margin-top:14px;background:var(--surface-2)"><div class="row between"><div><b>${esc(next.label)}</b><div class="small muted">Due ${esc(fmtD(next.due))}</div></div><b class="num" style="font-size:20px">${money(next.amount)}</b></div>
+      ${stripe && ap.on ? `<div class="note" style="margin-top:10px"><b>Automatic payments are on.</b> Your saved ${esc(ap.card || 'card')} is charged on each due date. <button class="btn sm" data-act="portal.autopayOff">Turn off</button></div>` : ''}
+      ${stripe && !ap.on && left > 1 ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="ap-consent"><span>Save this card and charge my remaining ${left - 1} payment${left > 2 ? 's' : ''} automatically on the due dates shown above. I can turn this off any time from this page.</span></label>` : ''}
+      <div class="row" style="margin-top:10px">${stripe ? `<button class="btn primary" data-act="portal.stripe" data-provider="stripe" data-inv="${inv.id}" data-part="${next.id}">Pay ${money(next.amount)} by card</button>` : ''}${pm.paypal ? `<button class="btn ${stripe ? '' : 'primary'}" data-act="portal.stripe" data-provider="paypal" data-inv="${inv.id}" data-part="${next.id}">Pay with PayPal</button>` : ''}${pm.square ? `<button class="btn ${online > 1 || stripe || pm.paypal ? '' : 'primary'}" data-act="portal.stripe" data-provider="square" data-inv="${inv.id}" data-part="${next.id}">Pay with Square</button>` : ''}${/^https:\/\//.test(link) ? `<a class="btn ${online ? '' : 'primary'}" href="${esc(link)}" target="_blank" rel="noopener">Pay ${money(next.amount)} ${online ? 'another way' : 'securely'}</a>` : ''}${test ? `<button class="btn ${/^https:\/\//.test(link) ? '' : 'primary'}" data-act="portal.pay" data-inv="${inv.id}" data-part="${next.id}">Pay ${money(next.amount)} by card (test mode)</button>` : ''}</div>
+      <p class="small muted" style="margin-top:8px">${online ? 'Payments are processed securely by the payment company. Your card details never touch this site.' : test ? 'Test mode records the payment without collecting card details or moving money.' : !/^https:\/\//.test(link) ? 'Online payment is not set up yet. Contact the studio for how to pay.' : ''}${!online && /^https:\/\//.test(link) ? ' The secure link opens the studio\'s own payment page; the studio marks the invoice paid once it lands.' : ''}</p></div>` : `<div class="note" style="margin-top:14px;border-color:var(--good);color:var(--good)"><b>Paid in full.</b> Thank you!</div>`}</div>`;
+}
+ACT['portal.stripe'] = () => toast('Online checkout opens for the client from their own portal link.');
+ACT['portal.autopayOff'] = () => { const p = proj(V.portalProject); if (p) { p.autopay = Object.assign({}, p.autopay, { on: false }); log(p, 'payment', 'Autopay turned off'); } toast('Automatic payments are off'); commit(); };
+ACT['portal.pay'] = d => { const inv = S.invoices.find(x => x.id === d.inv); payPart(inv, d.part, { method: 'Card (test mode)' }); toast('Test payment recorded'); commit(); };
+
+/* ---------- first run ---------- */
+function maybeWelcome() {
+  if (S.settings.meta.setup) return; const st = S.settings.studio;
+  openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div><div class="note" style="margin-top:12px">The app opens with sample data. Clear them with one click when you are ready to add your own.</div><div class="modal-foot"><button type="button" class="btn" data-act="welcome.skip">Skip for now</button><button class="btn primary">Continue</button></div></form>`);
+}
+FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; closeModal(); toast('Welcome, ' + first(v.owner)); commit(); };
+ACT['welcome.skip'] = () => { S.settings.meta.setup = true; closeModal(); save(); };
+
+/* ---------- start-up ---------- */
+async function boot() {
+  await initCaps();
+  const data = await loadState();
+  if (data && data.settings && Array.isArray(data.projects)) { const base = baseState(); KEYS.forEach(k => { S[k] = data[k] != null ? data[k] : base[k]; if (data[k] != null) lastJSON[k] = JSON.stringify(data[k]); }); S.settings = Object.assign(base.settings, S.settings); }
+  else { S = baseState(); addSampleClients(); }
+  if (S.settings.email.mode === 'gmail' && !CAP.mcp) S.settings.email.mode = 'log';
+  baseState().emailTpls.filter(t => t.key && !S.emailTpls.some(x => x.key === t.key)).forEach(t => S.emailTpls.push(t));
+  if (!HOSTED && S.settings.email.mode === 'live') S.settings.email.mode = 'log';
+  tick(); renderShell();
+  const r = parseHash(); V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio';
+  render(); save(); maybeWelcome();
+  setInterval(() => { if (!tick()) return; save(); const a = document.activeElement; if (!$('#modal-root').classList.contains('open') && !(a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable))) render(); }, 60000);
+}
+if (!(typeof window !== 'undefined' && window.__PUBLIC__)) boot().catch(e => { console.error(e); const a = document.getElementById('app'); if (a) a.innerHTML = '<div style="padding:40px;max-width:520px"><h1>The app could not start</h1><p>Reload the page. If it keeps happening, your saved data may be damaged: ' + esc(e && e.message) + '</p></div>'; });

@@ -1,0 +1,107 @@
+'use strict';
+/* Hosted app only: the Status page (version, what is working, backups) and each person's sign-in security. */
+let STATUS = null, SEC = null;
+const mb = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+const minsAgo = iso => (iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 6e4)) : null);
+async function statusLoad() { try { STATUS = await api('GET', '/api/status'); } catch (e) { STATUS = { error: e.message }; } if (V.route === 'status') render(); }
+async function secLoad() { try { SEC = await api('GET', '/api/security'); } catch (e) { SEC = { error: e.message, logins: [] }; } if (V.route === 'studio-settings') render(); }
+const okRow = (good, title, text, btn) => `<div class="item"><span class="stepdot ${good ? 'ok' : 'warn'}" aria-hidden="true">${good ? '✓' : '!'}</span><div class="grow"><b>${esc(title)}</b><div class="small ${good ? 'muted' : ''}">${text}</div></div>${btn || ''}</div>`;
+const BK_KIND = { night: 'Nightly', manual: 'Made by you', update: 'Before an update', restore: 'Before a restore' };
+
+VIEWS.status = () => {
+  if (ME.user.role !== 'owner') return `<div class="page-head"><div><h1>Status</h1></div></div><div class="card"><p class="small muted">Only the account owner can see this page.</p></div>`;
+  const s = STATUS; if (!s) { statusLoad(); return `<div class="page-head"><div><h1>Status</h1><p>Checking…</p></div></div>`; }
+  if (s.error) return `<div class="page-head"><div><h1>Status</h1></div></div><div class="card">${empty('Status could not be loaded', s.error)}<div class="row"><button class="btn" data-act="st.reload">Try again</button></div></div>`;
+  const cron = minsAgo(s.cronAt), up = s.update, bk = s.backups || [], lastNight = bk.find(b => b.kind === 'night');
+  return `<div class="page-head"><div><h1>Status</h1><p>Whether everything is working, and your backups.</p></div><div class="row"><button class="btn" data-act="st.reload">Check again</button></div></div>
+  <div class="stack narrow">
+    <div class="card"><div class="card-head"><h2>Version</h2>${pill(up ? 'Version ' + up.version + ' is ready' : 'Up to date', up ? 'warn' : 'good')}</div>
+      <p>You have version <b>${esc(s.version)}</b>.${s.updatedAt ? ` <span class="muted">Installed ${esc(fmtDT(s.updatedAt))}.</span>` : ''}</p>
+      ${up ? `<div class="note" style="margin-top:10px"><b>Version ${esc(up.version)}</b>${up.date ? ` <span class="muted">(${esc(fmtD(up.date))})</span>` : ''}${up.notes ? `<p class="small" style="margin-top:4px">${esc(up.notes)}</p>` : ''}</div>
+        <ol class="howto" style="margin-top:10px"><li>${up.url ? `<a href="${esc(up.url)}" target="_blank" rel="noopener">Download the new version</a>.` : 'Download the new version from the page where you first got this CRM.'}</li><li>Give the zip file to Claude and say: <b>Update my CRM.</b></li><li>Come back here and choose "Check again". It should show the new version number.</li></ol>
+        <p class="small muted" style="margin-top:8px">Your clients, projects and settings stay where they are. A backup is made before the update runs.</p>`
+      : `<p class="small muted" style="margin-top:6px">${s.updateCheck ? `The CRM looks for a new version once a day${s.checkedAt ? ` (last looked ${esc(fmtDT(s.checkedAt))})` : ''}. It reads one small public file and sends nothing about your studio.` : 'This copy does not look for new versions.'}</p>`}
+      ${s.updateCheck ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="st.update">Look for a new version now</button></div>` : ''}</div>
+    <div class="card"><div class="card-head"><h2>What is working</h2></div><div class="list">
+      ${okRow(cron != null && cron <= 15, 'Workflows, reminders and email sending', cron == null ? 'Have not run yet. They start within a few minutes of the first deploy.' : cron <= 15 ? `Running. Last ran ${cron < 1 ? 'less than a minute' : cron + (cron === 1 ? ' minute' : ' minutes')} ago.` : `Last ran ${esc(ago(s.cronAt))}. Ask Claude to check that the "Cron Trigger" is on for your Worker in Cloudflare.`)}
+      ${okRow(s.email.on, 'Email', s.email.on ? `Sending from ${esc(s.email.from || 'your address')}.${s.email.note ? ' <span style="color:var(--warn)">' + esc(s.email.note) + '</span>' : ''}` : 'Not connected. Emails are saved on each project but not sent.', s.email.on ? '<button class="btn sm" data-act="st.testmail">Send me a test</button>' : '<button class="btn sm" data-act="set.open" data-s="email">Set up</button>')}
+      ${okRow(s.pay.stripe || s.pay.paypal || s.pay.square, 'Online payments', s.pay.stripe || s.pay.paypal || s.pay.square ? [s.pay.stripe && 'Stripe', s.pay.paypal && 'PayPal', s.pay.square && 'Square'].filter(Boolean).join(', ') + ' connected.' : s.pay.test ? 'Test mode. Clients cannot pay online yet.' : 'Not connected. Clients cannot pay online yet.', s.pay.stripe || s.pay.paypal || s.pay.square ? '' : '<button class="btn sm" data-act="set.open" data-s="payments">Set up</button>')}
+      ${s.calendar.on ? okRow(!/^Could not/.test(s.calendar.note || ''), 'Calendar sync', `${esc(s.calendar.note || '')}${s.calendar.at ? '. Last checked ' + esc(fmtDT(s.calendar.at)) : ''}.`) : ''}
+      ${s.hookFails ? okRow(false, 'Connected apps', `${s.hookFails} ${s.hookFails === 1 ? 'event was' : 'events were'} not accepted by a connected app in the last day.`, '<button class="btn sm" data-act="set.open" data-s="connect">Open</button>') : ''}
+      ${okRow(s.https, 'Secure connection', s.https ? 'Everything between you, your clients and the CRM is encrypted (https).' : 'This copy is running on your own computer for testing.')}
+    </div></div>
+    <div class="card"><div class="card-head"><h2>Backups</h2>${pill(lastNight ? 'Last night: saved' : 'First one tonight', lastNight ? 'good' : '')}</div>
+      <p class="small muted" style="margin-bottom:10px">A copy of your data is saved every night and kept for 14 nights. One more is saved before every update and before every restore.</p>
+      ${bk.length ? `<div class="list">${bk.map(b => `<div class="item"><div class="grow"><b>${esc(fmtDT(b.at))}</b><div class="small muted">${BK_KIND[b.kind] || ''} · ${mb(b.bytes)}</div></div><a class="btn sm" href="/api/backup/${encodeURIComponent(b.day)}" download>Download</a><button class="btn sm" data-act="st.restore" data-day="${esc(b.day)}" data-label="${esc(fmtDT(b.at))}">Restore</button></div>`).join('')}</div>` : '<p class="small">No backups yet. The first one is made tonight, or make one now.</p>'}
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="st.backup">Back up now</button><a class="btn" href="/api/backup/now" download>Download a backup file</a><label class="btn" for="st-file">Restore from a file</label><input type="file" id="st-file" accept=".json,application/json" data-chg="st.upload" style="position:absolute;left:-9999px"></div>
+      <p class="small muted" style="margin-top:10px">A backup holds your clients, projects, documents, messages, templates and settings. It does not hold uploaded files or proposal photos, and it never holds passwords or connection keys. Keep a downloaded backup file somewhere private.</p></div>
+    <div class="card"><div class="card-head"><h2>Security</h2></div><div class="list">
+      ${okRow(s.twoStep, '2-step sign-in', s.twoStep ? 'On. Signing in needs your password and a code from your phone.' : 'Off. Anyone who learns your password can sign in.', s.twoStep ? '' : '<button class="btn sm" data-act="set.open" data-s="security">Turn on</button>')}
+      ${okRow(s.keyOutside, 'Saved passwords and connection keys', s.keyOutside ? 'Locked with a key that is kept outside the database.' : 'Locked with a key that is kept in the same database. To move the key out, ask Claude to run <code>npm run lock-keys</code> in your CRM folder.')}
+      <div class="item"><span class="stepdot" aria-hidden="true">i</span><div class="grow"><b>Your Cloudflare account</b><div class="small muted">Your data lives in your own Cloudflare account. Turn on 2-step sign-in there too: anyone who gets into that account can read everything.</div></div><a class="btn sm" href="https://dash.cloudflare.com/profile/authentication" target="_blank" rel="noopener">Open Cloudflare</a></div>
+    </div></div>
+    <div class="card"><div class="card-head"><h2>Space used</h2></div>
+      <div class="kvs"><div class="kv"><span>Clients, projects, documents and messages</span><b>${mb(s.usage.data)}</b></div><div class="kv"><span>Uploaded files</span><b>${mb(s.usage.files)} of ${mb(s.usage.fileMax)}</b></div><div class="kv"><span>Proposal photos</span><b>${mb(s.usage.photos)} of ${mb(s.usage.photoMax)}</b></div></div></div>
+  </div>`;
+};
+ACT['st.reload'] = () => { STATUS = null; render(); };
+ACT['st.update'] = async () => { try { const r = await api('POST', '/api/status/check-update', {}); ME.update = r.update; toast(r.error || (r.update ? 'Version ' + r.update.version + ' is ready' : 'You are up to date'), r.error ? 'bad' : ''); STATUS = null; render(); } catch (e) { toast(e.message, 'bad'); } };
+ACT['st.testmail'] = async () => { try { const r = await api('POST', '/api/status/test-email', {}); toast('Test sent to ' + r.to); } catch (e) { toast(e.message, 'bad'); } };
+ACT['st.backup'] = async () => { try { await flushNow(); const r = await api('POST', '/api/backup', {}); STATUS.backups = r.backups; toast('Backup made'); render(); } catch (e) { toast(e.message, 'bad'); } };
+ACT['st.restore'] = d => confirmModal('Restore this backup?', `Everything goes back to how it was at this backup (${d.label}). Anything added or changed since then is replaced. What you have now is saved first, so you can undo this.`, 'st.restore2', { day: d.day }, 'Restore');
+ACT['st.restore2'] = async d => { closeModal(); try { await flushNow(); await api('POST', '/api/backup/' + encodeURIComponent(d.day) + '/restore', {}); location.reload(); } catch (e) { toast(e.message, 'bad'); } };
+CHG['st.upload'] = (v, d, el) => { const f = el.files && el.files[0]; if (!f) return; ST_FILE = f; el.value = ''; confirmModal('Restore from this file?', `Everything is replaced with what is in the file ${f.name}. What you have now is saved first, so you can undo this.`, 'st.upload2', {}, 'Restore'); };
+let ST_FILE = null;
+ACT['st.upload2'] = async () => {
+  closeModal(); const f = ST_FILE; ST_FILE = null; if (!f) return;
+  try {
+    await flushNow();
+    const r = await fetch('/api/backup-upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CRM': '1' }, credentials: 'same-origin', body: f }), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'That file could not be restored.'); location.reload();
+  } catch (e) { toast(e.message, 'bad'); }
+};
+
+/* ---------- Settings, Security: password, 2-step sign-in, recent sign-ins ---------- */
+function securityCard() {
+  const s = SEC; if (!s) { secLoad(); return `<!--s:security--><div class="card"><div class="card-head"><h2>Sign-in security</h2></div><p class="small muted">Loading…</p></div>`; }
+  return `<!--s:security--><div class="card"><div class="card-head"><h2>2-step sign-in</h2>${pill(s.twoStep ? 'On' : 'Off', s.twoStep ? 'good' : 'warn')}</div>
+      ${s.twoStep ? `<p>Signing in needs your password and a 6-digit code from the authenticator app on your phone.</p><p class="small muted" style="margin-top:6px">You have ${s.recoveryLeft} recovery ${s.recoveryLeft === 1 ? 'code' : 'codes'} left for when your phone is not with you.${s.recoveryLeft < 3 ? ' Turn 2-step sign-in off and on again to get a new set.' : ''}</p>
+        <div class="row" style="margin-top:12px"><button class="btn danger" data-act="sec.off">Turn off</button></div>`
+      : `<p>Adds a second step when you sign in: a 6-digit code from an app on your phone. Someone who learns your password still cannot get in.</p>
+        <div class="row" style="margin-top:12px"><button class="btn primary" data-act="sec.on">Turn on 2-step sign-in</button></div>`}</div>
+    <!--s:security--><div class="card"><div class="card-head"><h2>Password</h2></div>
+      <form data-form="h.password" class="fgrid">${fld('Current password', 'current', '', { type: 'password', req: 1, attrs: 'autocomplete="current-password"', id: 'pw-current' })}${fld('New password', 'next', '', { type: 'password', req: 1, attrs: 'autocomplete="new-password" minlength="10"', id: 'pw-next', help: 'At least 10 characters. A few unrelated words is strong and easy to remember.' })}<div class="full"><button class="btn">Change password</button></div></form>
+      <p class="small muted" style="margin-top:8px">Changing your password signs you out everywhere else.</p></div>
+    <!--s:security--><div class="card"><div class="card-head"><h2>Recent sign-ins</h2><span class="small muted">${s.sessions > 1 ? s.sessions + ' browsers signed in now' : 'Only this browser is signed in'}</span></div>
+      ${s.logins.length ? `<div class="list">${s.logins.map(l => `<div class="item"><div class="grow"><b>${esc(l.device)}</b><div class="small muted">${esc(fmtDT(l.at))} · ${esc(l.ip)}</div></div></div>`).join('')}</div>` : '<p class="small muted">Sign-ins are listed here from now on.</p>'}
+      <p class="small muted" style="margin-top:10px">You get an email when someone signs in from a browser that has not been used before${ME.config.email ? '' : ' (once email is connected)'}.</p>
+      ${s.sessions > 1 ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="sec.clear">Sign out everywhere else</button></div>` : ''}</div>`;
+}
+ACT['sec.on'] = () => openModal('Turn on 2-step sign-in', `<form data-form="sec.start" class="stack"><p class="small muted">First, type your password to show it is you.</p>${fld('Your password', 'password', '', { type: 'password', req: 1, attrs: 'autocomplete="current-password"', id: 'sec-pw' })}<div class="row"><button class="btn primary">Continue</button></div></form>`);
+FORM['sec.start'] = async v => {
+  try {
+    const r = await api('POST', '/api/2fa/start', { password: v.password });
+    openModal('Add the CRM to your authenticator app', `<form data-form="sec.confirm" class="stack"><ol class="howto"><li>Open an authenticator app on your phone. Google Authenticator, Microsoft Authenticator, 1Password and the Passwords app on iPhone all work.</li><li>Add a new account and choose "Enter a setup key". Type this key:</li></ol>
+      <input class="inp" id="sec-key" readonly value="${esc(r.secret)}" style="font:600 15px/1.4 ui-monospace,monospace;letter-spacing:.04em" aria-label="Setup key">
+      <div class="row"><button type="button" class="btn sm" data-act="copy" data-from="sec-key">Copy key</button><a class="btn sm" href="${esc(r.uri)}">Open my authenticator app</a></div>
+      <p class="small muted">Reading this on your phone? "Open my authenticator app" adds it for you.</p>
+      ${fld('3. Type the 6-digit code the app shows', 'code', '', { req: 1, attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456"', id: 'sec-code' })}
+      <div class="row"><button class="btn primary">Turn on</button></div></form>`);
+  } catch (e) { toast(e.message, 'bad'); }
+};
+FORM['sec.confirm'] = async v => {
+  try {
+    const r = await api('POST', '/api/2fa/confirm', { code: v.code }); SEC = r; ME.user.twoStep = true; STATUS = null;
+    openModal('Save your recovery codes', `<p>2-step sign-in is on. If you ever lose your phone, one of these codes gets you in. Each code works once.</p>
+      <textarea class="inp" id="sec-codes" readonly style="min-height:150px;font:600 15px/1.7 ui-monospace,monospace;margin-top:10px" aria-label="Recovery codes">${esc(r.codes.join('\n'))}</textarea>
+      <p class="small muted" style="margin-top:8px">Keep them in your password manager or print them. They are not shown again.</p>
+      <div class="row" style="margin-top:12px"><button class="btn" data-act="copy" data-from="sec-codes">Copy codes</button><button class="btn primary" data-act="sec.done">I saved them</button></div>`);
+  } catch (e) { toast(e.message, 'bad'); }
+};
+ACT['sec.done'] = () => { closeModal(); render(); };
+ACT['sec.off'] = () => openModal('Turn off 2-step sign-in', `<form data-form="sec.off" class="stack"><p class="small muted">After this, signing in needs only your password.</p>${fld('Your password', 'password', '', { type: 'password', req: 1, attrs: 'autocomplete="current-password"', id: 'sec-pw' })}<div class="row"><button class="btn danger">Turn off</button></div></form>`);
+FORM['sec.off'] = async v => { try { SEC = await api('POST', '/api/2fa/off', { password: v.password }); ME.user.twoStep = false; STATUS = null; closeModal(); toast('2-step sign-in is off'); render(); } catch (e) { toast(e.message, 'bad'); } };
+ACT['sec.clear'] = async () => { try { SEC = await api('POST', '/api/sessions/clear', {}); toast('Signed out everywhere else'); render(); } catch (e) { toast(e.message, 'bad'); } };
+
+/* A line across the top when a new version is out. Only the owner sees it. */
+function hostedBanners() { return ME && ME.update && ME.user.role === 'owner' && V.route !== 'status' ? `<div class="banner info"><span><b>Version ${esc(ME.update.version)} of the CRM is ready.</b> Your data stays where it is.</span><button class="btn sm" data-act="go" data-to="status">See how to update</button></div>` : ''; }
