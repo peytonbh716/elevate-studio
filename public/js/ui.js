@@ -212,7 +212,7 @@ document.addEventListener('input', e => {
 /* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
    a few things to try, so people can see what it does without being told. Ctrl K (Cmd K on a Mac) or / opens it from anywhere. */
 function cmdList() {
-  const out = [['New lead', 'lead.new', ''], ['New task', 'quick.task', '']]; if (typeof ACT['wf.open'] === 'function') out.push(['New workflow', 'wf.open', '']);
+  const out = [['New lead', 'lead.new', ''], ['New task', 'quick.task', ''], ['Watch the tutorial', 'help.tour', '']]; if (typeof ACT['wf.open'] === 'function') out.push(['New workflow', 'wf.open', '']);
   if (typeof HOSTED !== 'undefined' && HOSTED && typeof ACT['biz.menu'] === 'function') out.push(['Switch business', 'biz.menu', '']);
   (typeof navNow === 'function' ? navNow() : NAV).forEach(g => g[2].forEach(([r, l]) => out.push(['Go to ' + (l === g[1] || g[2].length === 1 ? g[1] : g[1] + ', ' + l), 'go', r])));
   return out;

@@ -291,7 +291,8 @@ VIEWS['setup-home'] = () => {
     HOSTED ? ['status', 'pulse', 'Status', 'What is working, your version and your backups.', ''] : null
   ].filter(Boolean).filter(c => navNow().some(s => s[2].some(x => x[0] === c[0])));
   return `<div class="page-head"><div><h1>Setup</h1><p>Everything you set up once. Pick a card.</p></div></div>
-    <div class="setup-grid">${cards.map(([to, art, name, line, state]) => `<a class="setup-card" href="#${to}" data-act="go" data-to="${to}">${illo(art, 104)}<span class="grow"><b>${esc((navNow().flatMap(s => s[2]).find(x => x[0] === to) || [0, name])[1])}</b><span>${esc(line)}</span>${state ? `<small>${esc(state)}</small>` : ''}</span></a>`).join('')}</div>`;
+    <div class="setup-grid">${cards.map(([to, art, name, line, state]) => `<a class="setup-card" href="#${to}" data-act="go" data-to="${to}">${illo(art, 104)}<span class="grow"><b>${esc((navNow().flatMap(s => s[2]).find(x => x[0] === to) || [0, name])[1])}</b><span>${esc(line)}</span>${state ? `<small>${esc(state)}</small>` : ''}</span></a>`).join('')}</div>
+    <div class="row setup-help"><button type="button" class="btn" data-act="help.tour">How to use Elevate</button>${HOSTED ? '<button type="button" class="btn" data-act="help.report">Report a problem</button>' : ''}</div>`;
 };
 
 /* ---------- Ads: what each ad brought in, from the pipeline's own numbers ----------

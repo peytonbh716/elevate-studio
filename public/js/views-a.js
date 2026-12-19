@@ -101,18 +101,20 @@ function hbars(rows, fmt = v => v) {
 function startSteps() {
   const s = S.settings, cfg = HOSTED && typeof ME !== 'undefined' && ME.config ? ME.config : {};
   return [
-    { text: 'Choose a theme', done: !!s.meta.lookPicked, btn: 'Choose', act: 'set.theme' },
+    { text: 'Bring your clients over from your old CRM', note: 'Your Claude or ChatGPT can do this for you.', done: !!s.meta.impSeen, btn: 'Import', act: 'start.imp' },
     { text: 'Add your first lead', done: !s.meta.sample && S.projects.length > 0, btn: 'New lead', act: 'lead.new' },
-    { text: 'Set up payments', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
-    { text: 'Connect email', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
-    { text: 'Set your packages and prices', done: !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
-    { text: 'Add the inquiry form to your website', done: !!s.meta.formSeen, btn: 'Open', act: 'start.form' }
+    { text: 'Set up payments', note: 'You paste one key. Your Claude or ChatGPT can walk you through it.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
+    { text: 'Connect email', note: 'You paste one password from Google. Your Claude or ChatGPT can walk you through it.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
+    { text: 'Set your packages and prices', note: 'Your Claude or ChatGPT can add them for you.', done: !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
+    { text: 'Add the inquiry form to your website', done: !!s.meta.formSeen, btn: 'Open', act: 'start.form' },
+    { text: 'Choose your look', note: 'You start on Neon, light. Change it whenever you like.', done: !!s.meta.lookPicked, btn: 'Choose', act: 'set.theme' }
   ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : []);
 }
 ACT['proj.nextOff'] = d => { const p = proj(d.id); p.nextOff = nextStep(p)[0]; commit(); };
 ACT['pipe.stages'] = () => { V.set = 'studio'; go('studio-settings'); setTimeout(() => { const f = document.querySelector('form[data-form="set.stages"]'); if (f) f.closest('.card').scrollIntoView({ block: 'start' }); }, 60); };
 ACT['set.open'] = d => { V.set = d.s || 'studio'; go('studio-settings'); };
 ACT['start.pkg'] = () => { S.settings.meta.pkgSeen = true; save(); V.f.tpl = 'packages'; go('templates'); };
+ACT['start.imp'] = () => { S.settings.meta.impSeen = true; save(); ACT['imp.open']({}); };
 ACT['start.form'] = () => { S.settings.meta.formSeen = true; save(); go('forms'); };
 ACT['start.hide'] = () => { S.settings.meta.startHide = true; commit(); };
 ACT['home.all'] = () => { V.f.attAll = !V.f.attAll; render(); };
@@ -124,8 +126,8 @@ VIEWS.dashboard = () => {
   const mine = !HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner';
   const start = mine && !S.settings.meta.startHide && left ? `<div class="card start" data-dash="setup" data-more><div class="card-head"><h2>Setup checklist</h2><button class="btn sm ghost" data-act="start.hide">Hide</button></div>
     ${HOSTED && !S.projects.length ? `<p style="margin-bottom:6px">To explore first, <button class="btn sm" data-act="data.loadSample">Load sample data</button> You can remove it at any time.</p>` : ''}
-    <p style="margin-bottom:6px">Moving from HoneyBook, Dubsado or another CRM? <button class="btn sm" data-act="imp.open">Import your clients</button></p>
-    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}</div>${x.done ? '<span class="small muted">Done</span>' : `<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button></div>` : '';
+    <p style="margin-bottom:6px">Your Claude or ChatGPT can do most of this with you. <button class="btn sm" data-act="go" data-to="connections">Connect one</button></p>
+    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button></div>` : '';
   // The top of Home: a greeting with one plain line about today, the last six months of bookings, and four numbers.
   const enter = V.homeIn !== false && typeof document !== 'undefined'; V.homeIn = false; if (enter) setTimeout(homeCount, 0); if (V.dashEdit && mine && typeof document !== 'undefined') setTimeout(dashEditWire, 0);
   const nx = next[0], nd = nx ? dayDiff(nx.eventDate, td) : 0, line0 = (att.length ? `${att.length} ${att.length === 1 ? 'thing needs' : 'things need'} you.` : 'Nothing needs you right now.') + (nx ? ` Next event: ${coupleName(contactOf(nx))}, ${nd === 0 ? 'today' : nd === 1 ? 'tomorrow' : 'in ' + nd + ' days'}.` : '');

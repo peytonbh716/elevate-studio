@@ -26,7 +26,7 @@ function baseState() {
   const days = {}; [1, 2, 3, 4].forEach(d => days[d] = [{ start: '10:00', end: '16:00' }]);
   s.settings = {
     meta: { v: 1, sample: false, created: nowISO() },
-    studio: { name: 'Ridgeline Wedding Co.', owner: 'Your Name', email: 'hello@yourstudio.com', phone: '', website: '' },
+    studio: { name: 'Ridgeline Wedding Co.', owner: 'Your Name', email: 'hello@yourstudio.com', phone: '', website: '', look: 'prism-light' },   // a new studio starts on Neon, light
     currency: 'USD', taxRate: 0, invoiceSeq: 1040, autoCountersign: false,
     alerts: { on: true, inquiry: true, booked: true, signed: true, paid: true, message: true },
     calFeed: { weddings: true, calls: true, due: true },

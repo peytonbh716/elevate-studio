@@ -189,13 +189,49 @@ ACT['portal.stripe'] = () => toast('Online checkout opens for the client from th
 ACT['portal.autopayOff'] = () => { const p = proj(V.portalProject); if (p) { p.autopay = Object.assign({}, p.autopay, { on: false }); log(p, 'payment', 'Autopay turned off'); } toast('Automatic payments are off'); commit(); };
 ACT['portal.pay'] = d => { const inv = S.invoices.find(x => x.id === d.inv); payPart(inv, d.part, { method: 'Card (test mode)' }); toast('Test payment recorded'); commit(); };
 
-/* ---------- first run ---------- */
-function maybeWelcome() {
-  if (S.settings.meta.setup) return; const st = S.settings.studio;
-  openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div><div class="note" style="margin-top:12px">The app opens with sample data. Clear them with one click when you are ready to add your own.</div><div class="modal-foot"><button type="button" class="btn" data-act="welcome.skip">Skip for now</button><button class="btn primary">Continue</button></div></form>`);
+/* ---------- first run ----------
+   Short on purpose: the studio's name (only where sign-up did not already ask), one question about the kind of business,
+   then the tutorial video. Everything else (moving data over, email, payments, packages) waits on the Setup checklist on Home. */
+const TOUR_VIDEO = '/help/tour.mp4', REPORT_URL = 'https://peytonbh716.github.io/elevate-studio/report.html';
+const welcomeFoot = (skip, next) => `<div class="modal-foot">${skip ? '<button type="button" class="btn" data-act="welcome.skip">Skip for now</button>' : ''}${next}</div>`;
+const WL_AUTO = typeof navigator !== 'undefined' && !!navigator.webdriver;
+function maybeWelcome(force) {
+  const m = S.settings.meta; if (m.welcomed && !force) return;
+  if (!force) {
+    if (HOSTED && typeof ME !== 'undefined' && ME.user && ME.user.role !== 'owner') return;                 // only the owner is asked
+    // A studio that was in use before these screens existed is not asked anything.
+    if (m.setup && (S.projects.some(p => !p.sample) || (m.created && Date.now() - new Date(m.created).getTime() > 864e5))) { m.welcomed = true; save(); return; }
+  }
+  if (!m.setup) return welcomeStudio();
+  if (WL_AUTO && !force) return;   // automated tests open the later screens themselves
+  welcomeKind();
 }
-FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; closeModal(); toast('Welcome, ' + first(v.owner)); commit(); };
-ACT['welcome.skip'] = () => { S.settings.meta.setup = true; closeModal(); save(); };
+function welcomeStudio() { const st = S.settings.studio;
+  openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div>${welcomeFoot(true, '<button class="btn primary">Continue</button>')}</form>`);
+}
+function welcomeKind() {
+  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Elevate is ready for this as it is.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Another kind of business</b><span>Portraits, events, brands or anything else. The wedding wording is taken out.</span></button></div><p class="small muted" style="margin-top:12px">You can change the wording later under Setup, Customize.</p>`);
+}
+// Taking the wedding wording out of a new studio. A studio with real clients in it is never rewritten.
+function applyKind(k) {
+  S.settings.studio.kind = k === 'other' ? 'other' : 'wedding'; if (k !== 'other' || S.projects.some(p => !p.sample)) return;
+  const f = S.forms.find(x => x.id === 'fm1');
+  if (f) { f.fields = f.fields.filter(x => x.map !== 'contact.partnerName'); f.fields.forEach(x => { if (x.map === 'project.eventDate') x.label = 'Date you have in mind'; if (x.map === 'project.venue') x.label = 'Location'; if (x.map === 'project.notes') x.label = 'Tell us about your project'; if (x.map === 'project.source') x.options = (x.options || []).filter(o => o !== 'The Knot' && o !== 'Venue referral'); }); }
+  const plain = t => String(t || '').replace('and congrats! ', 'and thank you! ').replace(/what you two are planning/g, 'what you have in mind').replace(/how your day is captured/g, 'this project').replace(/Are you two ready/g, 'Are you ready').replace(/you two/g, 'you');
+  S.emailTpls.forEach(t => { t.subject = plain(t.subject); t.body = plain(t.body); });
+}
+function welcomeTour(first) {
+  openModal('How to use Elevate', `<div class="wl-tour"><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="${TOUR_VIDEO}"></video><p class="wl-novideo small muted" id="wl-novideo" hidden>The tutorial video is being recorded. It will show here as soon as it is ready.</p>
+    <p class="small muted" style="margin-top:12px">Watch it again any time: Setup, then "How to use Elevate".</p>${first ? '<p class="small muted" style="margin-top:6px">Elevate is in beta. If something looks wrong: Setup, then "Report a problem".</p>' : ''}</div>${welcomeFoot(false, `<button type="button" class="btn primary" data-act="welcome.done">${first ? 'Start using Elevate' : 'Close'}</button>`)}`);
+  const v = document.getElementById('wl-video'), none = () => { if (v) v.hidden = true; const n = document.getElementById('wl-novideo'); if (n) n.hidden = false; };
+  if (v) { v.addEventListener('error', none); if (!HOSTED) none(); }
+}
+FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; commit(); if (WL_AUTO) { S.settings.meta.welcomed = true; closeModal(); toast('Welcome, ' + first(v.owner)); save(); return; } welcomeKind(); };
+ACT['welcome.skip'] = () => { S.settings.meta.setup = true; S.settings.meta.welcomed = true; closeModal(); save(); };
+ACT['welcome.kind'] = d => { applyKind(d.k); S.settings.meta.welcomed = true; commit(); welcomeTour(true); };
+ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if (v && v.pause) v.pause(); closeModal(); if (S.settings.studio.owner && S.settings.studio.owner !== 'Your Name') toast('Welcome, ' + first(S.settings.studio.owner)); };
+ACT['help.tour'] = () => welcomeTour(false);
+ACT['help.report'] = () => { const v = typeof ME !== 'undefined' && ME && ME.version ? ME.version : ''; window.open(REPORT_URL + (v ? '?v=' + encodeURIComponent(v) : ''), '_blank', 'noopener'); };
 
 /* ---------- start-up ---------- */
 async function boot() {
