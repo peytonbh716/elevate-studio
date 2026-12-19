@@ -15,7 +15,7 @@ const NAV = [
   ['home', 'Home', [['dashboard', 'Dashboard'], ['tasks', 'Tasks']]],
   ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
   ['calendar', 'Calendar', [['calendar', 'Calendar'], ['scheduler', 'Scheduler']]],
-  ['messages', 'Emails', [['inbox', 'Emails']]],
+  ['messages', 'Messages', [['inbox', 'Emails']]],
   ['money', 'Finances', [['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
   ['setup', 'Setup', [['setup-home', 'All setup'], ['forms', 'Forms'], ['workflows', 'Workflows'], ['templates', 'Templates'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];

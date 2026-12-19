@@ -558,23 +558,40 @@ function execStep(run, s, p, ts) {
 const phoneKey = v => String(v || '').replace(/\D/g, '').slice(-10);
 const phoneE164 = v => { const d = String(v || '').replace(/[^\d+]/g, ''); if (/^\+\d{8,15}$/.test(d)) return d; const n = d.replace(/\D/g, ''); return n.length === 10 ? '+1' + n : n.length === 11 && n[0] === '1' ? '+' + n : ''; };
 function sendText(p, body, opt = {}) {
-  const c = contactOf(p), to = phoneE164(c.phone), text = String(body || '').trim().slice(0, 1200); if (!text) return null;
+  const c = contactOf(p), to = phoneE164(c.phone), text = String(body || '').trim().slice(0, 1200), media = opt.media && /^https?:\/\//.test(opt.media.url || '') ? { url: String(opt.media.url).slice(0, 600), type: String(opt.media.type || '').slice(0, 60), name: String(opt.media.name || '').slice(0, 120) } : null; if (!text && !media) return null;
   const wa = !!opt.wa, why = !to ? 'No mobile number for this client.' : c.noText && !wa ? 'This client replied STOP, so texts to them are off.' : '';
   const t = { id: uid('x'), projectId: p.id, dir: 'out', to, body: text, ts: opt.ts || nowISO(), auto: !!opt.auto, status: why ? 'failed' : 'sending', error: why };
   if (wa) t.wa = true;   // sent on WhatsApp, from the studio's WhatsApp number in Twilio
+  if (opt.via === 'sb' && !wa) t.via = 'sb';   // sent through Sendblue: iMessage to an iPhone, a text to anyone else
+  if (media) t.media = media;
   (S.texts = S.texts || []).push(t); if (!why) log(p, 'text', wa ? 'WhatsApp message sent' : opt.auto ? 'Text sent automatically' : 'Text sent'); return t;
 }
 /* ---------- Instagram messages (through the studio's own ManyChat account) ----------
    Kept in the same list as texts, marked ch "ig". A reply is saved as "sending"; the server hands it to ManyChat (deliverDms in src/worker.js).
    igSub is the person's contact number in ManyChat: the only thing a reply needs. */
 const igKey = v => String(v || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/^@/, '').replace(/[/?#\s].*$/, '');
+/* The Instagram pipeline. A conversation's stage is kept on its messages: the newest message that has one (igAt) wins, and each new
+   message copies it forward so trimming old messages never loses it. With none set: linked to a client is "Moved to pipeline",
+   answered is "In conversation", otherwise "New message". */
+const IG_STAGES = [['new', 'New message'], ['talk', 'In conversation'], ['follow', 'Follow up'], ['qual', 'Qualified'], ['moved', 'Moved to pipeline'], ['no', 'Not a fit']];
+function igState(sub) {
+  const ts = (S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
+  const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && IG_STAGES.some(s => s[0] === best.igStage);
+  return { stage: set ? best.igStage : linked ? 'moved' : ts.some(t => t.dir === 'out') ? 'talk' : 'new', follow: set ? best.igFollow || '' : '', last, linked, set: !!set, n: ts.length };
+}
+function setIgStage(sub, stage, follow) {
+  const st = igState(sub); if (!st.last || !IG_STAGES.some(s => s[0] === stage)) return false;
+  st.last.igStage = stage; st.last.igFollow = /^\d{4}-\d{2}-\d{2}$/.test(follow || '') ? follow : ''; st.last.igAt = nowISO(); return true;
+}
+const igCarry = (t, st, stage) => { if (st.set || stage) { t.igStage = stage || st.stage; t.igFollow = stage ? '' : st.follow; t.igAt = nowISO(); } return t; };
 function sendDm(sub, body, opt = {}) {
   const text = String(body || '').trim().slice(0, 1000), id = String(sub || '').trim(); if (!text || !id) return null;
   const last = (S.texts || []).filter(t => t.ch === 'ig' && t.igSub === id).slice(-1)[0], p = last ? proj(last.projectId) : null;
   const t = { id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: id, igName: last ? last.igName || '' : '', igUser: last ? last.igUser || '' : '', dir: 'out', body: text, ts: opt.ts || nowISO(), auto: !!opt.auto, status: 'sending', error: '' };
+  { const st = igState(id); igCarry(t, st, st.set && st.stage === 'new' ? 'talk' : ''); }
   (S.texts = S.texts || []).push(t); if (p) log(p, 'text', 'Instagram message sent'); return t;
 }
-function linkDm(sub, pid) { const p = proj(pid); if (!p) return false; const c = contactOf(p); if (c) c.igSub = sub; (S.texts || []).forEach(t => { if (t.ch === 'ig' && t.igSub === sub) t.projectId = p.id; }); return true; }
+function linkDm(sub, pid) { const p = proj(pid); if (!p) return false; const c = contactOf(p); if (c) c.igSub = sub; (S.texts || []).forEach(t => { if (t.ch === 'ig' && t.igSub === sub) t.projectId = p.id; }); setIgStage(sub, 'moved', ''); return true; }
 /* ---------- away replies: a different first reply when the studio cannot answer ---------- */
 function awayKind() {
   const a = S.settings.away; if (!a) return '';

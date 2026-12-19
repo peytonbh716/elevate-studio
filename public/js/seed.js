@@ -108,6 +108,66 @@ function baseState() {
   return s;
 }
 
+/* The other starting setup: a business that sells a higher-priced product or service by application and a call.
+   Same ids as the wedding setup, so everything that points at a stage, an email or a form keeps working. Only ever applied to a
+   studio with no real clients yet (applyKind in portal.js). */
+function otherSetup(s) {
+  const o = '\n\n{{studio.owner}}';
+  s.settings.stages = [{ id: 'inquiry', name: 'Applied', kind: 'lead' }, { id: 'responded', name: 'Contacted', kind: 'lead' }, { id: 'consult', name: 'Call booked', kind: 'lead' }, { id: 'noshow', name: 'No-show or canceled', kind: 'lead', side: true }, { id: 'showed', name: 'Showed up', kind: 'lead' }, { id: 'proposal', name: 'Offer sent', kind: 'lead' }, { id: 'signed', name: 'Agreement signed', kind: 'lead' }, { id: 'booked', name: 'Closed', kind: 'booked' }, { id: 'editing', name: 'In progress', kind: 'booked' }, { id: 'delivered', name: 'Completed', kind: 'done' }];
+  s.settings.sources = ['Instagram', 'Meta ads', 'YouTube', 'Google', 'Referral', 'Email list', 'Website form', 'Booking page', 'Other'];
+  s.settings.expenseCats = ['Advertising', 'Software', 'Contractors', 'Team', 'Travel', 'Education', 'Equipment', 'Insurance', 'Other'];
+  s.settings.deliverables = [{ name: 'Kickoff call', days: 3, svc: 'any' }, { name: 'First check-in', days: 14, svc: 'any' }, { name: 'Ask for a review', days: 45, svc: 'any' }];
+  s.settings.sessionTypes = [{ id: 'st1', slug: 'intro-call', kind: 'one', name: 'Intro call', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about where you are, where you want to be, and whether we can help.' }, { id: 'st2', slug: 'kickoff-call', kind: 'one', name: 'Kickoff call', duration: 45, buffer: 15, location: 'Video call', desc: 'We set the plan and the first steps together.' }];
+  s.settings.custom = Object.assign({}, s.settings.custom); s.settings.custom.words = Object.assign({ 'Event date': 'Start date', 'Venue': 'Location' }, s.settings.custom.words);
+  s.packages = [
+    { id: 'pk1', name: 'Main offer', svc: 'photo', price: 5000, desc: 'Change this to what you sell: what is included, how long it runs, and what they walk away with' },
+    { id: 'pk2', name: 'Premium offer', svc: 'photo', price: 10000, desc: 'Everything in the main offer, plus the extra access or done-for-you work you charge more for' },
+    { id: 'pk3', name: 'Monthly retainer', svc: 'photo', price: 1500, desc: 'Ongoing work billed each month. Use a repeating invoice for this one' }
+  ];
+  s.addons = [{ id: 'ad1', name: 'Extra one-to-one call', price: 300 }, { id: 'ad2', name: 'Rush delivery', price: 500 }, { id: 'ad3', name: 'Extra month of support', price: 1000 }];
+  s.planTpls = [
+    { id: 'pl1', name: 'Paid in full', parts: [{ label: 'Paid in full', pct: 100, rule: { type: 'on_booking' } }] },
+    { id: 'pl2', name: 'Half now, half in 30 days', parts: [{ label: 'First payment', pct: 50, rule: { type: 'on_booking' } }, { label: 'Second payment', pct: 50, rule: { type: 'after_booking', days: 30 } }] },
+    { id: 'pl3', name: 'Three monthly payments', parts: [{ label: 'Payment 1 of 3', pct: 34, rule: { type: 'on_booking' } }, { label: 'Payment 2 of 3', pct: 33, rule: { type: 'after_booking', days: 30 } }, { label: 'Payment 3 of 3', pct: 33, rule: { type: 'after_booking', days: 60 } }] }
+  ];
+  const copy = {
+    e1: ['Application auto-reply', 'Got your application, {{client.firstName}}', 'Hey {{client.firstName}},\n\nI got your application. Thank you for taking the time.\n\nThe next step is a short call so I can hear where you are and what you want. Pick a time that works here: {{scheduler.link}}\n\nIf you have a question first, just reply to this email.' + o],
+    e2: ['Follow-up 1 (next day)', 'Did you see this?', 'Hey {{client.firstName}},\n\nJust making sure my last email did not land in spam. Do you still want to get on a call?\n\nHere is the link again: {{scheduler.link}}' + o],
+    e3: ['Follow-up 2 (day 3)', 'Quick question', 'Hey {{client.firstName}},\n\nWhat is the one thing you most want fixed right now? Tell me that and I can tell you whether I can help.' + o],
+    e19: ['Follow-up 3 (day 6)', 'Still interested?', 'Hey {{client.firstName}},\n\nJust checking in. Are you still interested? A yes or a no is completely fine. I just do not want to leave you hanging.' + o],
+    e20: ['Follow-up 4 (day 10)', 'Should I hold a spot?', 'Hey {{client.firstName}},\n\nI only take on a set number of clients at a time and I am planning the next few weeks. Should I keep a spot open for you?' + o],
+    e21: ['Follow-up 5 (day 20)', 'Should I close this out?', 'Hey {{client.firstName}},\n\nI have not heard back, so I am guessing the timing is not right, and that is completely okay. This is my last email.\n\nIf I have that wrong, just reply and we will pick up where we left off.' + o],
+    e22: ['After the call', 'Good talking with you', 'Hey {{client.firstName}},\n\nGood talking with you today. Everything we went over is here: {{portal.link}}\n\nYou can look it over, sign, and make the first payment in one go. Once that is done, we get started.\n\nAny questions at all, just reply here.' + o],
+    e23: ['Offer reminder', 'Any questions?', 'Hey {{client.firstName}},\n\nDid you get a chance to look everything over? It is still here: {{portal.link}}\n\nIf something is holding you back, tell me what it is. I would rather know.' + o],
+    e24: ['Missed call', 'We missed each other', 'Hey {{client.firstName}},\n\nI was on the call at our time and did not see you. No problem at all, things come up.\n\nPick a new time here: {{scheduler.link}}' + o],
+    e4: ['Offer sent', 'Your offer is ready', 'Hey {{client.firstName}},\n\nYour offer is ready here: {{portal.link}}\n\nYou can read it, sign, and pay on that page.' + o],
+    e5: ['Closed: welcome', 'Welcome, {{client.firstName}}', 'Hey {{client.firstName}},\n\nYour payment is in and you are officially a client. Welcome.\n\nEverything lives on your page: {{portal.link}}\n\nI will send a few questions next so we can start with the right things.' + o],
+    e6: ['Onboarding questions', 'A few questions before we start', 'Hey {{client.firstName}},\n\nWhen you have ten minutes, please answer these. They tell me where to start: {{portal.link}}' + o],
+    e7: ['Check-in', 'Quick check-in', 'Hey {{client.firstName}},\n\nChecking in. What is going well, and where are you stuck? One line on each is plenty.' + o],
+    e8: ['Getting started', 'We start this week', 'Hey {{client.firstName}},\n\nWe get started this week. If anything has changed on your side, tell me now so I can plan around it.' + o],
+    e13: ['Work is ready', 'Something is ready for you', 'Hey {{client.firstName}},\n\nThere is something new for you on your page: {{portal.link}}' + o],
+    e14: ['Review request', 'A small favor', 'Hey {{client.firstName}},\n\nI hope you are happy with how things have gone. Would you write a short review? Two or three sentences about what changed for you is perfect.\n\nJust reply to this email with it.' + o],
+    e25: ['Referral ask', 'Know anyone who needs this?', 'Hey {{client.firstName}},\n\nMost of my clients come from people like you. If you know someone who could use the same help, send them my way. I will take good care of them.' + o],
+    e15: ['One year on', 'One year on', 'Hey {{client.firstName}},\n\nIt has been a year since we started working together. I would love to hear how things are going.' + o]
+  };
+  s.emailTpls.forEach(t => { const c = copy[t.id]; if (c) { t.name = c[0]; t.subject = c[1]; t.body = c[2]; } });
+  s.contractTpls = [{ id: 'ct1', name: 'Service Agreement', body: `# Service Agreement\n\nThis agreement is between {{studio.name}} ("the Company") and {{client.names}} ("the Client").\n\n# 1. Services\nThe Company will provide: {{package.name}}. {{package.details}}.\n\n# 2. Fees and payment\nThe total fee is {{invoice.total}}, payable as follows:\n{{payment.schedule}}\nWork begins once this agreement is signed and the first payment is made. A late payment may pause the work until it is made.\n\n# 3. Term\nThis agreement starts on the date it is signed and runs until the services above are complete.\n\n# 4. Refunds and cancellation\nPayments are for work and time set aside for the Client and are not refundable once the work has started. Either party may end this agreement in writing. Fees for work already done remain due.\n\n# 5. The Client's part\nThe Client will give the information, access and approvals the Company needs, on time. Delays on the Client's side may move the schedule.\n\n# 6. Results\nThe Company will do the work with care and skill. No specific result, income or outcome is promised.\n\n# 7. Confidentiality\nEach party will keep the other's private business information private.\n\n# 8. Ownership\nThe Company keeps ownership of its methods, materials and templates. The Client may use what is delivered for the Client's own business. The Company may describe the work in its marketing unless the Client asks otherwise in writing.\n\n# 9. Limit of liability\nThe Company's liability is limited to the fees the Client has paid under this agreement.\n\n# 10. Entire agreement\nThis is the whole agreement between the parties. Changes must be in writing and signed by both.` }];
+  const F = (label, type, map, required, options) => ({ id: uid('fl'), label, type, map: map || '', required: !!required, options: options || [] });
+  s.forms = [
+    { id: 'fm1', kind: 'lead', name: 'Application', intro: 'Answer a few questions and we will be in touch within one business day.', thanks: 'Thank you. Your application is in. Watch your inbox for the next step.', fields: [F('Your name', 'text', 'contact.name', 1), F('Email', 'email', 'contact.email', 1), F('Phone', 'phone', 'contact.phone'), F('What do you need help with?', 'textarea', 'project.notes', 1), F('How soon do you want to start?', 'select', '', 0, ['Right away', 'In the next month', 'In the next 3 months', 'Just looking']), F('What can you invest to fix this?', 'select', 'project.budget', 0, ['Under $2,000', '$2,000 to $5,000', '$5,000 to $10,000', '$10,000+']), F('How did you hear about us?', 'select', 'project.source', 0, ['Instagram', 'YouTube', 'Google', 'Referral', 'Other'])] },
+    { id: 'fm2', kind: 'questionnaire', name: 'Onboarding questions', intro: 'This tells us where to start.', thanks: 'Thank you. We have what we need for now.', fields: [F('What do you want to be true 90 days from now?', 'textarea', '', 1), F('Where do things stand today?', 'textarea', '', 1), F('What have you already tried?', 'textarea'), F('Best way to reach you', 'select', '', 0, ['Email', 'Text', 'Phone call']), F('Anything else we should know?', 'textarea')] }
+  ];
+  const st = (type, x, delay, extra) => Object.assign({ id: uid('ws'), type, delay: delay || { n: 0, unit: 'minutes', anchor: 'after_prev' } }, x, extra || {}), d = n => ({ n, unit: 'days', anchor: 'after_prev' });
+  s.workflows = [
+    { id: 'wf1', name: 'New application: get a call booked', active: true, stopWhenBooked: true, trigger: { type: 'lead_created' }, steps: [st('email', { tplId: 'e1' }), st('task', { title: 'Reach out to {{client.names}} and get a call booked', dueIn: 0 }), st('email', { tplId: 'e2' }, d(1), { approve: true }), st('email', { tplId: 'e3' }, d(2), { approve: true }), st('email', { tplId: 'e19' }, d(3), { approve: true }), st('email', { tplId: 'e20' }, d(4), { approve: true }), st('email', { tplId: 'e21' }, d(10), { approve: true })] },
+    { id: 'wf5', name: 'No-show or canceled: rebook', active: true, stopWhenBooked: true, trigger: { type: 'stage_entered', stageId: 'noshow' }, steps: [st('email', { tplId: 'e24' }), st('task', { title: 'Try {{client.names}} by phone or text', dueIn: 1 })] },
+    { id: 'wf4', name: 'Offer sent: follow-up', active: true, stopWhenBooked: true, trigger: { type: 'stage_entered', stageId: 'proposal' }, steps: [st('email', { tplId: 'e23' }, d(2), { approve: true }), st('task', { title: 'Call {{client.names}} about the offer', dueIn: 0 }, d(2)), st('email', { tplId: 'e21' }, d(5), { approve: true })] },
+    { id: 'wf2', name: 'Closed: onboarding', active: true, trigger: { type: 'stage_entered', stageId: 'booked' }, steps: [st('email', { tplId: 'e5' }), st('form', { formId: 'fm2' }), st('email', { tplId: 'e6' }), st('task', { title: 'Book the kickoff call with {{client.names}}', dueIn: 2 }), st('email', { tplId: 'e7' }, d(14), { approve: true })] },
+    { id: 'wf3', name: 'Completed: review and referral', active: true, trigger: { type: 'stage_entered', stageId: 'delivered' }, steps: [st('email', { tplId: 'e14' }, d(3), { approve: true }), st('email', { tplId: 'e25' }, d(14), { approve: true })] }
+  ];
+  return s;
+}
+
 function addSampleClients() {
   const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString();
   const noon = ds => new Date(pd(ds).getTime() + 12 * 36e5).toISOString();

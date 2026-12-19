@@ -210,22 +210,46 @@ function welcomeStudio() { const st = S.settings.studio;
   openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div>${welcomeFoot(true, '<button class="btn primary">Continue</button>')}</form>`);
 }
 function welcomeKind() {
-  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Elevate is ready for this as it is.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Another kind of business</b><span>Portraits, events, brands or anything else. The wedding wording is taken out.</span></button></div><p class="small muted" style="margin-top:12px">You can change the wording later under Setup, Customize.</p>`);
+  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Pipeline, emails, workflows, forms, contracts and payment plans are set up for weddings.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Another kind of business</b><span>Coaching, an agency or any service people apply for. Set up around applications, calls and closing.</span></button></div><p class="small muted" style="margin-top:12px">Everything it sets up can be changed later.</p>`);
 }
 // Taking the wedding wording out of a new studio. A studio with real clients in it is never rewritten.
 function applyKind(k) {
   S.settings.studio.kind = k === 'other' ? 'other' : 'wedding'; if (k !== 'other' || S.projects.some(p => !p.sample)) return;
-  const f = S.forms.find(x => x.id === 'fm1');
-  if (f) { f.fields = f.fields.filter(x => x.map !== 'contact.partnerName'); f.fields.forEach(x => { if (x.map === 'project.eventDate') x.label = 'Date you have in mind'; if (x.map === 'project.venue') x.label = 'Location'; if (x.map === 'project.notes') x.label = 'Tell us about your project'; if (x.map === 'project.source') x.options = (x.options || []).filter(o => o !== 'The Knot' && o !== 'Venue referral'); }); }
-  const plain = t => String(t || '').replace('and congrats! ', 'and thank you! ').replace(/what you two are planning/g, 'what you have in mind').replace(/how your day is captured/g, 'this project').replace(/Are you two ready/g, 'Are you ready').replace(/you two/g, 'you');
-  S.emailTpls.forEach(t => { t.subject = plain(t.subject); t.body = plain(t.body); });
+  // Nothing of theirs exists yet, so the whole starting setup is swapped: pipeline, emails, workflows, forms, contract, offers and payment plans.
+  if (S.settings.meta.sample) { ['contacts', 'projects', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time'].forEach(k => { S[k] = []; }); S.settings.team = S.settings.team.filter(t => !/@example\.com$/.test(t.email)); S.settings.meta.sample = false; }
+  otherSetup(S);
 }
-function welcomeTour(first) {
-  openModal('How to use Elevate', `<div class="wl-tour"><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="${TOUR_VIDEO}"></video><p class="wl-novideo small muted" id="wl-novideo" hidden>The tutorial video is being recorded. It will show here as soon as it is ready.</p>
-    <p class="small muted" style="margin-top:12px">Watch it again any time: Setup, then "How to use Elevate".</p>${first ? '<p class="small muted" style="margin-top:6px">Elevate is in beta. If something looks wrong: Setup, then "Report a problem".</p>' : ''}</div>${welcomeFoot(false, `<button type="button" class="btn primary" data-act="welcome.done">${first ? 'Start using Elevate' : 'Close'}</button>`)}`);
-  const v = document.getElementById('wl-video'), none = () => { if (v) v.hidden = true; const n = document.getElementById('wl-novideo'); if (n) n.hidden = false; };
-  if (v) { v.addEventListener('error', none); if (!HOSTED) none(); }
+/* Tutorials: one short video per subject, each with the same steps written out underneath, so it helps before a video exists and
+   when someone would rather read. A video is the file /help/<id>.mp4; with none there, only the steps show. */
+const TUTORIALS = [
+  ['tour', 'A quick tour', ['Home shows your numbers and what needs you today.', 'Pipeline is every lead and client, by stage. Drag a card to move it.', 'Messages holds your emails, texts and Instagram messages.', 'Finances is invoices, expenses and reports.', 'Setup is where you connect things and change how Elevate works.']],
+  ['phone', 'Put Elevate on your phone and turn on notifications', ['On your phone, open your Elevate address in Safari (iPhone) or Chrome (Android) and sign in.', 'iPhone: tap Share, then Add to Home Screen. Android: tap the menu, then Install app.', 'Open Elevate from the new icon on your home screen.', 'Go to Setup, Settings, Email and notifications, and turn notifications on.', 'Your phone now buzzes for a new lead, a payment and a signed contract.']],
+  ['import', 'Bring your clients over from another CRM', ['On Home, press "Bring your clients over from your old CRM".', 'Upload the export file from HoneyBook, Dubsado or a spreadsheet.', 'Check the columns match, then import.', 'Or connect Claude or ChatGPT under Setup, Integrations and ask it to move everything for you.']],
+  ['lead', 'Add a lead and move it through your pipeline', ['Press New lead on the Pipeline page, or let your form add leads for you.', 'Open a lead to see everything about them in one place.', 'Drag the card to the next stage as things move along.', 'Workflows send the follow-up emails for you when a stage changes.']],
+  ['book', 'Send a proposal, a contract and an invoice', ['Open the client and press New, then Proposal.', 'Pick a package and a payment plan.', 'Press Send. Your client gets one link.', 'They choose, sign and pay on that page. The client moves to booked by itself.']],
+  ['paid', 'Get paid', ['Go to Setup, Settings, Payments.', 'Connect Stripe, PayPal or Square with the keys from that account. You paste them in yourself.', 'Send an invoice or a proposal. Clients pay by card on their own page.', 'Payments show on the invoice and in Finances right away.']],
+  ['email', 'Connect your email', ['Go to Setup, Settings, Email and notifications.', 'Gmail: turn on 2-Step Verification in Google, make an app password, and paste it in.', 'Emails now send from your own address, and replies show on each client.']],
+  ['forms', 'Build a form and put it on your website', ['Go to Setup, Forms and open a form.', 'Add questions on the left. Click any text in the preview to change it.', 'Press Share to copy the link, or the code to paste into your website.', 'Each answer becomes a lead in your pipeline.']],
+  ['calendar', 'Scheduler and calendar', ['Go to Calendar, Scheduler to set your hours and your call types.', 'Each call type has its own booking link.', 'Connect your calendar so booked times are never offered twice.', 'Add team members as hosts. With several hosts, a booking goes to whoever is free.']],
+  ['workflows', 'Workflows', ['Go to Setup, Workflows. A few are ready for you.', 'Each one starts on a trigger, like a new lead or a stage change.', 'Add steps: an email, a text, a task, a form or a wait.', 'Switch one on with the toggle. Switch it off the same way.']],
+  ['messages', 'Texts, iMessage and Instagram', ['Connect Twilio for texts, Sendblue for iMessage, or ManyChat for Instagram, under Setup, Integrations.', 'Messages, Texts shows every conversation. Open one to reply.', 'Press Attach to send a voice message, a video or a picture.', 'Messages, Instagram is a board of every Instagram conversation. Open a card and press Move to pipeline when they are ready.']],
+  ['delivery', 'Deliver photos and films', ['Go to Delivery and make a gallery.', 'Upload photos and films. Add a song if you want one.', 'Send the link. Clients can favorite, download and order from it.']],
+  ['website', 'Your website', ['Go to Website and pick a template.', 'Click any text or photo on the page to change it.', 'Press Publish. Under Settings you can change fonts and use your own domain.']],
+  ['team', 'Add your team', ['Go to Setup, Settings, Team.', 'Invite each person by name and email. They set their own password.', 'Give each person a role that decides which pages they can open.']],
+  ['ai', 'Connect Claude or ChatGPT', ['Go to Setup, Integrations and open Claude or ChatGPT.', 'Copy your Elevate address into that app as a connector and sign in.', 'Ask it to do things: "add this lead", "move Sarah to booked", "build a follow-up workflow".']],
+  ['safe', 'Updates, backups and 2-step sign-in', ['Setup, Status shows your version and when the last backup ran.', 'Press Back up now before any big change.', 'Turn on 2-step sign-in under Setup, Settings, Security.', 'New versions install by themselves.']]
+];
+function tutorialHTML(id) {
+  const t = TUTORIALS.find(x => x[0] === id) || TUTORIALS[0];
+  return `<div class="tut" data-nowords><nav class="tut-list" aria-label="Tutorials">${TUTORIALS.map(x => `<button type="button" class="tut-item${x[0] === t[0] ? ' on' : ''}" data-act="help.open" data-id="${x[0]}">${esc(x[1])}</button>`).join('')}</nav>
+    <div class="tut-main"><h3 id="tut-title">${esc(t[1])}</h3><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="/help/${t[0]}.mp4"${HOSTED ? '' : ' hidden'}></video><ol class="howto tut-steps" id="tut-steps">${t[2].map(s => `<li>${esc(s)}</li>`).join('')}</ol></div></div>`;
 }
+function welcomeTour(first, id) {
+  openModal(first ? 'How to use Elevate' : 'Tutorials', `${tutorialHTML(id || 'tour')}${first ? '<p class="small muted" style="margin-top:10px">These are always under Setup, "Tutorials". Elevate is in beta. If something looks wrong: Setup, then "Report a problem".</p>' : ''}${welcomeFoot(false, `<button type="button" class="btn primary" data-act="welcome.done">${first ? 'Start using Elevate' : 'Close'}</button>`)}`, { wide: true });
+  const v = document.getElementById('wl-video'); if (v) v.addEventListener('error', () => { v.hidden = true; });
+  V.tutFirst = !!first;
+}
+ACT['help.open'] = d => welcomeTour(V.tutFirst, d.id);
 FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; commit(); if (WL_AUTO) { S.settings.meta.welcomed = true; closeModal(); toast('Welcome, ' + first(v.owner)); save(); return; } welcomeKind(); };
 ACT['welcome.skip'] = () => { S.settings.meta.setup = true; S.settings.meta.welcomed = true; closeModal(); save(); };
 ACT['welcome.kind'] = d => { applyKind(d.k); S.settings.meta.welcomed = true; commit(); welcomeTour(true); };

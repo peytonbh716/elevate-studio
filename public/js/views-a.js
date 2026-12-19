@@ -362,13 +362,13 @@ document.addEventListener('input', e => { if (e.target.id !== 'lead-q') return; 
 CHG['pipe.filter'] = (v, d) => { V.f[d.k] = v; render(); };
 let dragId = null;
 document.addEventListener('dragstart', e => { const k = e.target.closest?.('.kcard'); if (!k) return; dragId = k.dataset.id; k.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) { } });
-document.addEventListener('dragend', e => { e.target.closest?.('.kcard')?.classList.remove('dragging'); document.querySelectorAll('.kcol.over').forEach(c => c.classList.remove('over')); });
-document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
-document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && p.stage !== c.dataset.stage) { setStage(p, c.dataset.stage); toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); } });
+document.addEventListener('dragend', e => { dragId = null; e.target.closest?.('.kcard')?.classList.remove('dragging'); document.querySelectorAll('.kcol.over').forEach(c => c.classList.remove('over')); });
+document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
+document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && p.stage !== c.dataset.stage) { setStage(p, c.dataset.stage); toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); } });
 
 /* new inquiry */
 ACT['lead.new'] = () => openModal('New lead', `<form data-form="lead.new" class="fgrid">
-  ${fld('Name', 'name', '', { req: 1 })}${fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
+  ${fld('Name', 'name', '', { req: 1 })}${(S.settings.studio || {}).kind === 'other' ? '' : fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
   ${fld('Event date', 'eventDate', '', { type: 'date' })}${fld('Location', 'venue')}
   ${sel('Type', 'type', PROJECT_TYPES, 'Event')}${sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo')}
   ${sel('Source', 'source', S.settings.sources, 'Instagram')}${sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
