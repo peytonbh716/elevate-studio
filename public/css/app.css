@@ -1021,3 +1021,15 @@ html:root .fbx .btn.fbx-tg{color:var(--ink)!important;opacity:1} html:root .fbx 
 .fbx-canvas #fb-preview{padding-bottom:32vh}.fbx .fbm{padding-bottom:32vh}
 @media (max-width:980px){.fbx-canvas #fb-preview,.fbx .fbm{padding-bottom:120px}}
 @media (max-width:520px){.fbx-text-row{grid-template-columns:1fr 84px}.fbx-tgs{grid-column:1/-1}}
+
+/* 2.44 first run: the kind-of-business question, the tutorial video, and help buttons on Setup */
+.wl-kinds{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.wl-kind{display:flex;flex-direction:column;gap:6px;text-align:left;font:inherit;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-md);padding:18px;cursor:pointer;transition:transform .15s,border-color .15s,box-shadow .15s}
+.wl-kind b{font-size:18px}.wl-kind span{color:var(--muted);font-size:14.5px;line-height:1.4}
+.wl-kind:hover,.wl-kind:focus-visible{border-color:var(--accent-text);transform:translateY(-2px);box-shadow:var(--shadow)}
+html:root[data-theme="prism-light"] .wl-kind{background:#fff;border-color:#8f97ad}
+.wl-video{display:block;width:100%;aspect-ratio:16/9;border-radius:var(--r-md);background:#000}.wl-video[hidden]{display:none}
+.wl-novideo{border:1px dashed var(--line);border-radius:var(--r-md);padding:28px 18px;text-align:center}
+.setup-help{margin-top:18px;gap:10px;flex-wrap:wrap}
+@media (max-width:560px){.wl-kinds{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.wl-kind{transition:none}.wl-kind:hover{transform:none}}
