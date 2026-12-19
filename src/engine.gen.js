@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.43.0";
+export const VERSION = "2.44.0";
 // The email markup from core.js, on its own, for sendOne in worker.js.
 
 /* Email text carries a little markup, so one string works as plain text and as a designed email:
@@ -1146,7 +1146,7 @@ function baseState() {
   const days = {}; [1, 2, 3, 4].forEach(d => days[d] = [{ start: '10:00', end: '16:00' }]);
   s.settings = {
     meta: { v: 1, sample: false, created: nowISO() },
-    studio: { name: 'Ridgeline Wedding Co.', owner: 'Your Name', email: 'hello@yourstudio.com', phone: '', website: '' },
+    studio: { name: 'Ridgeline Wedding Co.', owner: 'Your Name', email: 'hello@yourstudio.com', phone: '', website: '', look: 'prism-light' },   // a new studio starts on Neon, light
     currency: 'USD', taxRate: 0, invoiceSeq: 1040, autoCountersign: false,
     alerts: { on: true, inquiry: true, booked: true, signed: true, paid: true, message: true },
     calFeed: { weddings: true, calls: true, due: true },
