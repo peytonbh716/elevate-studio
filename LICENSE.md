@@ -24,3 +24,14 @@ loss or damage that comes from using it. The contract and legal wording inside E
 legal advice.
 
 Questions: ask through the official Elevate page.
+
+## The sample photographs and films
+
+The wedding photographs and film clips that come with Elevate (the files in `public/site-demo`) are © Peyton Helm. All rights
+reserved. They are included only so the website and proposal templates have something to show while you set yours up.
+
+- You may leave them in your own copy of Elevate as placeholders while you build.
+- You may not use them on a public website, in a gallery, in an ad, on social media, or anywhere else as if they were your work.
+- You may not copy, sell, share or reuse them outside Elevate.
+
+Replace them with your own work before you publish your site.
