@@ -842,3 +842,18 @@ section it belongs to; do not bring tabs back.
 - **Message field (2.43).** Type `statement`, in `CF_LAYOUT` and the server's `FORM_LAYOUT`, so it is never answered or required. It has
   a headline (`label`), text (`text`) and a button text (`btn`, "Okay" when empty). One question at a time it ends a step of its own
   (`cfSteps`) and the button shows its text (`cfStepBtn`); all together it is just the text, with no button.
+
+## First run, help and one-click installs (2.44)
+
+- **First run** (`maybeWelcome` in `public/js/portal.js`): the owner of a new studio is asked one question, weddings or another
+  kind of business (`applyKind` takes the wedding wording out of a studio that has no real clients yet), then sees the tutorial
+  video (`/help/tour.mp4`; a line of text shows until that file exists). A studio that was already in use is never asked.
+  Automated tests (`navigator.webdriver`) skip these screens and open them with `maybeWelcome(true)`.
+- **New studios start on Neon, light** (`look: 'prism-light'` in `baseState`). Studios that already exist keep their look.
+- **Setup checklist** (`startSteps` in `views-a.js`): moving data over comes first and says their Claude or ChatGPT can do it.
+  Keys and passwords are still typed by the owner; an assistant can only walk them through it.
+- **Help**: Setup has "How to use Elevate" (the video again) and "Report a problem", which opens the public report page.
+  That page sends only what the person types to the team's channel. It never reads the studio's data.
+- **One-click install**: `npm run deploy` publishes, then `scripts/lock-keys.mjs --auto` makes the outside key if there is none.
+  It never replaces a key. `.github/workflows/update-elevate.yml` in each studio's copy runs `scripts/apply-update.sh` from the
+  newest version once a day. That script must keep leaving `wrangler.jsonc`, `CUSTOM.md`, `.github` and `docs` alone.
