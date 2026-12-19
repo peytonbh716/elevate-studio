@@ -1,0 +1,257 @@
+'use strict';
+/* Customize: one page where a studio makes the CRM its own. Everything here is saved as settings (S.settings.custom),
+   so it survives updates. Nothing on this page is needed to get started; an empty "custom" means the standard CRM. */
+
+const czGet = () => (S && S.settings && S.settings.custom) || {};
+const czEdit = () => (S.settings.custom = S.settings.custom || {});
+const czFields = on => (czGet().fields || []).filter(f => !on || f.on === on);
+const NAV_LOCK = ['dashboard', 'setup-home', 'customize', 'studio-settings', 'status', 's:setup', 's:home'];   // always shown, so nobody can lock themselves out
+const DASH_CARDS = [['today', 'Today'], ['tasks', 'Tasks'], ['attention', 'Needs attention'], ['rate', 'Leads who book'], ['money', 'Money in (chart)'], ['funnel', 'Pipeline (bars)'], ['setup', 'Setup checklist'], ['numbers', 'Key numbers'], ['weddings', 'Upcoming events'], ['calls', 'Upcoming calls'], ['sources', 'Where leads come from'], ['ads', 'Ads: spend and return (with a Meta ad account)']];
+const CARD_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['value', 'Value'], ['source', 'Lead source'], ['alerts', 'Flags: no reply yet, date taken'], ['type', 'Project type'], ['package', 'Package'], ['budget', 'Budget'], ['ad', 'Ad it came from'], ['email', 'Email'], ['phone', 'Phone'], ['inquired', 'Date they inquired'], ['instage', 'Time in this stage'], ['last', 'Last contact'], ['task', 'Next task']];
+const CARD_STD = ['date', 'venue', 'value', 'source', 'alerts'];
+// What a pipeline card shows. A choice saved before the date and the flags could be switched off keeps both.
+function cardWant() { const c = czGet().card || {}; if (!c.fields) return CARD_STD.slice(); return c.v2 ? c.fields.slice() : c.fields.concat(['date', 'alerts'].filter(k => !c.fields.includes(k))); }
+const cardSize = () => ((czGet().card || {}).size === 'compact' ? 'compact' : '');
+// The same choices on the Customize page and in the window opened from the Pipeline page.
+function cardPicker() {
+  const want = cardWant(), extra = czFields().map(f => [f.id, f.label]);
+  return `<div class="cz-checks">${CARD_FIELDS.concat(extra).map(([k, l]) => `<label class="check"><input type="checkbox" data-chg="cz.pick" data-g="card" data-k="${k}" ${want.includes(k) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>
+    <div class="row" style="margin-top:14px;gap:10px"><label class="row nowrap" style="gap:8px"><span class="small muted">Card size</span><select class="inp" style="width:auto" data-chg="cz.cardSize" id="cz-card-size" aria-label="Card size">${opts([['', 'Regular'], ['compact', 'Compact']], cardSize())}</select></label><button type="button" class="btn sm ghost" data-act="cz.cardReset">Back to the standard card</button></div>`;
+}
+ACT['pipe.cards'] = () => openModal('What each card shows', `<p class="small muted" style="margin-bottom:12px">The name is always shown. Tick what else you want to see at a glance. The board behind this window changes as you tick.</p><div id="card-picker">${cardPicker()}</div><div class="modal-foot"><button type="button" class="btn primary" data-act="modal.close">Done</button></div>`, { noFocus: true });
+CHG['cz.cardSize'] = v => { const c = czEdit(); c.card = Object.assign({ fields: cardWant(), v2: true }, c.card || {}, { size: v === 'compact' ? 'compact' : '' }); commit(); };
+ACT['cz.cardReset'] = () => { delete czEdit().card; commit(); const el = document.getElementById('card-picker'); if (el) el.innerHTML = cardPicker(); };
+const WORD_TERMS = ['Lead', 'Leads', 'Client', 'Clients', 'Project', 'Projects', 'Pipeline', 'Event', 'Events', 'Location', 'Package', 'Packages', 'Proposal', 'Proposals', 'Workflow', 'Workflows'];
+const DASH_SPAN = { s: 2, m: 3, l: 4, f: 6 }, DASH_SIZE = { today: 'm', tasks: 'm', money: 'l', rate: 'm', funnel: 's', attention: 'm', setup: 'f', numbers: 'f', weddings: 's', calls: 's', sources: 's', ads: 'm' };   // Home is six columns wide; a card takes 2, 3, 4 or all 6
+const czOrder = (list, order) => list.slice().sort((a, b) => { const i = (order || []).indexOf(a[0]), j = (order || []).indexOf(b[0]); return (i < 0 ? 99 + list.indexOf(a) : i) - (j < 0 ? 99 + list.indexOf(b) : j); });
+
+/* ---------- what the rest of the app asks ---------- */
+function navNow(all) {
+  const c = czGet().nav || {}, hid = c.hidden || {}, lab = c.labels || {};
+  return czOrder(NAV, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()))).map(x => [x[0], lab[x[0]] || x[1]])])
+    .filter(s => all || (s[2].length && (!hid['s:' + s[0]] || NAV_LOCK.includes('s:' + s[0]))))
+    .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
+}
+const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section)); };
+function tabsNow(all) { const c = czGet().tabs || {}, hid = c.hidden || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || !hid[t[0]]).map(t => [t[0], lab[t[0]] || t[1]]); }
+function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
+function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
+const cfVal = (p, k) => { const v = p[k] != null && p[k] !== '' ? p[k] : (contactOf(p) || {})[k]; return v == null ? '' : v; };
+function cardExtra(p, want) {
+  const c = contactOf(p), bits = [], w = k => want.includes(k), day = d => (d ? fmtD(String(d).slice(0, 10)) : '');
+  if (w('type') && p.type) bits.push(esc(p.type));
+  if (w('package')) { const k = S.packages.find(x => x.id === p.packageId); if (k) bits.push(esc(k.name)); }
+  if (w('budget') && p.budget) bits.push('Budget ' + esc(p.budget));
+  if (w('ad') && typeof adOf === 'function' && adOf(p)) bits.push('Ad: ' + esc(String(adOf(p)).slice(0, 60)));
+  if (w('email') && c.email) bits.push(`<button type="button" class="card-copy" data-act="copy" data-text="${esc(c.email)}" title="Copy email" aria-label="Copy email ${esc(c.email)}">${esc(c.email)}</button>`); if (w('phone') && c.phone) bits.push(`<button type="button" class="card-copy" data-act="copy" data-text="${esc(c.phone)}" title="Copy phone number">${esc(c.phone)}</button>`);
+  if (w('inquired') && p.created) bits.push('Inquired ' + esc(day(p.created)));
+  if (w('instage') && p.stageAt) bits.push('In stage ' + esc(ago(p.stageAt).replace(' ago', '')));
+  if (w('last')) { const m = S.messages.filter(x => x.projectId === p.id).map(x => x.ts || x.at || x.created || '').sort().pop(); bits.push(m ? 'Last contact ' + esc(day(m)) : 'No contact yet'); }
+  if (w('task')) { const t = (S.tasks || []).filter(x => x.projectId === p.id && !x.done).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')))[0]; if (t) bits.push('Next: ' + esc(t.title) + (t.due ? ' (' + esc(day(t.due)) + ')' : '')); }
+  czFields().forEach(f => { if (w(f.id) && cfVal(p, f.id) !== '') bits.push(esc(f.label) + ': ' + esc(cfVal(p, f.id))); });
+  return bits.map(b => `<div class="meta">${b}</div>`).join('');
+}
+/* Custom fields in the edit dialogs, and on the project page. */
+function cfInputs(on, obj) {
+  return czFields(on).map(f => { const v = obj[f.id] == null ? '' : obj[f.id];
+    return f.type === 'select' ? sel(f.label, f.id, f.options || [], v, { blank: 'Not set' }) : f.type === 'checkbox' ? `<div class="field">${chk(esc(f.label), f.id, v === 'Yes', { value: 'Yes' })}</div>` : fld(f.label, f.id, v, { type: f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text' }); }).join('');
+}
+function cfSave(on, obj, v) { czFields(on).forEach(f => { obj[f.id] = f.type === 'checkbox' ? (v[f.id] ? 'Yes' : '') : (v[f.id] == null ? '' : String(v[f.id]).trim()); }); }
+function cfRows(on, obj, kv) { return czFields(on).filter(f => obj[f.id] != null && obj[f.id] !== '').map(f => kv(esc(f.label), esc(f.type === 'date' ? fmtD(obj[f.id]) : obj[f.id]))).join(''); }
+const fieldMapsNow = () => FIELD_MAPS.concat(czFields('project').map(f => ['project.' + f.id, 'Your field: ' + f.label]));
+
+/* ---------- applying it ---------- */
+function applyCustom() {
+  if (typeof document === 'undefined') return; const c = czGet(), d = c.dash || {}, root = document.documentElement, css = [], ok = k => /^[\w-]+$/.test(k);
+  Object.keys(d.hidden || {}).forEach(k => { if (d.hidden[k] && ok(k)) css.push(`[data-dash="${k}"]{display:none!important}`); });
+  if ((d.order || []).length) { root.setAttribute('data-dashflat', '1'); d.order.forEach((k, i) => { if (ok(k)) css.push(`[data-dash="${k}"]{order:${i + 1}}`); }); } else root.removeAttribute('data-dashflat');
+  Object.keys(d.size || {}).forEach(k => { const n = DASH_SPAN[d.size[k]]; if (n && ok(k)) css.push(`@media (min-width:821px){html .home .dash [data-dash="${k}"]{grid-column:span ${n}!important}}`); });
+  if (c.density === 'compact') root.setAttribute('data-density', 'compact'); else root.removeAttribute('data-density');
+  if (c.css) css.push(String(c.css).replace(/<\/style/gi, ''));
+  let el = document.getElementById('custom-style'); if (!el) { el = document.createElement('style'); el.id = 'custom-style'; document.head.appendChild(el); }
+  const text = css.join('\n'); if (el.textContent !== text) el.textContent = text;
+}
+/* Swaps the studio's own words into headings, buttons and labels. Names and other saved data are left alone. */
+const WORD_SEL = 'h1,h2,h3,h4,th,label>span,.check>span,button,a.btn,a.back,.subnav a,#nav a>span,summary,.page-head p,legend,.kv>span,.empty,.empty b,small,p.small,.pill,option';
+function applyWords(root) {
+  const w = czGet().words || {}, map = {}; Object.keys(w).forEach(k => { const v = String(w[k] || '').trim(); if (v && v !== k) { map[k] = v; map[k.toLowerCase()] = v.toLowerCase(); } });
+  const keys = Object.keys(map).sort((a, b) => b.length - a.length); if (!keys.length || !root) return;
+  const rx = new RegExp('\\b(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'g'), swap = s => s.replace(rx, m => map[m]);
+  root.querySelectorAll(WORD_SEL).forEach(el => { if (el.closest('[data-nowords]')) return; el.childNodes.forEach(n => { if (n.nodeType === 3 && n.nodeValue.trim()) { const t = swap(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }); });
+  root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => { if (!el.closest('[data-nowords]')) el.placeholder = swap(el.placeholder); });
+}
+
+/* ---------- the page ---------- */
+const CZ_TABS = [['brand', 'Brand'], ['portal', 'Client portal'], ['menu', 'Menu'], ['words', 'Wording'], ['dash', 'Dashboard'], ['lists', 'Pipeline and leads'], ['tabs', 'Project page'], ['fields', 'Your own fields'], ['adv', 'Advanced'], ['ask', 'Ask your Claude']];
+const czShow = (g, k, on, lock) => `<label class="check"><input type="checkbox" data-chg="cz.show" data-g="${g}" data-k="${k}" ${on ? 'checked' : ''} ${lock ? 'disabled' : ''}><span>Show</span></label>`;
+const czName = (g, k, val, std) => `<input class="inp" data-chg="cz.label" data-g="${g}" data-k="${k}" value="${esc(val)}" placeholder="${esc(std)}" aria-label="Name for ${esc(std)}">`;
+const czMove = (g, k, i, n) => `<button type="button" class="btn sm ghost" data-act="cz.move" data-g="${g}" data-k="${k}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button><button type="button" class="btn sm ghost" data-act="cz.move" data-g="${g}" data-k="${k}" data-dir="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>`;
+function czColor(label, key) {
+  const v = (czGet().brand || {})[key] || ''; return `<div class="fb-color"><input type="color" data-chg="cz.brand" data-k="${key}" id="cz-${key}" value="${esc(/^#[0-9a-f]{6}$/i.test(v) ? v : '#888888')}" aria-label="${esc(label)}"><span>${esc(label)}${v ? '' : ' <span class="muted small">(theme color)</span>'}</span>${v ? `<button type="button" class="btn sm ghost" data-act="cz.brandOff" data-k="${key}">Use theme color</button>` : ''}</div>`;
+}
+// One uploaded picture on the Brand tab: the logo or the tab icon. Without a server to keep the file (the preview), a web address is asked for.
+function czImg(k, title, help, val) {
+  const v = brandImg(val), can = typeof brandUpload === 'function';
+  return `<div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)"><h3 style="margin-bottom:4px">${title}</h3><p class="small muted" style="margin-bottom:10px">${help}</p>
+    <div class="czlogo">${v ? `<div class="prev ${k === 'icon' ? 'sq' : ''}"><img src="${esc(v)}" alt=""></div>` : ''}
+      ${can ? `<label class="btn"><input type="file" accept="image/*" data-chg="cz.img" data-k="${k}" hidden>${v ? 'Replace' : 'Upload'}</label>` : `<input class="inp" style="max-width:360px" data-chg="cz.brand" data-k="${k}" value="${esc(val || '')}" placeholder="https://" aria-label="${title} address">`}
+      ${v ? `<button type="button" class="btn ghost" data-act="cz.imgOff" data-k="${k}">Remove</button>` : ''}</div></div>`;
+}
+const CZ = {
+  brand: () => { const b = czGet().brand || {}, fonts = [['', 'Theme font']].concat(CF_FONTS.map(f => [f, f]));
+    const lk = lookOf(S.settings.studio.look), lkName = lk.name + (lookDark(S.settings.studio.look || 'prism') ? ', dark' : ', light');
+    return `<div class="card cn${V.czTheme ? ' open' : ''}" id="cz-theme" style="margin-bottom:14px"><button type="button" class="cn-head" data-act="cz.theme" aria-expanded="${!!V.czTheme}"><span class="cn-name"><b>Theme</b><span class="small muted">${esc(lkName)}. Applies to your CRM and to client pages.</span></span><span class="cn-chev" aria-hidden="true"></span></button>${V.czTheme ? `<div class="cn-body">${themePicker()}</div>` : ''}</div>
+    ${typeof bmBox === 'function' ? bmBox('brand').replace('<div class="card bm">', '<div class="card bm" style="margin-bottom:14px">') : ''}<div class="card"><div class="card-head"><h2>Brand</h2><button class="btn sm" data-act="cz.reset" data-g="brand">Back to the theme</button></div><p class="small muted" style="margin-bottom:12px">Starts from your theme. Change any color or font here. Your clients see the same colors in their portal.</p>
+    <div class="fb-colors">${czColor('Buttons and highlights', 'accent')}${czColor('Page background', 'bg')}${czColor('Cards', 'surface')}${czColor('Text', 'ink')}</div>
+    <div class="fgrid" style="margin-top:14px">${sel('Heading font', 'headFont', fonts, b.headFont || '', { attrs: 'data-chg="cz.brand" data-k="headFont"' })}${sel('Text font', 'font', fonts, b.font || '', { attrs: 'data-chg="cz.brand" data-k="font"' })}</div>
+    ${czImg('logo', 'Your logo', 'Shown at the top of your client pages: the portal, forms and booking page.', b.logo)}
+    ${czImg('icon', 'Browser tab icon', 'The small picture on the browser tab. A square image works best.', b.icon)}</div>`; },
+  menu: () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, lab = (czGet().nav || {}).labels || {};
+    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p>
+    <div class="stack tight">${secs.map(([k, , items], i) => { const std = NAV.find(s => s[0] === k); return `<div class="cz-sec"><div class="cz-row">${czMove('nav', k, i, secs.length)}${czName('nav', 's:' + k, lab['s:' + k] || '', std[1])}${czShow('nav', 's:' + k, !hid['s:' + k], NAV_LOCK.includes('s:' + k))}</div>
+      ${items.map(([r]) => `<div class="cz-row sub">${czName('nav', r, lab[r] || '', std[2].find(x => x[0] === r)[1])}${czShow('nav', r, !hid[r], NAV_LOCK.includes(r))}</div>`).join('')}</div>`; }).join('')}</div></div>`; },
+  words: () => { const w = czGet().words || {};
+    return `<div class="card" data-nowords><div class="card-head"><h2>Wording</h2><button class="btn sm" data-act="cz.reset" data-g="words">Reset the wording</button></div><p class="small muted" style="margin-bottom:12px">Use your own words on headings, buttons and labels. Leave a box empty to keep the standard word.</p>
+    <div class="row" style="margin-bottom:12px"><button class="btn sm" data-act="cz.wordsWedding">Weddings: say "Wedding" and "Venue"</button></div>
+    <div class="cz-words">${WORD_TERMS.map(t => `<label class="field"><span>${t}</span><input data-chg="cz.word" data-k="${t}" value="${esc(w[t] || '')}" placeholder="${t}"></label>`).join('')}</div></div>`; },
+  dash: () => { const d = czGet().dash || {}, cards = czOrder(DASH_CARDS, d.order);
+    return `<div class="card"><div class="card-head"><h2>Dashboard</h2><button class="btn sm" data-act="cz.reset" data-g="dash">Reset the dashboard</button></div><p class="small muted" style="margin-bottom:12px">Choose what Home shows, and in what order. You can also do this on Home itself: press Customize there.</p>
+    <div class="stack tight">${cards.map(([k, l], i) => `<div class="cz-row">${czMove('dash', k, i, cards.length)}<span class="grow">${l}</span>${czShow('dash', k, !(d.hidden || {})[k])}</div>`).join('')}</div></div>`; },
+  lists: () => { const cols = czGet().leadCols || LEAD_COLS.map(c => c[0]), extra = czFields().map(f => [f.id, f.label]);
+    return `<div class="card"><div class="card-head"><h2>Pipeline cards</h2></div><p class="small muted" style="margin-bottom:10px">What each card on the Pipeline board shows at a glance. The name is always shown.</p><div id="card-picker">${cardPicker()}</div></div>
+    <div class="card"><div class="card-head"><h2>Leads table columns</h2><button class="btn sm" data-act="cz.reset" data-g="leadCols">Reset the columns</button></div><div class="cz-checks">${leadColsAll().map(([k, l]) => `<label class="check"><input type="checkbox" data-chg="cz.pick" data-g="leadCols" data-k="${k}" ${cols.includes(k) ? 'checked' : ''} ${k === 'name' ? 'disabled' : ''}><span>${esc(l)}</span></label>`).join('')}</div></div>`; },
+  tabs: () => { const tabs = tabsNow(true), c = czGet().tabs || {};
+    return `<div class="card"><div class="card-head"><h2>Project page</h2><button class="btn sm" data-act="cz.reset" data-g="tabs">Reset the tabs</button></div><p class="small muted" style="margin-bottom:12px">The tabs on every project. Rename, reorder or hide them.</p>
+    <div class="stack tight">${tabs.map(([k], i) => `<div class="cz-row">${czMove('tabs', k, i, tabs.length)}${czName('tabs', k, (c.labels || {})[k] || '', P_TABS.find(t => t[0] === k)[1])}${czShow('tabs', k, !(c.hidden || {})[k], k === 'overview')}</div>`).join('')}</div></div>`; },
+  fields: () => { const fs = czGet().fields || [];
+    return `<div class="card"><div class="card-head"><h2>Your own fields</h2></div><p class="small muted" style="margin-bottom:12px">Add anything you want to track, such as "Parking on site" or "Second person needed". Your fields show on the project or contact, and can be used in the Leads table, on Pipeline cards, in forms and in imports.</p>
+    <div class="stack tight">${fs.map((f, i) => `<div class="cz-field"><div class="fgrid">${fld('Name', 'l' + i, f.label, { attrs: `data-chg="cz.field" data-i="${i}" data-k="label"` })}${sel('Kind of answer', 't' + i, [['text', 'Short answer'], ['number', 'Number'], ['date', 'Date'], ['select', 'Dropdown'], ['checkbox', 'Yes or no']], f.type, { attrs: `data-chg="cz.field" data-i="${i}" data-k="type"` })}${sel('Belongs to', 'o' + i, [['project', 'A project'], ['contact', 'A contact']], f.on, { attrs: `data-chg="cz.field" data-i="${i}" data-k="on"` })}${f.type === 'select' ? fld('Choices, separated by commas', 'c' + i, (f.options || []).join(', '), { attrs: `data-chg="cz.field" data-i="${i}" data-k="options"` }) : ''}</div><div class="row" style="margin-top:8px"><button type="button" class="btn sm danger" data-act="cz.fieldRm" data-i="${i}">Delete field</button></div></div>`).join('') || '<p class="small muted">No fields of your own yet.</p>'}</div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="cz.fieldAdd">Add a field</button></div></div>`; },
+  adv: () => { const c = czGet(), pages = navNow().flatMap(s => s[2]);
+    return `<div class="card"><div class="card-head"><h2>Advanced</h2></div><div class="fgrid">${sel('Open the CRM on', 'start', pages, c.start || 'dashboard', { attrs: 'data-chg="cz.set" data-k="start"' })}${sel('Spacing', 'density', [['', 'Roomy'], ['compact', 'Compact, more on screen']], c.density || '', { attrs: 'data-chg="cz.set" data-k="density"' })}
+      ${area('Custom CSS for the CRM itself', 'css', c.css || '', { h: 140, attrs: 'data-chg="cz.set" data-k="css" spellcheck="false" style="font:12.5px/1.45 ui-monospace,monospace"', help: 'For anything the other tabs do not cover. It applies to your CRM screens, not to the client portal or forms.' })}</div></div>
+    <div class="card"><div class="card-head"><h2>Start over</h2></div><p class="small" style="margin-bottom:10px">Puts every choice on this page back to standard. Your clients, projects and templates are not touched.</p><button class="btn danger" data-act="cz.resetAll">Reset all customizations</button></div>`; },
+  ask: () => `<div class="card"><div class="card-head"><h2>Ask your Claude</h2></div><p style="margin-bottom:12px">For anything this page cannot do (a new feature, a different layout, a button somewhere else), your own Claude can change the CRM itself. Say what you want in your own words, then copy the request and paste it to Claude${HOSTED ? ' with your CRM folder open' : ''}.</p>
+    <label class="field"><span>What do you want to change?</span><textarea id="cz-ask" style="min-height:90px" placeholder="For example: add a mileage tracker under Finances, with a yearly total.">${esc(V.czAsk || '')}</textarea></label>
+    <label class="field" style="margin-top:12px"><span>Your request for Claude</span><textarea id="cz-prompt" readonly style="min-height:240px;font:12.5px/1.5 ui-monospace,monospace">${esc(czPrompt(V.czAsk || ''))}</textarea></label>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="copy" data-from="cz-prompt">Copy the request</button></div>
+    <p class="small muted" style="margin-top:10px">Changes made on the other tabs survive updates. Changes Claude makes to the code are yours to keep, but a new version of the CRM will not include them unless Claude applies them again.</p></div>`
+};
+/* ---------- Customize, Client portal: the cover, the words, the sections and the look, with a live preview beside it ---------- */
+const PE_LAYOUTS = [['classic', 'Classic', { cover: 'band', cols: 2, width: 'medium' }], ['photo', 'Photo cover', { cover: 'photo', cols: 2, width: 'medium' }], ['split', 'Photo beside the welcome', { cover: 'split', cols: 2, width: 'wide' }], ['simple', 'One column', { cover: 'plain', cols: 1, width: 'narrow' }]];
+const peGet = () => czGet().portal || {};
+const peIn = (label, k, val, o = {}) => `<label class="field ${o.full === false ? '' : 'full'}"><span>${esc(label)}</span><input data-chg="pe.set" data-k="${k}" id="pe-${k.replace(/\./g, '-')}" value="${esc(val == null ? '' : val)}" ${o.type ? `type="${o.type}"` : ''} placeholder="${esc(o.ph || '')}" ${o.attrs || ''}>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
+const peArea = (label, k, val, o = {}) => `<label class="field full"><span>${esc(label)}</span><textarea data-chg="pe.set" data-k="${k}" id="pe-${k.replace(/\./g, '-')}" style="min-height:${o.h || 70}px" placeholder="${esc(o.ph || '')}">${esc(val == null ? '' : val)}</textarea>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
+const peSel = (label, k, list, val) => `<label class="field"><span>${esc(label)}</span><select data-chg="pe.set" data-k="${k}" id="pe-${k.replace(/\./g, '-')}">${opts(list, val)}</select></label>`;
+function pePhoto(label, k, val) {
+  const v = typeof ppUrl === 'function' ? ppUrl(val) : '', can = typeof pbUpload === 'function';
+  return `<div class="field full"><span>${esc(label)}</span><div class="czlogo">${v ? `<div class="prev"><img src="${esc(v)}" alt=""></div>` : ''}${can ? `<label class="btn sm"><input type="file" accept="image/*" data-chg="pe.img" data-k="${k}" id="pe-up-${k.replace(/\./g, '-')}" hidden>${v ? 'Replace' : 'Upload a photo'}</label>` : `<input class="inp" data-chg="pe.set" data-k="${k}" id="pe-${k.replace(/\./g, '-')}" value="${esc(val || '')}" placeholder="https://" aria-label="${esc(label)}">`}${v ? `<button type="button" class="btn sm ghost" data-act="pe.off" data-k="${k}">Remove</button>` : ''}</div></div>`;
+}
+function peColor(label, key) { const own = /^#[0-9a-f]{6}$/i.test((peGet().style || {})[key] || '') ? peGet().style[key] : ''; return `<div class="fb-color"><input type="color" data-chg="pe.set" data-k="style.${key}" id="pe-style-${key}" value="${esc(own || '#888888')}" aria-label="${esc(label)}"><span>${esc(label)}${own ? '' : ' <span class="muted small">(same as my brand)</span>'}</span>${own ? `<button type="button" class="btn sm ghost" data-act="pe.off" data-k="style.${key}">Reset</button>` : ''}</div>`; }
+CZ.portal = () => {
+  const c = peGet(), order = portalOrder(c), hid = c.hidden || {}, lab = c.labels || {}, st = c.style || {}, ab = c.about || {}, fonts = [['', 'Same as my brand']].concat(PP_FONTS.map(f => [f, f])), p = activeProjects()[0] || null, open = V.peOpen || 'cover';
+  const sec = (k, title, body) => `<div class="card cn${open === k ? ' open' : ''}"><button type="button" class="cn-head" data-act="pe.open" data-k="${k}" aria-expanded="${open === k}"><span class="cn-name"><b>${title}</b></span><span class="cn-chev" aria-hidden="true"></span></button>${open === k ? `<div class="cn-body">${body()}</div>` : ''}</div>`;
+  return `<div class="pe"><div class="pe-side stack tight">
+    <div class="card"><div class="card-head"><h2>Client portal</h2><button class="btn sm" data-act="cz.reset" data-g="portal">Start over</button></div><p class="small muted" style="margin-bottom:10px">What every client sees on their private page. Pick a layout, then change anything. The preview updates as you go.</p>
+      <div class="pe-lays">${PE_LAYOUTS.map(l => `<button type="button" class="btn sm${(c.cover || 'band') === l[2].cover ? ' primary' : ''}" data-act="pe.layout" data-k="${l[0]}">${l[1]}</button>`).join('')}</div></div>
+    ${sec('cover', 'Cover and welcome', () => `<div class="fgrid">${peSel('Cover', 'cover', [['band', 'Color band'], ['photo', 'Photo behind the words'], ['split', 'Photo beside the words'], ['plain', 'Words only']], c.cover || 'band')}${peSel('Page width', 'width', [['narrow', 'Narrow'], ['medium', 'Medium'], ['wide', 'Wide']], c.width || 'medium')}${['photo', 'split'].includes(c.cover) ? pePhoto('Cover photo', 'src', c.src) : ''}${peIn('Small line above the name', 'kicker', c.kicker, { ph: S.settings.studio.name })}${peIn('Headline', 'title', c.title, { ph: 'Their names', help: 'Empty shows their names. You can write your own, like: Welcome, {{client.firstName}}' })}${peArea('Welcome note (optional)', 'note', c.note, { ph: 'A line or two they read first.' })}</div>`)}
+    ${sec('secs', 'Sections', () => `<p class="small muted" style="margin-bottom:10px">Move, rename or hide each part. A part with nothing in it yet is left out by itself.</p><div class="stack tight">${order.map((k, i) => `<div class="cz-row">${czMove('portal', k, i, order.length)}${czName('portal', k, lab[k] || '', PORTAL_SECS.find(s => s[0] === k)[1])}${czShow('portal', k, !hid[k], k === 'steps')}</div>`).join('')}</div><div class="fgrid" style="margin-top:12px">${peSel('Columns', 'cols', [[2, 'Two: small parts sit side by side'], [1, 'One']], Number(c.cols) === 1 ? 1 : 2)}</div>`)}
+    ${sec('about', 'A note from you', () => `<div class="fgrid">${peIn('Heading', 'about.title', ab.title, { ph: 'A note for you' })}${peArea('Your note', 'about.text', ab.text, { h: 110, ph: 'Who you are and how to reach you. Shown once you write something here.' })}${pePhoto('Your photo (optional)', 'about.src', ab.src)}</div>`)}
+    ${sec('links', 'Helpful links', () => `<div class="fgrid">${peArea('One link per line: the words, then a bar, then the address', 'links', (c.links || []).map(x => `${x.q} | ${x.a}`).join('\n'), { h: 100, ph: 'Planning guide | https://yourwebsite.com/guide' })}</div>`)}
+    ${sec('look', 'Colors, fonts and shape', () => `<p class="small muted" style="margin-bottom:10px">The portal follows your brand. Change something here only if the portal should look different.</p><div class="fb-colors">${peColor('Page background', 'bg')}${peColor('Cards', 'card')}${peColor('Text', 'ink')}${peColor('Buttons and cover', 'accent')}</div><div class="fgrid" style="margin-top:12px">${peSel('Heading font', 'style.headFont', fonts, st.headFont || '')}${peSel('Text font', 'style.bodyFont', fonts, st.bodyFont || '')}${peSel('Buttons', 'style.btn', [['', 'Same as my brand'], ['pill', 'Rounded ends'], ['soft', 'Slightly rounded'], ['square', 'Square']], st.btn || '')}${peIn('Corner roundness, 0 to 40', 'style.radius', st.radius == null ? '' : st.radius, { full: false, type: 'number', attrs: 'min="0" max="40"', ph: 'Same as my brand' })}</div><div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-act="cz.tab" data-t="brand">Open my brand</button></div>`)}
+  </div>
+  <div class="pe-main"><div class="pe-pv-head small muted">${p ? `Preview with ${esc(coupleName(contactOf(p)))}. Nothing here is sent.` : 'Add a lead to see the preview.'}</div><div class="pe-pv" id="pe-preview">${p ? `<div class="portal" style="${esc(portalVars(c))}">${peHead()}${portalHome(p)}</div>` : ''}</div></div></div>`;
+};
+// The logo row a client sees above their portal, for the preview.
+const peHead = () => { const br = czGet().brand || {}, logo = brandImg(br.logo), n = S.settings.studio.name || 'S'; return `<div class="pub-head">${logo ? `<img class="brand-logo" src="${esc(logo)}" alt="">` : `<div class="brand-mark">${esc(n.trim().charAt(0).toUpperCase())}</div><b style="font-family:var(--font-display);font-size:17px">${esc(n)}</b>`}</div>`; };
+function peSetPath(k, v) { const c = czGroup('portal'), parts = k.split('.'), key = parts.pop(); let o = c; parts.forEach(x => { o = o[x] = o[x] || {}; }); if (v === '' || v == null) delete o[key]; else o[key] = v; }
+ACT['pe.open'] = d => { V.peOpen = V.peOpen === d.k ? '' : d.k; render(); };
+ACT['pe.layout'] = d => { const l = PE_LAYOUTS.find(x => x[0] === d.k); if (!l) return; Object.assign(czGroup('portal'), l[2]); if (['photo', 'split'].includes(l[2].cover)) V.peOpen = 'cover'; commit(); };
+ACT['pe.off'] = d => { peSetPath(d.k, ''); commit(); };
+CHG['pe.set'] = (v, d, el) => {
+  const k = d.k; v = String(v == null ? '' : v);
+  if (k === 'links') v = v.split('\n').map(l => { const i = l.indexOf('|'); return i < 0 ? null : { q: l.slice(0, i).trim().slice(0, 60), a: l.slice(i + 1).trim().slice(0, 300) }; }).filter(x => x && x.q && /^https:\/\/[^\s"'<>]+$/i.test(x.a)).slice(0, 12);
+  else if (k === 'cols') v = Number(v) === 1 ? 1 : 2;
+  else if (k === 'style.radius') v = v === '' ? '' : Math.min(40, Math.max(0, Number(v) || 0));
+  else if (k === 'src' || k === 'about.src') { v = v.trim(); if (v && !ppUrl(v)) return toast('The address must start with https://', 'bad'); }
+  else v = v.trim().slice(0, k === 'note' || k === 'about.text' ? 1200 : 120);
+  peSetPath(k, Array.isArray(v) && !v.length ? '' : v); commit();
+};
+CHG['pe.img'] = async (v, d, el) => {
+  const f = el.files && el.files[0], lab = el.closest('label'); if (!f || typeof pbUpload !== 'function') return; if (lab) lab.lastChild.textContent = 'Uploading…';
+  try { peSetPath(d.k, await pbUpload(f)); toast('Photo saved'); commit(); } catch (e) { toast(e.message || 'That photo could not be uploaded.', 'bad'); render(); }
+};
+VIEWS.customize = () => { const t = CZ[V.cz] ? V.cz : 'brand';
+  return `<div class="page-head"><div><h1>Customize</h1><p>Make the CRM your own. Switch pages on or off under Menu. Nothing here is required.</p></div></div>
+  <div class="cz"><div class="cz-nav" role="tablist" data-nowords>${CZ_TABS.map(([k, l]) => `<button role="tab" aria-selected="${t === k}" class="${t === k ? 'on' : ''}" data-act="cz.tab" data-t="${k}">${l}</button>`).join('')}</div><div class="cz-body stack">${CZ[t]()}</div></div>`; };
+const CZ_FILES = [[/pipeline|lead|dashboard|project page|kanban|board/i, 'public/js/views-a.js'], [/invoice|payment|contract|proposal|calendar|message|task|contact/i, 'public/js/views-b.js'], [/workflow|template|report|expense|financ|setting|booking|schedul/i, 'public/js/views-c.js'], [/form|questionnaire|embed/i, 'public/js/formbuilder.js and public/js/forms.js'], [/portal|client (see|view)|sign/i, 'public/js/portal.js'], [/import|honeybook|dubsado/i, 'public/js/import.js'], [/color|font|look|theme|layout|spacing|css|button/i, 'public/css/app.css'], [/email|gmail|server|stripe|file|upload|login|team/i, 'src/worker.js']];
+function czPrompt(ask) {
+  const c = czGet(), want = String(ask || '').trim() || '(write what you want changed in the box above)', files = CZ_FILES.filter(([rx]) => rx.test(want)).map(x => x[1]);
+  const hidden = Object.keys((c.nav || {}).hidden || {}).filter(k => c.nav.hidden[k]).map(k => k.replace(/^s:/, '')), mine = (c.fields || []).map(f => f.label);
+  return [HOSTED ? 'I use the Elevate CRM in this folder. Please read CLAUDE.md first.' : 'I use the Elevate CRM. Its code is the files of this app (index.html, css/app.css and the js folder).', '', 'What I want changed:', want, '',
+    'About my setup:', `- Theme: ${lookOf(S.settings.studio.look).name}`, hidden.length ? `- Pages I have hidden: ${hidden.join(', ')}` : '- No pages hidden', mine.length ? `- My own fields: ${mine.join(', ')}` : '- No fields of my own', files.length ? `- Files this probably touches: ${files.join(', ')}` : '',
+    '', 'How to work:', '- First tell me in plain words what you plan to change, and wait for my OK.', '- Keep all my saved data, my settings and my Customize choices working.', '- Use plain words on anything I will see: no jargon.',
+    HOSTED ? '- When you are done, run "npm run check". If it passes, ask me before you put it online with "npx wrangler deploy".' : '- When you are done, show me the change so I can try it before anything is replaced.'].filter(x => x !== '').join('\n').replace(/\n(What I want changed:|About my setup:|How to work:)/g, '\n\n$1');
+}
+document.addEventListener('input', e => { if (e.target.id !== 'cz-ask') return; V.czAsk = e.target.value; const p = document.getElementById('cz-prompt'); if (p) p.value = czPrompt(V.czAsk); });
+
+/* ---------- changes ---------- */
+ACT['cz.tab'] = d => { V.cz = d.t; render(); };
+const czGroup = g => { const c = czEdit(); return (c[g] = c[g] || {}); };
+CHG['cz.show'] = (on, d) => { const g = czGroup(d.g); g.hidden = g.hidden || {}; if (on) delete g.hidden[d.k]; else g.hidden[d.k] = true; commit(); };
+CHG['cz.label'] = (v, d) => { const g = czGroup(d.g); g.labels = g.labels || {}; v = String(v).trim().slice(0, 40); if (v) g.labels[d.k] = v; else delete g.labels[d.k]; commit(); };
+ACT['cz.move'] = d => {
+  const g = czGroup(d.g), list = d.g === 'nav' ? navNow(true) : d.g === 'tabs' ? tabsNow(true) : d.g === 'portal' ? portalOrder(g).map(k => [k]) : czOrder(DASH_CARDS, g.order), ids = list.map(x => x[0]), i = ids.indexOf(d.k), j = i + Number(d.dir);
+  if (i < 0 || j < 0 || j >= ids.length) return; ids.splice(j, 0, ids.splice(i, 1)[0]); g.order = ids; commit();
+};
+CHG['cz.pick'] = (on, d) => {
+  const c = czEdit(), cur = d.g === 'card' ? cardWant() : (c.leadCols || LEAD_COLS.map(x => x[0])).slice(), i = cur.indexOf(d.k);
+  if (on && i < 0) cur.push(d.k); if (!on && i >= 0) cur.splice(i, 1);
+  if (d.g === 'card') c.card = { fields: cur, v2: true, size: (c.card || {}).size || '' }; else { const all = leadColsAll().map(x => x[0]); c.leadCols = all.filter(k => cur.includes(k)); }
+  commit();
+};
+ACT['cz.theme'] = () => { V.czTheme = !V.czTheme; render(); };
+ACT['set.theme'] = () => { V.cz = 'brand'; V.czTheme = true; go('customize'); };
+CHG['cz.brand'] = (v, d) => { const b = czGroup('brand'); v = String(v).trim(); if ((d.k === 'logo' || d.k === 'icon') && v && !brandImg(v)) return toast('The address must start with https://', 'bad'); if (v) b[d.k] = v; else delete b[d.k]; commit(); };
+ACT['cz.brandOff'] = d => { delete czGroup('brand')[d.k]; commit(); };
+CHG['cz.word'] = (v, d) => { const w = czGroup('words'); v = String(v).trim().slice(0, 30); if (v && v !== d.k) w[d.k] = v; else delete w[d.k]; commit(); };
+ACT['cz.wordsWedding'] = () => { Object.assign(czGroup('words'), { Event: 'Wedding', Events: 'Weddings', Location: 'Venue' }); toast('Now says "Wedding" and "Venue"'); commit(); };
+CHG['cz.set'] = (v, d) => { const c = czEdit(); if (v === '' || v == null) delete c[d.k]; else c[d.k] = d.k === 'css' ? String(v).slice(0, 20000) : v; commit(); };
+ACT['cz.fieldAdd'] = () => { const c = czEdit(); c.fields = c.fields || []; if (c.fields.length >= 30) return toast('That is the most fields you can add.', 'bad'); c.fields.push({ id: 'cf_' + uid('').replace(/\W/g, ''), label: 'New field', type: 'text', on: 'project', options: [] }); commit(); };
+CHG['cz.field'] = (v, d) => { const f = (czEdit().fields || [])[Number(d.i)]; if (!f) return; if (d.k === 'options') f.options = String(v).split(',').map(s => s.trim()).filter(Boolean); else if (d.k === 'label') f.label = String(v).trim().slice(0, 40) || 'Field'; else f[d.k] = v; commit(); };
+ACT['cz.fieldRm'] = d => confirmModal('Delete this field', 'The field is removed from every screen. Answers already saved are kept in your data but no longer shown.', 'cz.fieldRm2', { i: d.i }, 'Delete');
+ACT['cz.fieldRm2'] = d => { const c = czEdit(), f = (c.fields || [])[Number(d.i)]; if (f) { c.fields.splice(Number(d.i), 1); if (c.leadCols) c.leadCols = c.leadCols.filter(k => k !== f.id); if (c.card && c.card.fields) c.card.fields = c.card.fields.filter(k => k !== f.id); } closeModal(); commit(); };
+CHG['cz.img'] = async (v, d, el) => {
+  const f = el.files && el.files[0], lab = el.closest('label'); if (!f || typeof brandUpload !== 'function') return;
+  if (lab) lab.lastChild.textContent = 'Uploading';
+  try { czGroup('brand')[d.k] = await brandUpload(f, d.k === 'icon'); toast(d.k === 'icon' ? 'Tab icon saved' : 'Logo saved'); commit(); } catch (e) { toast(e.message, 'bad'); render(); }
+};
+ACT['cz.imgOff'] = d => { delete czGroup('brand')[d.k]; commit(); };
+ACT['cz.reset'] = d => { delete czEdit()[d.g]; if (d.g === 'leadCols') delete czEdit().card; toast('Back to standard'); commit(); };
+ACT['cz.resetAll'] = () => confirmModal('Reset all customizations', 'Every choice on the Customize page goes back to standard, including your own fields. Your clients, projects and templates are not touched.', 'cz.resetAll2', {}, 'Reset');
+ACT['cz.resetAll2'] = () => { S.settings.custom = {}; closeModal(); toast('Everything is back to standard'); commit(); };
+/* Opening a page that is switched off (from a button, a link or the setup checklist) switches it back on. */
+function czReveal(to) {
+  const hid = (czGet().nav || {}).hidden; if (!hid) return;
+  const sec = NAV.find(g => g[2].some(x => x[0] === to)); if (!sec || (!hid[to] && !hid['s:' + sec[0]])) return;
+  const c = czEdit(); delete c.nav.hidden[to]; delete c.nav.hidden['s:' + sec[0]];
+  const name = ((c.nav.labels || {})[to]) || sec[2].find(x => x[0] === to)[1]; toast(name + ' is now in your menu'); save();
+}
+
+/* ---------- Customizing Home on Home itself: move, resize, hide and bring back cards ---------- */
+ACT['cz.open'] = d => { V.cz = d.k; go('customize'); };
+ACT['dash.edit'] = () => { V.dashEdit = !V.dashEdit; render(); };
+ACT['dash.mv'] = d => { const g = czGroup('dash'), ids = czOrder(DASH_CARDS, g.order).map(x => x[0]), on = [...document.querySelectorAll('.home .dash [data-dash]')].filter(e => e.offsetParent !== null).map(e => e.dataset.dash), vis = ids.filter(k => on.includes(k)), i = vis.indexOf(d.k), j = i + Number(d.dir);
+  if (i < 0 || j < 0 || j >= vis.length) return; const a = ids.indexOf(vis[i]), b = ids.indexOf(vis[j]); ids.splice(b, 0, ids.splice(a, 1)[0]); g.order = ids; commit(); };
+CHG['dash.size'] = (v, d) => { const g = czGroup('dash'); g.size = g.size || {}; if (DASH_SPAN[v] && v !== DASH_SIZE[d.k]) g.size[d.k] = v; else delete g.size[d.k]; commit(); };
+ACT['dash.hero'] = d => { const g = czGroup('dash'); g.hero = g.hero || {}; g.hero[d.k] = d.on !== '1'; commit(); };
+ACT['dash.hide'] = d => { const g = czGroup('dash'); g.hidden = g.hidden || {}; g.hidden[d.k] = true; commit(); };
+ACT['dash.show'] = d => { const g = czGroup('dash'); if (g.hidden) delete g.hidden[d.k]; commit(); };
+ACT['dash.reset'] = () => { delete czEdit().dash; commit(); toast('Home is back to how it started.'); };
+// The strip above the cards while customizing, and the small controls put on each card.
+function dashEditBar() { const d = czGet().dash || {}, hid = DASH_CARDS.filter(c => (d.hidden || {})[c[0]]);
+  return `<div class="dash-bar" id="dash-bar"><div><b>Customizing Home</b><span class="small muted"> Move a card up or down, pick its width, or hide it.</span></div><div class="row"><button class="btn sm ghost" data-act="dash.reset">Start over</button><button class="btn sm primary" data-act="dash.edit" id="dash-done">Done</button></div>${hid.length ? `<div class="dash-hid"><span class="small muted">Hidden:</span>${hid.map(c => `<button class="btn sm" data-act="dash.show" data-k="${c[0]}">+ ${esc(c[1])}</button>`).join('')}</div>` : ''}</div>`; }
+function dashEditWire() { if (typeof document === 'undefined') return; const d = czGet().dash || {};
+  document.querySelectorAll('.home .dash [data-dash]').forEach(el => { if (el.querySelector(':scope > .dash-tools')) return; if (el.tagName === 'A') { el.removeAttribute('href'); el.removeAttribute('data-act'); }   /* while customizing, a card is not a link */ const k = el.dataset.dash, name = (DASH_CARDS.find(c => c[0] === k) || [k, k])[1], sz = (d.size || {})[k] || DASH_SIZE[k] || 'f', t = document.createElement('div'); t.className = 'dash-tools';
+    t.innerHTML = `<span class="dash-name">${esc(name)}</span><button type="button" class="btn sm" data-act="dash.mv" data-k="${k}" data-dir="-1" aria-label="Move ${esc(name)} up" title="Move up">&uarr;</button><button type="button" class="btn sm" data-act="dash.mv" data-k="${k}" data-dir="1" aria-label="Move ${esc(name)} down" title="Move down">&darr;</button><select class="dash-size" data-chg="dash.size" data-k="${k}" aria-label="Width of ${esc(name)}">${[['s', 'Narrow'], ['m', 'Half'], ['l', 'Wide'], ['f', 'Full width']].map(o => `<option value="${o[0]}"${o[0] === sz ? ' selected' : ''}>${o[1]}</option>`).join('')}</select><button type="button" class="btn sm" data-act="dash.hide" data-k="${k}">Hide</button>`;
+    el.classList.add('dash-editing'); el.insertBefore(t, el.firstChild); }); }

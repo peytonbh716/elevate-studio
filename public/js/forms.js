@@ -1,0 +1,309 @@
+'use strict';
+/* Forms: one renderer for the builder preview, the test form inside the CRM, the client portal and the public form page.
+   It depends on nothing else in the app, so the public page loads only this file. Every name starts with "cf" or "CF",
+   and every CSS class starts with "cf-", so a studio's custom CSS has stable things to point at. */
+
+const CF_TYPES = [
+  ['text', 'Short answer', 'q'], ['textarea', 'Long answer', 'q'], ['email', 'Email', 'q'], ['phone', 'Phone', 'q'], ['number', 'Number', 'q'], ['date', 'Date', 'q'],
+  ['select', 'Dropdown', 'q'], ['radio', 'Single choice', 'q'], ['checks', 'Multiple choice', 'q'], ['checkbox', 'Checkbox', 'q'],
+  ['heading', 'Heading', 'l'], ['paragraph', 'Text', 'l'], ['statement', 'Message', 'l'], ['image', 'Image', 'l'], ['divider', 'Divider', 'l'], ['pagebreak', 'New page', 'l'],
+  ['hidden', 'Hidden field', 't']
+];
+const CF_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'divider', 'pagebreak'];           // shown, never answered
+/* Pages and logic. A "New page" field splits a form into pages. A choice question can carry rules: if the answer is X,
+   end the form there (nothing is sent) or jump ahead to a page. The server walks the same path (formPath in ctx-extra.js). */
+function cfPages(form) { const pages = [[]]; (form.fields || []).forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else pages[pages.length - 1].push(fl); }); return pages; }
+function cfNext(form, a, i) {
+  const pages = cfPages(form); for (const fl of pages[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (!r || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) continue; if (r.then === 'end' || r.then === 'endurl') return 'end'; const to = Number(r.then) - 1; if (to > i && to < pages.length) return to; }
+  if (cfEndRule(form, a, i)) return 'end';
+  for (const r of form.rules || []) { if (!r || r.then !== 'page') continue; const to = Number(r.to) - 1; if (to > i && to < pages.length && cfHome(r, form) === i && cfHit(r, form, a)) return to; }
+  return i + 1;
+}
+// The page a "skip ahead" rule belongs to: the last page any of its questions is on. It is checked as people leave that page.
+function cfHome(rule, form) { const pages = cfPages(form); let h = -1; (rule.when || []).forEach(c => { const fl = c && c.f && (form.fields || []).find(x => x.id === c.f); if (!fl) return; h = Math.max(h, fl.type === 'hidden' ? 0 : pages.findIndex(pg => pg.includes(fl))); }); return h; }
+// Does a rule's set of conditions match these answers? The same test the server runs (formRuleHit in engine.js).
+function cfHit(rule, form, a) {
+  const when = (rule.when || []).filter(c => c && c.f), low = v => String(v == null ? '' : v).trim().toLowerCase();
+  const ok = c => { const fl = (form.fields || []).find(x => x.id === c.f); if (!fl) return false; const raw = low((a || {})[c.f]), list = fl.type === 'checks' ? raw.split(', ').filter(Boolean) : [raw], v = low(c.v); return c.op === 'filled' ? !!raw : c.op === 'empty' ? !raw : c.op === 'has' ? !!v && raw.includes(v) : c.op === 'not' ? !list.includes(v) : list.includes(v); };
+  return !!when.length && (rule.any ? when.some(ok) : when.every(ok));
+}
+// A rule on several answers that ends the form. It is only looked at once every question it reads has been shown (page i or earlier).
+function cfEndRule(form, a, i) { const seen = {}; cfPages(form).slice(0, i + 1).forEach(pg => pg.forEach(fl => { seen[fl.id] = 1; })); (form.fields || []).forEach(fl => { if (fl.type === 'hidden') seen[fl.id] = 1; }); return (form.rules || []).find(r => r && r.then === 'end' && (r.when || []).filter(c => c && c.f).every(c => seen[c.f]) && cfHit(r, form, a)) || null; }
+// What to show, and where to send them, when the form ends on page i.
+function cfEnding(form, a, i) { for (const fl of cfPages(form)[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && (r.then === 'end' || r.then === 'endurl') && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return { msg: '', url: r.then === 'endurl' ? r.url || '' : '' }; } const r = cfEndRule(form, a, i); return r ? { msg: r.msg || '', url: r.url || '' } : { msg: '', url: '' }; }
+function cfPath(form, a) { const pages = cfPages(form), seen = []; let i = 0; while (i < pages.length) { seen.push(i); const n = cfNext(form, a, i); if (n === 'end') return { pages: seen, ended: true }; i = n; } return { pages: seen, ended: false }; }
+/* "One question at a time": each page is shown a question at a time. Text, images and hidden fields stay with the question
+   after them. Pages and rules are unchanged, so cfPath above and the server's formPath still agree. */
+// A Message is text with nothing to answer. One question at a time, it gets a screen of its own with its own button ("Okay").
+const cfStepMsg = g => (g || []).some(fl => !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden') ? null : (g || []).find(fl => fl.type === 'statement') || null;
+const cfStepBtn = g => { const m = cfStepMsg(g); return m ? String(m.btn || '').trim() || 'Okay' : 'Next'; };
+function cfSteps(form) { return cfPages(form).map(pg => { const out = []; let cur = []; pg.forEach(fl => { cur.push(fl); if (fl.type === 'statement' || (!CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden')) { out.push(cur); cur = []; } }); if (cur.length) { if (out.length) out[out.length - 1].push(...cur); else out.push(cur); } return out.length ? out : [[]]; }); }
+const cfIsSteps = (form, o) => !!(o && o.paged && form.flow === 'steps');
+/* A calendar step. "after": shown once the form is sent. "gate": a time must be picked before the form is sent.
+   "middle": shown after the first page; the rest of the questions follow. The page around the form draws the calendar. */
+const cfBooking = (form, o) => { const b = form.booking, w = b && b.when; if (!o || !o.onCalendar || !['after', 'gate', 'middle'].includes(w)) return ''; return w === 'middle' && cfPages(form).length < 2 ? 'gate' : w; };
+const CF_CHOICE = ['select', 'radio', 'checks'];
+const CF_TRACKING = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid', 'page_url', 'referrer'];
+const CF_FONTS = ['Albert Sans', 'Sora', 'Inter', 'DM Sans', 'Jost', 'Hanken Grotesk', 'Montserrat', 'Poppins', 'Bricolage Grotesque', 'Lora', 'Playfair Display', 'Bodoni Moda', 'Cormorant Garamond'];
+const CF_SYSTEM = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+/* Starting designs, one per CRM theme. A form's own "style" settings override any of these. */
+const CF_THEMES = {
+  'prism-light': { pageBg: '#f3f5f9', formBg: '#ffffff', text: '#0d1020', muted: '#697086', label: '#0d1020', fieldBg: '#ffffff', fieldBorder: '#c9cedb', fieldText: '#0d1020', accent: '#b0249a', btnBg: '#9c8fff', btnText: '#0b0d14', radius: 12, btnRadius: 12, font: 'Albert Sans', headFont: 'Sora' },
+  prism: { pageBg: '#07080d', formBg: '#12141d', text: '#f6f7fb', muted: '#9297ab', label: '#f6f7fb', fieldBg: '#1c1f2b', fieldBorder: '#3a3f52', fieldText: '#f6f7fb', accent: '#ff96e2', btnBg: '#9c8fff', btnText: '#0b0d14', radius: 12, btnRadius: 12, font: 'Albert Sans', headFont: 'Sora' },
+  editorial: { pageBg: '#f6f4ef', formBg: '#fffdf8', text: '#1f1d1a', muted: '#746f67', label: '#1f1d1a', fieldBg: '#fffdf8', fieldBorder: '#b5b0a6', fieldText: '#1f1d1a', accent: '#1f1d1a', btnBg: '#1f1d1a', btnText: '#fffdf8', radius: 8, btnRadius: 6, font: 'Hanken Grotesk', headFont: 'Playfair Display' },
+  trail: { pageBg: '#eff4ee', formBg: '#ffffff', text: '#12302a', muted: '#5b756c', label: '#12302a', fieldBg: '#ffffff', fieldBorder: '#b3c7b9', fieldText: '#12302a', accent: '#b4540e', btnBg: '#12302a', btnText: '#ffffff', radius: 16, btnRadius: 999, font: 'DM Sans', headFont: 'Bricolage Grotesque' },
+  'editorial-dark': { pageBg: '#161412', formBg: '#1f1c19', text: '#f3eee4', muted: '#9b9488', label: '#f3eee4', fieldBg: '#2a2622', fieldBorder: '#554e45', fieldText: '#f3eee4', accent: '#e9dcc0', btnBg: '#f3eee4', btnText: '#161412', radius: 8, btnRadius: 6, font: 'Hanken Grotesk', headFont: 'Playfair Display' },
+  'trail-dark': { pageBg: '#0d1f1b', formBg: '#14302a', text: '#eef6f0', muted: '#8fab9f', label: '#eef6f0', fieldBg: '#1b3d35', fieldBorder: '#3b6357', fieldText: '#eef6f0', accent: '#ffb07a', btnBg: '#ff8a3d', btnText: '#2a1200', radius: 22, btnRadius: 999, font: 'DM Sans', headFont: 'Bricolage Grotesque' },
+  noir: { pageBg: '#000000', formBg: '#0d0d0d', text: '#f7f4ec', muted: '#a8a59c', label: '#f7f4ec', fieldBg: '#161616', fieldBorder: '#4a4842', fieldText: '#f7f4ec', accent: '#f7f4ec', btnBg: '#f7f4ec', btnText: '#000000', radius: 4, btnRadius: 4, font: 'Jost', headFont: 'Cormorant Garamond' }
+};
+const CF_BASE = { size: 16, width: 640, pad: 28, gap: 16, align: 'left', border: true, shadow: false, titleOn: false, showIntro: true, bgImage: '', logo: '', btnLabel: '', btnWidth: 'auto', btnAlign: 'left', btnSize: 'md', embedClear: true };
+
+const cfEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cfUrl = u => /^https?:\/\/[^\s"'<>]+$/i.test(String(u || '').trim()) ? String(u).trim() : '';
+const cfColor = c => /^[#a-zA-Z0-9(),.%\s-]{1,80}$/.test(String(c || '')) ? String(c) : '';
+
+/* The finished design for a form: theme first, then whatever the studio changed. */
+function cfStyle(form, look) {
+  const st = Object.assign({}, CF_BASE, CF_THEMES[look] || CF_THEMES.prism), own = (form && form.style) || {};
+  Object.keys(own).forEach(k => { if (own[k] !== '' && own[k] != null) st[k] = own[k]; });
+  return st;
+}
+const cfFontStack = f => !f || f === 'system' ? CF_SYSTEM : `"${String(f).replace(/["\\;{}<>]/g, '')}", ${CF_SYSTEM}`;
+function cfFontsHref(st) {
+  const fams = [st.font, st.headFont, st.labelFont, st.ansFont].filter((f, i, a) => f && f !== 'system' && CF_FONTS.includes(f) && a.indexOf(f) === i);
+  return fams.length ? 'https://fonts.googleapis.com/css2?' + fams.map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
+}
+// The form's own background can be made see-through (0 to 100), so a website's colour shows through an embedded form.
+function cfBg(st) { const c = cfColor(st.formBg), o = st.bgOpacity == null || st.bgOpacity === '' ? 100 : Math.min(100, Math.max(0, Number(st.bgOpacity) || 0)); return !c || o >= 100 ? c : o <= 0 ? 'transparent' : `color-mix(in srgb, ${c} ${o}%, transparent)`; }
+/* Font, size, bold, italic and underline for the three kinds of text: the headline (t), the questions (l) and the answers (a).
+   A value is written only when the studio chose one, so a form that never touched these looks exactly as it did. */
+const CF_TEXT = [['t', 'title', 10, 96], ['l', 'label', 10, 48], ['a', 'ans', 10, 40]];
+function cfTextVars(st) {
+  const out = [];
+  CF_TEXT.forEach(([p, k, lo, hi]) => { const s = Number(st[k + 'Size']);
+    if (s > 0) out.push(`--cf-${p}size:${Math.min(hi, Math.max(lo, s))}px`);
+    if (st[k + 'Bold'] === 'on' || st[k + 'Bold'] === 'off') out.push(`--cf-${p}weight:${st[k + 'Bold'] === 'on' ? 700 : 400}`);
+    if (st[k + 'Italic'] === 'on') out.push(`--cf-${p}style:italic`);
+    if (st[k + 'Under'] === 'on') out.push(`--cf-${p}deco:underline`);
+    if (k !== 'title' && st[k + 'Font']) out.push(`--cf-${p}font:${cfFontStack(st[k + 'Font'])}`); });
+  return out;
+}
+function cfVars(st, embed) {
+  const n = (v, d) => Math.max(0, Number(v != null && v !== '' ? v : d) || 0), clear = embed && st.embedClear !== false, img = cfUrl(st.bgImage);
+  return [
+    `--cf-page:${clear ? 'transparent' : cfColor(st.pageBg)}`, `--cf-page-img:${img && !clear ? `url("${img}")` : 'none'}`, `--cf-bg:${cfBg(st)}`, `--cf-text:${cfColor(st.text)}`, `--cf-muted:${cfColor(st.muted)}`, `--cf-label:${cfColor(st.label)}`,
+    `--cf-fbg:${cfColor(st.fieldBg)}`, `--cf-fborder:${cfColor(st.fieldBorder)}`, `--cf-ftext:${cfColor(st.fieldText)}`, `--cf-accent:${cfColor(st.accent)}`,
+    `--cf-radius:${n(st.radius, 10)}px`, `--cf-font:${cfFontStack(st.font)}`, `--cf-head:${cfFontStack(st.headFont || st.font)}`, `--cf-size:${Math.min(24, Math.max(12, n(st.size, 16)))}px`,
+    `--cf-width:${Math.min(1400, Math.max(280, n(st.width, 640)))}px`, `--cf-pad:${Math.min(80, n(st.pad, 28))}px`, `--cf-gap:${Math.min(48, n(st.gap, 16))}px`, `--cf-align:${st.align === 'center' ? 'center' : 'left'}`,
+    `--cf-bw:${st.border ? 1 : 0}px`, `--cf-shadow:${st.shadow ? '0 12px 40px rgba(0,0,0,.14)' : 'none'}`, `--cf-outer:${embed ? 4 : 24}px`,
+    `--cf-bbg:${cfColor(st.btnBg)}`, `--cf-btext:${cfColor(st.btnText)}`, `--cf-bradius:${n(st.btnRadius, 10)}px`, `--cf-bwidth:${st.btnWidth === 'full' ? '100%' : 'auto'}`,
+    `--cf-bjust:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[st.btnAlign] || 'flex-start'}`, `--cf-bpad:${st.btnSize === 'lg' ? '1em 2em' : st.btnSize === 'sm' ? '.5em 1em' : '.75em 1.5em'}`
+  ].concat(cfTextVars(st)).join(';');
+}
+
+const CF_CSS = `
+.cf{font-family:var(--cf-font);color:var(--cf-text);font-size:var(--cf-size);line-height:1.5;background-color:var(--cf-page);background-image:var(--cf-page-img);background-size:cover;background-position:center;padding:var(--cf-outer);min-height:100%;-webkit-font-smoothing:antialiased;text-align:left}
+.cf *,.cf *::before,.cf *::after{box-sizing:border-box}
+.cf-box{container-type:inline-size;max-width:var(--cf-width);margin:0 auto;background:var(--cf-bg);padding:var(--cf-pad);border-radius:calc(var(--cf-radius) * 1.5);border:var(--cf-bw) solid var(--cf-fborder);box-shadow:var(--cf-shadow)}
+.cf-logo{display:block;max-height:64px;max-width:60%;margin:0 0 16px}
+.cf-title{font-family:var(--cf-head);font-size:min(var(--cf-tsize,1.75em),13vw);font-weight:var(--cf-tweight,700);font-style:var(--cf-tstyle,normal);text-decoration:var(--cf-tdeco,none);line-height:1.15;margin:0 0 .35em;text-align:var(--cf-align);text-wrap:balance}
+.cf-intro{color:var(--cf-muted);margin:0 0 1.3em;text-align:var(--cf-align);white-space:pre-line}
+.cf-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--cf-gap);margin:0;padding:0;border:0}
+.cf-field{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0}
+.cf-field.cf-half{grid-column:auto}
+@container (max-width:480px){.cf-field.cf-half{grid-column:1/-1}}
+.cf-label{font-family:var(--cf-lfont,inherit);font-weight:var(--cf-lweight,600);font-style:var(--cf-lstyle,normal);text-decoration:var(--cf-ldeco,none);color:var(--cf-label);font-size:var(--cf-lsize,.94em);padding:0}
+.cf-field legend.cf-label{margin-bottom:8px}
+.cf-field.cf-t-hidden{grid-column:auto;font-size:.82em}
+.cf-req{color:var(--cf-accent)}
+.cf-help{color:var(--cf-muted);font-size:.86em}
+.cf-input{width:100%;font:inherit;color:var(--cf-ftext);background:var(--cf-fbg);border:1px solid var(--cf-fborder);border-radius:var(--cf-radius);padding:.68em .85em;min-height:2.9em;margin:0}
+.cf-req{display:inline-block;text-decoration:none}
+.cf-input,.cf-opt{font-family:var(--cf-afont,inherit);font-size:var(--cf-asize,inherit);font-weight:var(--cf-aweight,inherit);font-style:var(--cf-astyle,inherit)} .cf-input,.cf-opt>span{text-decoration:var(--cf-adeco,none)}
+textarea.cf-input{min-height:7em;resize:vertical}
+select.cf-input{appearance:none;-webkit-appearance:none;padding-right:2.6em;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23808090' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .95em center;background-size:12px 8px}
+.cf-input::placeholder{color:var(--cf-muted);opacity:.8}
+.cf :focus-visible{outline:2px solid var(--cf-accent);outline-offset:2px}
+.cf-opts{display:flex;flex-direction:column;gap:9px}
+.cf-opt{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.cf-opt input{accent-color:var(--cf-accent);width:1.15em;height:1.15em;margin:.2em 0 0;flex:none}
+.cf-h{font-family:var(--cf-head);font-size:min(calc(var(--cf-tsize,1.75em) * .714),11vw);font-weight:var(--cf-tweight,700);font-style:var(--cf-tstyle,normal);text-decoration:var(--cf-tdeco,none);line-height:1.2;margin:.5em 0 0}
+.cf-p{margin:0;white-space:pre-line}
+.cf-msg{display:grid;gap:.5em} .cf-msg .cf-h{margin:0}
+.cf-hr{border:0;border-top:1px solid var(--cf-fborder);margin:.3em 0;width:100%}
+.cf-img{max-width:100%;height:auto;border-radius:var(--cf-radius);display:block}
+.cf-pg{display:contents} .cf-pg[hidden]{display:none} .cf-back{font:inherit;cursor:pointer;background:none;border:1px solid var(--cf-fborder);color:var(--cf-text);border-radius:var(--cf-bradius);padding:var(--cf-bpad);margin-right:.6em} .cf-brk{display:block;border-top:2px dashed var(--cf-fborder);padding-top:.5em;text-align:center}
+.cf-actions{grid-column:1/-1;display:flex;justify-content:var(--cf-bjust);margin-top:.4em}
+.cf-btn{font:inherit;font-weight:650;cursor:pointer;border:0;background:var(--cf-bbg);color:var(--cf-btext);border-radius:var(--cf-bradius);padding:var(--cf-bpad);width:var(--cf-bwidth);min-height:2.9em}
+.cf-btn:hover{filter:brightness(.93)} .cf-btn[disabled]{opacity:.6;cursor:default}
+.cf-error{grid-column:1/-1;color:#b3261e;background:#fdecea;border-radius:var(--cf-radius);padding:.6em .85em;font-size:.94em}
+.cf-hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
+.cf-done{text-align:var(--cf-align)} .cf-done .cf-title{margin-bottom:.3em} .cf-done p{margin:0;color:var(--cf-muted);white-space:pre-line}
+.cf-st{grid-column:1/-1;display:grid;grid-template-columns:1fr;gap:var(--cf-gap);min-width:0} .cf-st[hidden]{display:none}
+.cf-prog{height:4px;border-radius:4px;background:color-mix(in srgb,var(--cf-fborder) 55%,transparent);overflow:hidden;margin:0 0 1.4em} .cf-prog i{display:block;height:100%;width:0;background:var(--cf-accent);border-radius:4px}
+.cf-steps .cf-st .cf-label{font-family:var(--cf-lfont,var(--cf-head));font-size:var(--cf-lsize,1.3em);line-height:1.25;font-weight:var(--cf-lweight,650);text-wrap:balance} .cf-steps .cf-st .cf-help{font-size:.95em}
+.cf-steps .cf-st .cf-opt{border:1px solid var(--cf-fborder);background:var(--cf-fbg);color:var(--cf-ftext);border-radius:var(--cf-radius);padding:.7em .9em;align-items:center} .cf-steps .cf-st .cf-opt input{margin:0}
+.cf-steps .cf-st .cf-opt:has(input:checked){border-color:var(--cf-accent);box-shadow:0 0 0 1px var(--cf-accent)}
+.cf:not(.cf-embed):has(>.cf-steps){display:flex;flex-direction:column;justify-content:center} .cf-steps{width:100%}
+.cf-steps.cf-started .cf-title,.cf-steps.cf-started .cf-intro{display:none}
+.cf-steps .cf-actions{align-items:center;margin-top:.8em} .cf-hint{color:var(--cf-muted);font-size:.86em;margin-left:.9em}
+@media (hover:none){.cf-hint{display:none}}
+.cf-wait{color:var(--cf-muted);text-align:var(--cf-align)}
+@keyframes cf-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}} @keyframes cf-down{from{opacity:0;transform:translateY(-18px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){.cf-steps .cf-in{animation:cf-up .34s cubic-bezier(.2,.7,.2,1)} .cf-steps .cf-in-b{animation:cf-down .34s cubic-bezier(.2,.7,.2,1)} .cf-prog i{transition:width .35s ease} .cf-steps .cf-st .cf-opt{transition:border-color .15s,box-shadow .15s}}
+.cf-pick{cursor:pointer;border-radius:6px} .cf-pick:hover{outline:2px dashed var(--cf-accent);outline-offset:4px} .cf-on{outline:2px solid var(--cf-accent);outline-offset:4px}
+.cf-empty{grid-column:1/-1;color:var(--cf-muted);border:1px dashed var(--cf-fborder);border-radius:var(--cf-radius);padding:1.4em;text-align:center}
+.cf-inline{--cf-text:var(--ink);--cf-muted:var(--muted);--cf-label:var(--ink);--cf-fbg:var(--surface);--cf-fborder:var(--line-2);--cf-ftext:var(--ink);--cf-accent:var(--accent-text);--cf-radius:var(--r-md);--cf-gap:14px;--cf-head:var(--font-display,inherit);background:none;padding:0;font:inherit;color:inherit;min-height:0;container-type:inline-size;grid-column:1/-1}
+@media (prefers-reduced-motion:no-preference){.cf-btn{transition:filter .15s}}
+`;
+
+/* One field. "val" is the answer so far (questionnaires can be reopened). */
+function cfFieldHTML(fl, val, opt) {
+  const o = opt || {}, id = 'a_' + fl.id, v = val == null ? '' : val, half = fl.width === 'half' ? ' cf-half' : '', pick = o.pick ? ` cf-pick${o.sel === fl.id ? ' cf-on' : ''}` : '';
+  const wrap = (inner, tag) => `<${tag || 'div'} class="cf-field field cf-t-${cfEsc(fl.type)}${half}${pick}" data-fid="${cfEsc(fl.id)}">${inner}</${tag || 'div'}>`;
+  const req = fl.required ? ' required' : '', star = fl.required ? ' <span class="cf-req" aria-hidden="true">*</span>' : '', help = fl.help ? `<span class="cf-help">${cfEsc(fl.help)}</span>` : '', ph = fl.placeholder ? ` placeholder="${cfEsc(fl.placeholder)}"` : '';
+  const label = `<label class="cf-label" for="${id}">${cfEsc(fl.label)}${star}</label>`;
+  if (fl.type === 'pagebreak') return o.pick ? wrap('<span class="cf-help cf-brk">New page starts here</span>') : '';
+  if (fl.type === 'hidden') return o.pick ? wrap(`<span class="cf-help">Hidden field: ${cfEsc(fl.param || fl.label)}</span>`) : `<input type="hidden" id="${id}" name="${id}" value="${cfEsc(o.params && fl.param && o.params[fl.param] != null ? o.params[fl.param] : (fl.value || ''))}">`;
+  if (fl.type === 'heading') return wrap(`<h2 class="cf-h">${cfEsc(fl.label)}</h2>`);
+  if (fl.type === 'paragraph') return wrap(`<p class="cf-p">${cfEsc(fl.text || fl.label)}</p>`);
+  if (fl.type === 'statement') return wrap(`<div class="cf-msg">${fl.label || o.pick ? `<h2 class="cf-h">${cfEsc(fl.label)}</h2>` : ''}${fl.text || o.pick ? `<p class="cf-p">${cfEsc(fl.text)}</p>` : ''}</div>`);
+  if (fl.type === 'divider') return wrap('<hr class="cf-hr">');
+  if (fl.type === 'image') return wrap(cfUrl(fl.src) ? `<img class="cf-img" src="${cfEsc(cfUrl(fl.src))}" alt="${cfEsc(fl.label)}">` : (o.pick ? '<span class="cf-help">Image: add its address</span>' : ''));
+  if (fl.type === 'textarea') return wrap(`${label}<textarea class="cf-input" id="${id}" name="${id}"${ph}${req}>${cfEsc(v)}</textarea>${help}`);
+  if (fl.type === 'select') return wrap(`${label}<select class="cf-input" id="${id}" name="${id}"${req}><option value="">${cfEsc(fl.placeholder || 'Choose one')}</option>${(fl.options || []).map(x => `<option value="${cfEsc(x)}"${String(x) === String(v) ? ' selected' : ''}>${cfEsc(x)}</option>`).join('')}</select>${help}`);
+  if (fl.type === 'radio' || fl.type === 'checks') {
+    const multi = fl.type === 'checks', picked = multi ? String(v).split(', ') : [String(v)];
+    return wrap(`<legend class="cf-label">${cfEsc(fl.label)}${star}</legend><div class="cf-opts"${multi && fl.required ? ' data-need="1"' : ''}>${(fl.options || []).map((x, i) => `<label class="cf-opt"><input type="${multi ? 'checkbox' : 'radio'}" name="${id}" id="${id}${i ? '_' + i : ''}" value="${cfEsc(x)}"${picked.includes(String(x)) ? ' checked' : ''}${!multi && fl.required ? ' required' : ''}><span>${cfEsc(x)}</span></label>`).join('')}</div>${help}`, 'fieldset');
+  }
+  if (fl.type === 'checkbox') return wrap(`<label class="cf-opt"><input type="checkbox" id="${id}" name="${id}" value="Yes"${v ? ' checked' : ''}${req}><span>${cfEsc(fl.label)}${star}</span></label>${help}`);
+  const type = { email: 'email', phone: 'tel', date: 'date', number: 'number' }[fl.type] || 'text';
+  return wrap(`${label}<input class="cf-input" id="${id}" name="${id}" type="${type}" value="${cfEsc(v)}"${ph}${req}${fl.type === 'email' ? ' autocomplete="email"' : fl.type === 'phone' ? ' autocomplete="tel"' : ''}>${help}`);
+}
+const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; if (!o.paged) return (form.fields || []).map(fl => cfFieldHTML(fl, (answers || {})[fl.id], opt)).join('');
+  if (cfIsSteps(form, o)) return cfSteps(form).map((sts, i) => `<div class="cf-pg" data-pg="${i}"${i ? ' hidden' : ''}>${sts.map((grp, j) => `<div class="cf-st${!i && !j ? ' cf-in' : ''}" data-st="${j}"${j ? ' hidden' : ''}>${grp.map(fl => cfFieldHTML(Object.assign({}, fl, { width: '' }), (answers || {})[fl.id], opt)).join('')}</div>`).join('')}</div>`).join('');
+  return cfPages(form).map((pg, i) => `<div class="cf-pg" data-pg="${i}"${i ? ' hidden' : ''}>${pg.map(fl => cfFieldHTML(fl, (answers || {})[fl.id], opt)).join('')}</div>`).join(''); };   // one page at a time on a live form
+
+/* The whole form: logo, title, intro, fields and button. */
+function cfHTML(form, opt) {
+  const o = opt || {}, st = cfStyle(form, o.look), logo = cfUrl(st.logo);
+  const label = st.btnLabel || (form.kind === 'questionnaire' ? 'Submit' : 'Send inquiry'), steps = cfIsSteps(form, o), many = o.paged && (cfPages(form).length > 1 || (steps && cfSteps(form)[0].length > 1));
+  return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box${steps ? ' cf-steps' : ''}">${steps ? '<div class="cf-prog" aria-hidden="true"><i></i></div>' : ''}
+    ${logo ? `<img class="cf-logo" src="${cfEsc(logo)}" alt="">` : ''}${st.titleOn === true && form.name ? `<h1 class="cf-title">${cfEsc(form.name)}</h1>` : ''}${st.showIntro !== false && form.intro ? `<p class="cf-intro">${cfEsc(form.intro)}</p>` : ''}
+    <form class="cf-form" data-form="${cfEsc(o.formAttr || 'pub.form')}" novalidate><div class="cf-grid">${cfFieldsHTML(form, o.answers, o) || (o.pick ? '<div class="cf-empty">Add a field to get started.</div>' : '')}
+      <div class="cf-hp" aria-hidden="true"><label>Leave this empty<input name="website_url" tabindex="-1" autocomplete="off"></label></div>
+      <div class="cf-error" role="alert" hidden></div>
+      <div class="cf-actions">${o.paged ? '<button class="cf-back" type="button" hidden>Back</button>' : ''}<button class="cf-btn btn primary" type="submit" data-send="${cfEsc(label)}">${cfEsc(many ? 'Next' : label)}</button>${steps ? '<span class="cf-hint">or press Enter</span>' : ''}</div></div></form></div></div>`;
+}
+// The screen someone sees when their answer ends the form early. Nothing was sent.
+function cfEndHTML(form, opt, msg) {
+  const o = opt || {}, st = cfStyle(form, o.look);
+  return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done cf-ended"><h1 class="cf-title">${cfEsc(form.endTitle || 'Thank you')}</h1><p>${cfEsc(msg || form.endBody || 'Based on your answers, we are not the right fit. Thank you for your interest.')}</p></div></div>`;
+}
+function cfDoneHTML(form, opt, thanks) {
+  const o = opt || {}, st = cfStyle(form, o.look);
+  return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done"><h1 class="cf-title">${cfEsc(thanks || form.thanks || 'Thank you!')}</h1>${form.thanksBody ? `<p>${cfEsc(form.thanksBody)}</p>` : ''}</div></div>`;
+}
+
+/* Reads the answers out of a rendered form. Works inside a shadow root too. */
+function cfRead(root, form) {
+  const a = {}, q = s => root.querySelector(s), all = s => Array.from(root.querySelectorAll(s));
+  (form.fields || []).forEach(fl => {
+    if (CF_LAYOUT.includes(fl.type)) return; const id = 'a_' + fl.id; let v = '';
+    if (fl.type === 'checks') v = all(`input[name="${id}"]:checked`).map(x => x.value).join(', ');
+    else if (fl.type === 'radio') v = (q(`input[name="${id}"]:checked`) || {}).value || '';
+    else if (fl.type === 'checkbox') v = (q(`[name="${id}"]`) || {}).checked ? 'Yes' : '';
+    else v = String((q(`[name="${id}"]`) || {}).value || '').trim();
+    if (v) a[fl.id] = v;
+  });
+  return a;
+}
+const cfMissing = (form, a, onlyPage) => { const pages = cfPages(form), path = cfPath(form, a), use = onlyPage != null ? [onlyPage] : path.ended ? [] : path.pages;   // a page nobody was sent to asks for nothing
+  return use.flatMap(i => pages[i] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); };
+
+/* Values for hidden fields, taken from the page address. "page_url" and "referrer" are filled in for you. */
+function cfParams(search, extra) {
+  const out = {}; try { new URLSearchParams(search || '').forEach((v, k) => { if (k !== 'embed') out[k] = String(v).slice(0, 500); }); } catch (e) { /* no address to read */ }
+  const x = extra || {};
+  if (out._page) { out.page_url = out._page; delete out._page; } else if (x.page) out.page_url = x.page;
+  if (out._ref) { out.referrer = out._ref; delete out._ref; } else if (x.ref) out.referrer = x.ref;
+  return out;
+}
+
+/* Puts a form on the page. With { shadow: true } it lives in its own box, so its design and custom CSS cannot leak into
+   the page around it. onSubmit(answers, honeypot) may return a promise; resolve to { thanks } or throw an Error. */
+function cfMount(host, form, opt) {
+  const o = opt || {}, st = cfStyle(form, o.look);
+  const root = o.shadow ? (host.shadowRoot || host.attachShadow({ mode: 'open' })) : host;
+  const css = `<style>${CF_CSS}${o.shadow ? ':host{display:block}' : ''}</style>${form.css && o.css !== false ? `<style>${String(form.css).replace(/<\/style/gi, '')}</style>` : ''}`;
+  const href = cfFontsHref(st);
+  if (href && typeof document !== 'undefined' && !document.querySelector(`link[href="${href}"]`)) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); }
+  const draw = html => { root.innerHTML = css + html; if (o.onDraw) o.onDraw(root); };
+  if (!o.pick && o.paged == null) o.paged = true;   // a live form shows one page at a time; the builder's preview shows them all
+  let pg = 0, stp = 0, booked = false, resume = '', busy = false; const trail = [];
+  const steps = cfIsSteps(form, o), groups = steps ? cfSteps(form) : null, book = cfBooking(form, o);
+  draw(cfHTML(form, o));
+  if (root.__cf) root.removeEventListener('submit', root.__cf.submit), root.removeEventListener('click', root.__cf.click), root.removeEventListener('change', root.__cf.change);
+  // The calendar is drawn by the page around the form. True once a time is booked, false if they came back to the questions.
+  const calendar = async (f, a, back) => { const btn = f && f.querySelector('.cf-btn'); if (btn) btn.disabled = true; try { return (await o.onCalendar(a, { back: !!back })) !== false; } finally { if (btn) btn.disabled = false; } };
+  const submit = async e => {
+    const f = e.target.closest('form.cf-form'); if (!f) return; e.preventDefault(); e.stopPropagation(); if (busy) return;
+    if (o.pick) { if (o.onNext) o.onNext(); return; }   // the builder's preview never sends anything
+    const err = f.querySelector('.cf-error'), btn = f.querySelector('.cf-btn'), a = cfRead(f, form), hp = (f.querySelector('[name="website_url"]') || {}).value || '';
+    const box = (steps && f.querySelector(`.cf-pg[data-pg="${pg}"] .cf-st[data-st="${stp}"]`)) || (o.paged && f.querySelector(`.cf-pg[data-pg="${pg}"]`)) || f;
+    const miss = steps ? (groups[pg][stp] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label) : cfMissing(form, a, o.paged ? pg : null);
+    const bad = Array.from(box.querySelectorAll('.cf-input,input[type=radio],input[type=checkbox]')).find(x => !x.checkValidity());
+    if (miss.length || bad) { err.textContent = miss.length ? (steps ? 'Please answer this one.' : 'Please answer: ' + miss.join(', ')) : 'Check the highlighted answer.'; err.hidden = false; if (bad && !miss.length && bad.reportValidity) bad.reportValidity(); return; }
+    err.hidden = true;
+    if (steps && stp < groups[pg].length - 1) { trail.push([pg, stp]); show(f, pg, stp + 1); return; }
+    busy = true;
+    try {
+      if (o.paged) {
+        const n = cfNext(form, a, pg), last = cfPages(form).length - 1;
+        if (n === 'end') { const e = cfEnding(form, a, pg); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; }
+        if (n <= last) {
+          if (book === 'middle' && pg === 0 && !booked) {   // contact details first, then the calendar, then the rest
+            if (!(await calendar(f, a, true))) return; booked = true;
+            try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the booking is made; the full form is sent at the end */ }
+          }
+          trail.push([pg, stp]); show(f, n, 0); return;
+        }
+      }
+      if (!o.paged) { const pth = cfPath(form, a); if (pth.ended) { const e = cfEnding(form, a, pth.pages[pth.pages.length - 1]); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; } }   // a form on one page ends here, before anything is sent
+      if (!o.onSubmit) return;
+      if (book === 'gate' && !booked) { if (!(await calendar(f, a, true))) return; booked = true; }
+      btn.disabled = true;
+      try {
+        const r = await o.onSubmit(a, hp, resume ? { resume: resume } : {}); if (r && r.keep) { btn.disabled = false; return; }
+        if (o.onSaved) o.onSaved(a, r || {});
+        if (book === 'after') { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait">Pick a time to finish.</div></div>`); await o.onCalendar(a, { back: false }); }
+        draw(cfDoneHTML(form, o, r && r.thanks)); if (o.onDone) o.onDone(a, r || {});
+      } catch (x) { err.textContent = x.message || 'That did not work. Try again.'; err.hidden = false; btn.disabled = false; }
+    } finally { busy = false; }
+  };
+  const flat = groups ? groups.reduce((n, g) => n + g.length, 0) : 0, before = i => groups.slice(0, i).reduce((n, g) => n + g.length, 0);
+  const show = (f, n, k, backwards) => {
+    pg = n; stp = k || 0; f.querySelectorAll('.cf-pg').forEach(el => { el.hidden = Number(el.dataset.pg) !== n; });
+    const back = f.querySelector('.cf-back'), btn = f.querySelector('.cf-btn'), top = f.closest('.cf-box'), lastPg = n >= cfPages(form).length - 1; if (back) back.hidden = !trail.length;
+    if (steps) {
+      let cur = null; f.querySelectorAll(`.cf-pg[data-pg="${n}"] .cf-st`).forEach(el => { const on = Number(el.dataset.st) === stp; el.hidden = !on; el.classList.remove('cf-in', 'cf-in-b'); if (on) cur = el; });
+      if (cur) { void cur.offsetWidth; cur.classList.add(backwards ? 'cf-in-b' : 'cf-in'); const first = cur.querySelector('.cf-input, input[type=radio], input[type=checkbox]'); if (first && first.focus) try { first.focus({ preventScroll: true }); } catch (x) { /* nothing to focus */ } if (!first && btn && cfStepMsg(groups[n][stp])) try { btn.focus({ preventScroll: true }); } catch (x) { /* Enter still works once they click */ } }
+      btn.textContent = lastPg && stp >= groups[n].length - 1 ? btn.dataset.send : cfStepBtn(groups[n][stp]);
+      const bar = top && top.querySelector('.cf-prog i'); if (bar) bar.style.width = Math.round(100 * (before(n) + stp) / Math.max(1, flat)) + '%';
+      if (top) top.classList.toggle('cf-started', before(n) + stp > 0); if (o.onDraw) o.onDraw(root); return;
+    }
+    btn.textContent = lastPg ? btn.dataset.send : 'Next'; if (top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+  };
+  const click = e => { const bk = e.target.closest && e.target.closest('.cf-back'); if (bk) { e.preventDefault(); if (o.pick) { if (o.onBack) o.onBack(); return; } if (trail.length && !busy) { const t = trail.pop(); show(bk.closest('form'), t[0], t[1], true); } return; }
+    if (!o.onPick) return; if (e.target.closest('select, option, input, textarea')) return;   // answer boxes work in the preview; click a question's label to select it
+    const el = e.target.closest('.cf-pick'); if (el) { e.preventDefault(); o.onPick(el.dataset.fid); } };
+  // One question at a time: picking a single choice moves on by itself.
+  const change = e => { if (!steps || o.pick) return; const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
+  root.addEventListener('change', change);
+  root.addEventListener('submit', submit); root.addEventListener('click', click); root.__cf = { submit, click, change };
+  return root;
+}
+
+/* The same stylesheet on normal app pages, for questionnaires shown inside the client portal. */
+if (typeof document !== 'undefined' && !document.getElementById('cf-css')) { const s = document.createElement('style'); s.id = 'cf-css'; s.textContent = CF_CSS; document.head.appendChild(s); }

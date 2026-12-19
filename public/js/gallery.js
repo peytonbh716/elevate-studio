@@ -1,0 +1,199 @@
+'use strict';
+/* The client's gallery page (/g/<link>). No login is read here and no code a studio typed runs here.
+   It talks only to this gallery's own addresses. */
+(function () {
+  const T = decodeURIComponent(location.pathname.split('/')[2] || ''), API = '/api/public/gallery/' + encodeURIComponent(T), root = document.getElementById('g');
+  let CART = [], ORD = new URLSearchParams(location.search).get('order') || '', K = '', DK = '', D = null, filt = '', cur = -1, ME = null, LISTS = [], LID = '', show = null, MYN = 0;
+  const keep = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } return null; };
+  try { K = sessionStorage.getItem('gk:' + T) || ''; DK = sessionStorage.getItem('gd:' + T) || ''; } catch (e) { K = ''; }
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const q = extra => { const p = new URLSearchParams(extra || {}); if (K) p.set('k', K); if (DK) p.set('d', DK); const s = p.toString(); return s ? '?' + s : ''; };
+  const src = (it, v, extra) => API + '/i/' + it.id + '/' + v + q(extra);
+  const post = (path, body) => fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ k: K }, ME ? { email: ME.email } : {}, body || {})) }).then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || 'That did not work. Try again.'); return j; }));
+  const size = n => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+  const HEART = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.500 3 19.58 3 22 5.42 22 8.500c0 3.780-3.400 6.860-8.550 11.540L12 21.350z"/></svg>';
+  const toast = t => { const el = document.createElement('div'); el.className = 'g-toast'; el.setAttribute('role', 'status'); el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 3000); };
+  function look(st, dz) {
+    let light = /light|editorial|trail/.test(st.look || '') && !/-dark$/.test(st.look || ''); const b = st.brand || {}, ok = c => /^#[0-9a-f]{6}$/i.test(c || ''), r = document.documentElement, lum = c => { const n = parseInt(c.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+    const forced = dz && dz.tone !== 'auto';
+    if (!forced && ok(b.bg)) { light = lum(b.bg) > 0.55; r.style.setProperty('--bg', b.bg); } if (forced) light = dz.tone === 'light';
+    if (light) r.setAttribute('data-light', ''); else r.removeAttribute('data-light');
+    if (!forced && ok(b.ink)) r.style.setProperty('--ink', b.ink);
+    if (ok(b.accent)) { r.style.setProperty('--accent', b.accent); r.style.setProperty('--on-accent', lum(b.accent) > 0.6 ? '#111' : '#fff'); }
+    if (dz) { r.setAttribute('data-layout', dz.layout); r.setAttribute('data-cover', dz.cover); r.setAttribute('data-font', dz.font); }
+  }
+  /* A small pop-up with one form, used for the email, a new list and the note sent with a selection. */
+  function ask(title, text, fields, button, onOk) {
+    const old = document.querySelector('.g-dlg'); if (old) old.remove();   // one pop-up at a time
+    const d = document.createElement('div'); d.className = 'g-dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', title);
+    d.innerHTML = '<form><h2>' + esc(title) + '</h2>' + (text ? '<p>' + esc(text) + '</p>' : '') + fields.map(f => f.area ? '<textarea name="' + f.name + '" rows="3" aria-label="' + esc(f.label) + '" placeholder="' + esc(f.label) + '"></textarea>' : '<input name="' + f.name + '" type="' + (f.type || 'text') + '" aria-label="' + esc(f.label) + '" placeholder="' + esc(f.label) + '"' + (f.req ? ' required' : '') + (f.auto ? ' autocomplete="' + f.auto + '"' : '') + ' maxlength="' + (f.max || 120) + '">').join('') + '<div class="g-err" role="alert"></div><div class="g-dlg-foot"><button type="button" class="g-pill" data-x>Cancel</button><button class="g-pill go">' + esc(button) + '</button></div></form>';
+    document.body.appendChild(d); const first = d.querySelector('input,textarea'); if (first) first.focus();
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.remove(); });
+    d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const v = {}; new FormData(e.target).forEach((x, k) => { v[k] = String(x).trim(); }); Promise.resolve(onOk(v)).then(() => d.remove()).catch(x => { d.querySelector('.g-err').textContent = x.message; }); });
+  }
+  /* The store: a cart kept in this browser, and a checkout where the server works out every price. */
+  const prod = id => D.store.products.find(p => p.id === id), itemOf = id => D.items.find(i => i.id === id), cash = c => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: (D.store.currency || 'usd').toUpperCase() }).format(c / 100); } catch (e) { return '$' + (c / 100).toFixed(2); } };
+  const cartN = () => CART.reduce((n, l) => n + (l.qty || 1), 0), cartSum = () => CART.reduce((n, l) => n + (prod(l.productId) ? prod(l.productId).cents * (l.qty || 1) : 0), 0);
+  const cartSave = () => { CART = CART.filter(l => D.store && prod(l.productId) && (!l.itemId || itemOf(l.itemId))); keep('gc:' + T, CART); if (ME) post('/cart', { n: cartN() }).catch(() => { }); };
+  const sheet = (title, html) => { const old = document.querySelector('.g-dlg'); if (old) old.remove(); const d = document.createElement('div'); d.className = 'g-dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', title); d.innerHTML = '<div class="g-sheet"><h2>' + esc(title) + '</h2>' + html + '</div>'; document.body.appendChild(d); d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-x]')) d.remove(); }); return d; };
+  function buy(it) {
+    const ps = D.store.products.filter(p => p.kind === 'print' || p.kind === 'digital'), d = sheet('Buy this photo', '<form id="g-buy">' + ps.map((p, i) => '<label class="g-opt"><input type="radio" name="p" value="' + p.id + '"' + (i ? '' : ' checked') + '><span><b>' + esc(p.name) + '</b>' + (p.desc ? '<small>' + esc(p.desc) + '</small>' : '') + '</span><span>' + esc(p.price) + '</span></label>').join('') + '<label class="g-qty">How many <input type="number" name="qty" min="1" max="20" value="1" aria-label="How many"></label><div class="g-dlg-foot"><button type="button" class="g-pill" data-x>Cancel</button><button class="g-pill go">Add to cart</button></div></form>');
+    d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const f = e.target, p = prod(f.p.value), had = CART.find(l => l.productId === p.id && l.itemId === it.id), qty = p.kind === 'print' ? Math.max(1, Math.min(20, Number(f.qty.value) || 1)) : 1; if (had) had.qty = p.kind === 'print' ? Math.min(20, had.qty + qty) : 1; else CART.push({ productId: p.id, itemId: it.id, qty }); cartSave(); d.remove(); if (cur >= 0) view(cur); toast('Added to your cart'); });
+  }
+  function cart(err) {
+    const extra = D.store.products.filter(p => (p.kind === 'digital-all' || p.kind === 'other') && !CART.some(l => l.productId === p.id));
+    const d = sheet('Your cart', (CART.length ? '<div class="g-lines">' + CART.map((l, i) => { const p = prod(l.productId), it = l.itemId ? itemOf(l.itemId) : null; return '<div class="g-line">' + (it ? '<img alt="" src="' + src(it, 't') + '">' : '<span class="g-noimg"></span>') + '<span><b>' + esc(p.name) + '</b><small>' + (it ? esc(it.name) : p.kind === 'digital-all' ? 'Every photo in this gallery' : '') + (l.qty > 1 ? ' · ' + l.qty + ' of them' : '') + '</small></span><span>' + cash(p.cents * (l.qty || 1)) + '</span><button class="g-pill" data-rm="' + i + '" aria-label="Remove ' + esc(p.name) + '">Remove</button></div>'; }).join('') + '</div>' : '<p>Your cart is empty. Open a photo and choose Buy.</p>') +
+      extra.map(p => '<button class="g-pill g-add" data-add="' + p.id + '">Add: ' + esc(p.name) + ' · ' + esc(p.price) + '</button>').join('') +
+      (CART.length ? '<form id="g-pay"><input name="code" aria-label="Coupon or gift card code" placeholder="Coupon or gift card code" maxlength="30" autocomplete="off"' + (D.store.promo && D.store.promo.code ? ' value="' + esc(D.store.promo.code) + '"' : '') + '><p class="g-total"><span>Total before any code</span><b>' + cash(cartSum()) + '</b></p><div class="g-err" role="alert">' + esc(err || '') + '</div><div class="g-dlg-foot"><button type="button" class="g-pill" data-x>Keep looking</button><button class="g-pill go">Check out</button></div></form>' : '<div class="g-dlg-foot"><button type="button" class="g-pill" data-x>Close</button></div>'));
+    d.addEventListener('click', e => { const r = e.target.closest('[data-rm]'), a = e.target.closest('[data-add]'); if (r) { CART.splice(Number(r.dataset.rm), 1); cartSave(); cart(); draw(); } if (a) { CART.push({ productId: a.dataset.add, itemId: '', qty: 1 }); cartSave(); cart(); draw(); } });
+    const f = d.querySelector('#g-pay'); if (f) f.addEventListener('submit', e => { e.preventDefault(); const code = f.code.value.trim(); needMe(() => post('/order', { lines: CART, code, name: ME.name }).then(j => { if (j.url) { location.href = j.url; return; } CART = []; keep('gc:' + T, CART); ORD = j.order; order(); }).catch(x => cart(x.message))); });
+  }
+  // After paying (or when coming back to an order's link): what was bought, and the downloads that came with it.
+  function order(session) {
+    const go = () => fetch(API + '/order/' + encodeURIComponent(ORD) + q()).then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || 'That order was not found.'); return j; })).then(o => {
+      const paid = o.status === 'paid' || o.status === 'fulfilled', all = o.lines.some(l => l.kind === 'digital-all');
+      if (o.lines.some(l => l.kind === 'film')) { ORD = ''; try { history.replaceState(null, '', location.pathname); } catch (x) { /* fine */ } toast(paid ? 'Unlocked. Thank you.' : 'That payment did not go through. You were not charged.'); return paid ? load(false) : null; }
+      if (paid && CART.length) { CART = []; cartSave(); draw(); }
+      sheet(paid ? 'Thank you. Your order is paid.' : 'This order has not been paid', '<div class="g-lines">' + o.lines.map(l => '<div class="g-line"><span class="g-noimg"></span><span><b>' + esc(l.name) + '</b><small>' + esc(l.itemName || (l.kind === 'digital-all' ? 'Every photo in this gallery' : '')) + (l.qty > 1 ? ' · ' + l.qty + ' of them' : '') + '</small></span><span>' + esc(l.price) + '</span>' + (paid && l.kind === 'digital' && itemOf(l.itemId) ? '<a class="g-pill go" href="' + src(itemOf(l.itemId), 'o', { dl: '1', o: ORD }) + '">Download</a>' : '') + '</div>').join('') + '</div>' + (o.discount ? '<p class="g-total"><span>Discount (' + esc(o.code) + ')</span><b>-' + esc(o.discount) + '</b></p>' : '') + '<p class="g-total"><span>Total</span><b>' + esc(o.total) + '</b></p>' + (paid && all ? '<a class="g-pill go g-add" href="' + API + '/zip' + q({ o: ORD }) + '">Download every photo</a>' : '') + (paid ? '<p>A copy of this was emailed to you. Prints and other products are sent to you by ' + esc(D.studio.name) + '.</p>' : '') + '<div class="g-dlg-foot"><button class="g-pill" data-x>Close</button></div>');
+    }).catch(x => toast(x.message));
+    return session ? post('/order/confirm', { session }).catch(() => { }).then(go) : go();
+  }
+  const list = () => LISTS.find(l => l.id === LID) || LISTS[0] || null, inList = it => { const l = list(); return !!l && l.items.includes(it.id); };
+  const signIn = v => post('/visitor', { email: v.email, name: v.name || '' }).then(j => { ME = { email: v.email.toLowerCase(), name: v.name || '' }; keep('gv:' + T, ME); LISTS = j.lists; if (!list()) LID = ''; LID = (list() || {}).id || ''; });
+  // Making a favorite list needs an email, asked for once, so the list can be found again and sent to the studio.
+  const needMe = then => { if (ME) return then(); ask('Save your favorites', 'Enter your email so your favorites are kept and you can find them again on any device.', [{ name: 'name', label: 'Your name', auto: 'name' }, { name: 'email', label: 'Email', type: 'email', req: 1, auto: 'email', max: 254 }], 'Continue', v => signIn(v).then(then)); };
+  function load(first) {
+    return fetch(API + q(first ? { seen: '1' } : {})).then(r => r.json().then(j => ({ ok: r.ok, status: r.status, j }))).then(x => {
+      if (!x.ok) { root.innerHTML = '<div class="g-lock"><h1>' + (x.status === 410 ? 'This gallery has closed' : 'This gallery is not available') + '</h1><p>' + esc(x.j.error || '') + '</p></div>'; return; }
+      look(x.j.studio || {}, x.j.design); if (x.j.locked) return lock(x.j); D = x.j; document.title = D.name + ' · ' + D.studio.name;
+      const saved = keep('gv:' + T); if (saved && saved.email) return signIn(saved).catch(() => { ME = null; }).then(gate); return gate();
+    }).catch(() => { root.innerHTML = '<p class="g-wait">This gallery could not be loaded. Check your connection and try again.</p>'; });
+  }
+  // When the studio asks for it, a visitor gives an email before the photos show.
+  let opened = false;
+  const ready = () => { if (D.store) { CART = keep('gc:' + T) || []; if (!Array.isArray(CART)) CART = []; if (!ORD) cartSave(); } draw(); if (ORD && !opened) { opened = true; const paid = new URLSearchParams(location.search).get('paid'); order(/^cs_/.test(paid || '') ? paid : ''); } };
+  function gate() {
+    if (!D.askEmail || ME) return ready();
+    root.innerHTML = '<form class="g-lock"><p class="g-studio">' + esc(D.studio.name) + '</p><h1>' + esc(D.name) + '</h1><p>Enter your email to see the photos.</p><input name="name" aria-label="Your name" placeholder="Your name" autocomplete="name" maxlength="80"><input type="email" name="email" id="g-email" aria-label="Email" placeholder="Email" autocomplete="email" required maxlength="254"><button>See the photos</button><div class="g-err" role="alert"></div></form>';
+    root.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const f = e.target; signIn({ email: f.email.value.trim(), name: f.name.value.trim() }).then(ready).catch(x => { root.querySelector('.g-err').textContent = x.message; }); });
+  }
+  function lock(j) {
+    document.title = j.name; root.innerHTML = '<form class="g-lock"><p class="g-studio">' + esc(j.studio.name) + '</p><h1>' + esc(j.name) + '</h1><p>Enter the password to open this gallery.</p><input type="password" id="g-pw" autocomplete="off" aria-label="Password" placeholder="Password" required><button>Open gallery</button><div class="g-err" role="alert"></div></form>';
+    root.querySelector('form').addEventListener('submit', e => { e.preventDefault(); const err = root.querySelector('.g-err');
+      fetch(API + '/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('g-pw').value }) }).then(r => r.json().then(j2 => { if (!r.ok) throw new Error(j2.error || 'That did not work.'); K = j2.k; try { sessionStorage.setItem('gk:' + T, K); } catch (x) { /* private mode */ } return load(true); })).catch(x => { err.textContent = x.message; }); });
+  }
+  // The order on the page: each section in turn, then anything outside a section. Stepping through photos follows it.
+  const rank = it => { const i = D.sections.findIndex(s => s.id === it.sec); return i < 0 ? D.sections.length : i; };
+  const shown = () => D.items.filter(it => (filt === 'fav' ? inList(it) : !filt || it.sec === filt)).map((it, i) => [rank(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  // What this client may take: the original, a web-size copy of a photo, or nothing.
+  const dlUrl = it => (D.downloads === 'full' || (D.downloads === 'web' && it.kind !== 'photo') ? src(it, 'o', { dl: '1' }) : D.downloads === 'web' ? src(it, 'm', { dl: '1' }) : '');
+  function tile(it) {
+    const ar = it.w && it.h ? it.w / it.h : 1.5, w = Math.round(240 * ar), plain = it.kind !== 'photo' && !(it.w && it.h), on = inList(it), nn = D.proof ? D.notes.filter(n => n.item === it.id).length : 0;
+    return '<div class="g-it' + (plain ? ' plain' : '') + '" style="--ar:' + ar.toFixed(3) + ';width:' + w + 'px;flex-grow:' + Math.round(ar * 100) + '" data-id="' + it.id + '"><button class="g-open" aria-label="Open ' + esc(it.name) + '">' +
+      (plain ? '<span class="g-film">' + esc(it.name) + (it.size ? '<small>' + size(it.size) + '</small>' : '') + '</span>' : '<img loading="lazy" alt="" src="' + src(it, 't') + '">') + (it.kind === 'video' ? '<span class="play">Film</span>' : it.kind === 'file' ? '<span class="play">File</span>' : '') +
+      '</button>' + (D.proof ? (nn ? '<span class="play notes">' + nn + (nn === 1 ? ' note' : ' notes') + '</span>' : '') : it.kind === 'file' ? '' : '<button class="heart' + (on ? ' on' : '') + '" aria-pressed="' + on + '" aria-label="Favorite">' + HEART + '</button>') + '</div>';
+  }
+  /* A gallery of films (no photos) is a different page: one film open in a player, the others under it.
+     A film the client has not paid for shows its thumbnail and price, and plays only after payment. */
+  let NOW = '';
+  const LOCK = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M17 9V7a5 5 0 0 0-10 0v2H5v12h14V9zm-8-2a3 3 0 0 1 6 0v2H9z"/></svg>';
+  const filmMode = () => !D.proof && D.items.some(i => i.kind === 'video') && !D.items.some(i => i.kind === 'photo');
+  const filmName = f => f.title || f.name.replace(/\.[^.]+$/, '');
+  const filmPrice = f => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: D.studio.currency || 'USD' }).format(f.cents / 100).replace(/[.,]00$/, ''); } catch (x) { return '$' + (f.cents / 100); } };
+  function drawFilms() {
+    const films = D.items.filter(i => i.kind === 'video'), files = D.items.filter(i => i.kind === 'file'), open = films.filter(f => !f.locked), main = open.find(f => f.id === D.design.main) || open[0] || null;
+    if (!open.some(f => f.id === NOW)) NOW = main ? main.id : ''; const now = films.find(f => f.id === NOW), rest = films.filter(f => f.id !== NOW), pic = (f, v) => (f.w && f.h ? src(f, v) : ''), dl = f => (f.locked ? '' : dlUrl(f));
+    root.innerHTML = '<header class="g-hero plain gf-head"><div><p class="g-studio">' + esc(D.studio.name) + '</p><h1 class="g-title">' + esc(D.name) + '</h1>' + (D.expires ? '<p class="g-sub">Open until ' + esc(new Date(D.expires + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })) + '</p>' : '') + '</div></header>' +
+      (now ? '<section class="gf-main"><div class="gf-player"><video id="gf-video" controls playsinline preload="metadata"' + (pic(now, 'm') ? ' poster="' + pic(now, 'm') + '"' : '') + ' src="' + src(now, 'o', { play: '1' }) + '"></video></div><div class="gf-now"><h2>' + esc(filmName(now)) + '</h2>' + (dl(now) ? '<a class="g-pill" data-dl href="' + dl(now) + '">Download</a>' : '') + '</div></section>' : '<p class="g-empty">' + (films.length ? 'Unlock a film below to watch it.' : 'Your films will show here.') + '</p>') +
+      (rest.length ? '<section class="gf-more"><h2>' + (now ? 'More films' : 'Films') + '</h2><div class="gf-grid">' + rest.map(f => '<div class="gf-card' + (f.locked ? ' locked' : '') + '" data-id="' + f.id + '"><button class="gf-th" data-a="' + (f.locked ? 'unlock' : 'film') + '" aria-label="' + (f.locked ? 'Unlock ' : 'Watch ') + esc(filmName(f)) + '">' + (pic(f, 't') ? '<img loading="lazy" alt="" src="' + pic(f, 't') + '">' : '<span class="gf-blank"></span>') + (f.locked ? '<span class="gf-lock">' + LOCK + 'Locked</span>' : '<span class="gf-play" aria-hidden="true"></span>') + '</button><div class="gf-meta"><b>' + esc(filmName(f)) + '</b>' +
+        (f.locked ? (D.studio.pays ? '<button class="g-pill go" data-a="unlock">Unlock for ' + esc(filmPrice(f)) + '</button>' : '<span class="gf-ask">Ask ' + esc(D.studio.name) + ' to unlock this film.</span>') : '<span class="gf-acts"><button class="g-pill" data-a="film">Watch</button>' + (dl(f) ? '<a class="g-pill" data-dl href="' + dl(f) + '">Download</a>' : '') + '</span>') + '</div></div>').join('') + '</div></section>' : '') +
+      (files.length ? '<section class="gf-more"><h2>Files</h2><div class="gf-files">' + files.map(f => '<div class="gf-file"><span><b>' + esc(f.name) + '</b><small>' + size(f.size) + '</small></span>' + (dlUrl(f) ? '<a class="g-pill" data-dl href="' + dlUrl(f) + '">Download</a>' : '') + '</div>').join('') + '</div></section>' : '') + '<footer class="g-foot">' + esc(D.studio.name) + '</footer>';
+  }
+  function unlock(f) {
+    const go = v => post('/film', Object.assign({ item: f.id }, v ? { email: v.email, name: v.name || '' } : { name: ME.name || '' })).then(j => { if (j.url) { location.href = j.url; return; } return load(false); });
+    if (ME) return go().catch(x => toast(x.message));
+    ask('Unlock ' + filmName(f), 'It is ' + filmPrice(f) + '. Enter your email for the receipt, then pay by card on the next page.', [{ name: 'name', label: 'Your name', auto: 'name' }, { name: 'email', label: 'Email', type: 'email', req: 1, auto: 'email', max: 254 }], 'Continue to payment', go);
+  }
+  function draw() {
+    if (filmMode()) return drawFilms();
+    const photos = D.items.filter(i => i.kind === 'photo'), cover = D.design.cover === 'none' ? null : photos.find(i => i.id === D.cover) || photos[0], l = list(), favs = l ? D.items.filter(inList).length : 0, secs = D.sections.filter(s => D.items.some(i => i.sec === s.id));
+    const all = shown(), groups = (filt ? [{ name: '', items: all }] : secs.length ? secs.map(s => ({ name: s.name, items: all.filter(i => i.sec === s.id) })).concat([{ name: 'More', items: all.filter(i => !secs.some(s => s.id === i.sec)) }]) : [{ name: '', items: all }]).filter(g => g.items.length);
+    const day = t => new Date(t).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }), proofBar = !D.proof ? '' : (MYN ? '<button class="g-pill" data-a="sendnotes">Send my notes (' + MYN + ')</button>' : '') + (D.approved ? '<span class="g-sent">Approved by ' + esc(D.approved.name) + ' on ' + esc(day(D.approved.at)) + '</span>' : '<button class="g-pill go" data-a="approve">Approve album</button>');
+    const zip = D.downloads !== 'off' && all.length ? '<a class="g-pill' + (D.proof ? '' : ' go') + '" id="g-all" data-dl href="' + API + '/zip' + q(filt === 'fav' ? { list: l.id, email: ME.email } : filt ? { sec: filt } : {}) + '">' + (filt === 'fav' ? 'Download this list' : filt ? 'Download this section' : 'Download all') + '</a>' : '';
+    const favBar = filt === 'fav' && l ? '<div class="g-lists">' + (LISTS.length > 1 ? '<select id="g-list" aria-label="Favorite list">' + LISTS.map(x => '<option value="' + x.id + '"' + (x.id === l.id ? ' selected' : '') + '>' + esc(x.name) + ' (' + x.items.length + ')</option>').join('') + '</select>' : '<b>' + esc(l.name) + '</b>') + '<button class="g-pill" data-a="newlist">New list</button>' + (favs ? '<button class="g-pill go" data-a="send">' + (l.sent ? 'Send again' : 'Send to ' + esc(D.studio.name)) + '</button>' : '') + (l.sent ? '<span class="g-sent">Sent ' + esc(new Date(l.sent).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '') + '</div>' : '';
+    root.innerHTML = '<header class="g-hero' + (cover ? '' : ' plain') + '">' + (cover ? '<img alt="" src="' + src(cover, 'm') + '">' : '') + '<div><p class="g-studio">' + esc(D.studio.name) + '</p><h1 class="g-title">' + esc(D.name) + '</h1><p class="g-sub">' + D.items.length + (D.items.length === 1 ? ' file' : ' files') + (D.expires ? ' · open until ' + esc(new Date(D.expires + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })) : '') + '</p></div></header>' +
+      (D.store && D.store.promo ? '<p class="g-promo">' + esc(D.store.promo.text) + (D.store.promo.code ? ' <b>Code: ' + esc(D.store.promo.code) + '</b>' : '') + '</p>' : '') + '<nav class="g-bar" aria-label="Gallery"><button class="g-pill' + (!filt ? ' on' : '') + '" data-f="">All</button>' + secs.map(s => '<button class="g-pill' + (filt === s.id ? ' on' : '') + '" data-f="' + s.id + '">' + esc(s.name) + '</button>').join('') + (D.proof ? '' : '<button class="g-pill' + (filt === 'fav' ? ' on' : '') + '" data-f="fav">Favorites' + (favs ? ' · ' + favs : '') + '</button>') + '<span class="sp"></span>' + (D.music ? '<button class="g-pill' + (muOn() ? ' on' : '') + '" data-a="music" aria-pressed="' + muOn() + '">' + muLabel() + '</button>' : '') + (photos.length > 1 ? '<button class="g-pill" data-a="slides">Slideshow</button>' : '') + (D.store && CART.length ? '<button class="g-pill go" data-a="cart">Cart · ' + cartN() + '</button>' : '') + zip + proofBar + '</nav>' + favBar +
+      (groups.length ? groups.map(g => '<section class="g-sec">' + (g.name ? '<h2>' + esc(g.name) + '</h2>' : '') + '<div class="g-grid">' + g.items.map(tile).join('') + '</div></section>').join('') : '<p class="g-empty">' + (filt === 'fav' ? 'Tap the heart on a photo to add it to this list.' : 'Nothing here yet.') + '</p>') +
+      '<footer class="g-foot">' + esc(D.studio.name) + '</footer>';
+    root.querySelectorAll('.g-it img').forEach(im => { if (im.complete) im.classList.add('in'); else im.addEventListener('load', () => im.classList.add('in')); });
+  }
+  function fav(it, el) {
+    needMe(() => { const l = list(), on = !l.items.includes(it.id); if (on) l.items.push(it.id); else l.items = l.items.filter(x => x !== it.id);
+      post('/list/' + l.id, on ? { add: it.id } : { remove: it.id }).catch(() => toast('That favorite was not saved. Check your connection.'));
+      if (cur >= 0) { const b = document.querySelector('.g-view [data-a="fav"]'); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
+      else if (filt === 'fav' || !el || !el.isConnected) draw(); else { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); const p = root.querySelector('[data-f="fav"]'), n = D.items.filter(inList).length; p.textContent = 'Favorites' + (n ? ' · ' + n : ''); } });
+  }
+  function view(i) {
+    const items = shown(); if (i < 0 || i >= items.length) return; cur = i; const it = items[i], old = document.querySelector('.g-view'), d = dlUrl(it); if (old) old.remove();
+    const v = document.createElement('div'); v.className = 'g-view' + (show ? ' slide' : ''); v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', it.name);
+    v.innerHTML = '<div class="top"><span>' + (i + 1) + ' of ' + items.length + '</span>' + (show ? '<button class="ib" data-a="pause">' + (show.paused ? 'Play' : 'Pause') + '</button>' : (D.store && it.kind === 'photo' ? '<button class="ib" data-a="buy">Buy</button>' + (CART.length ? '<button class="ib" data-a="cart">Cart · ' + cartN() + '</button>' : '') : '') + (it.kind === 'file' || D.proof ? '' : '<button class="ib' + (inList(it) ? ' on' : '') + '" data-a="fav" aria-pressed="' + inList(it) + '">' + HEART + 'Favorite</button>') + (d ? '<a class="ib" data-dl' + (it.kind === 'photo' && CAN_SAVE ? ' data-save="' + esc(it.name) + '"' : '') + ' href="' + d + '">' + (it.kind === 'photo' && CAN_SAVE ? 'Save photo' : 'Download') + '</a>' : '')) + '<button class="ib" data-a="x">Close</button></div>' +
+      '<div class="g-stage">' + (it.kind === 'video' ? '<video controls playsinline preload="metadata" src="' + src(it, 'o', { play: '1' }) + '"></video>' : it.kind === 'file' ? '<div class="g-file"><b>' + esc(it.name) + '</b><span>' + size(it.size) + '</span>' + (d ? '<a class="g-pill go" data-dl href="' + d + '">Download</a>' : '<span>Downloads are turned off for this gallery.</span>') + '</div>' : '<img alt="' + esc(it.name) + '" src="' + src(it, 'm') + '">') + (!show && i > 0 ? '<button class="g-nav l" data-a="p" aria-label="Previous">‹</button>' : '') + (!show && i < items.length - 1 ? '<button class="g-nav r" data-a="n" aria-label="Next">›</button>' : '') + '</div>' +
+      (D.proof && !show ? '<div class="g-notes">' + D.notes.filter(n => n.item === it.id).map(n => '<p><b>' + esc(n.who) + '</b> ' + esc(n.text) + '</p>').join('') + (D.approved ? '' : '<form data-note="' + it.id + '"><textarea rows="2" maxlength="600" aria-label="Note for this page" placeholder="A note for this page, such as: swap the left photo" required></textarea><button class="ib">Add note</button></form>') + '</div>' : '');
+    if (it.kind === 'video' && MU) MU.pause();
+    document.body.appendChild(v); document.body.style.overflow = 'hidden'; v.querySelector('[data-a="x"]').focus();
+    let x0 = null; v.querySelector('.g-stage').addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    v.querySelector('.g-stage').addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) view(cur + (dx < 0 ? 1 : -1)); });
+  }
+  function shut() { const v = document.querySelector('.g-view'); if (show) { clearInterval(show.timer); show = null; } if (MU) { if (muOff) MU.pause(); else if (muGo) MU.play().catch(() => { }); } if (!v) return; v.remove(); document.body.style.overflow = ''; cur = -1; draw(); }
+  // The slideshow steps through the photos on the page, one every four seconds, and starts over at the end.
+  function slides() {
+    const items = shown(), idx = items.map((it, i) => (it.kind === 'photo' ? i : -1)).filter(i => i >= 0); if (!idx.length) return; let n = 0;
+    show = { paused: false, timer: setInterval(() => { if (show.paused) return; n = (n + 1) % idx.length; view(idx[n]); }, 4000) };
+    if (D.music) { show.audio = mu(); show.audio.play().catch(() => { /* the browser may refuse sound; the slides still play */ }); } view(idx[0]);
+  }
+  // Music the studio added plays while the gallery is open. A browser only allows sound after a tap, so it starts on the
+  // first tap anywhere, and the Music button in the bar turns it off (remembered for this visit).
+  let MU = null, muGo = false, muOff = false; try { muOff = sessionStorage.getItem('gm:' + T) === 'off'; } catch (x) { /* private mode */ }
+  const mu = () => { if (!MU) { MU = new Audio(API + '/music' + q()); MU.loop = true; MU.addEventListener('play', muDraw); MU.addEventListener('pause', muDraw); } return MU; };
+  const muOn = () => !!MU && !MU.paused, muLabel = () => (muOn() ? 'Music on' : 'Music off');
+  function muDraw() { const b = root.querySelector('[data-a="music"]'); if (b) { b.textContent = muLabel(); b.setAttribute('aria-pressed', muOn()); b.classList.toggle('on', muOn()); } }
+  document.addEventListener('pointerdown', e => { if (muGo || muOff || !D || !D.music || (e.target.closest && e.target.closest('[data-a="music"]'))) return; muGo = true; mu().play().catch(() => { muGo = false; }); });
+  // On a phone, "Save photo" hands the photo to the phone's own share sheet, where Save Image puts it in the camera roll.
+  // A plain download on a phone lands in a Files folder most people never find.
+  const CAN_SAVE = !!(navigator.canShare && navigator.share && window.File && window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  let saveBlob = null;
+  function savePhoto(el) {
+    const href = el.getAttribute('href'), name = (el.dataset.save || 'photo').replace(/[\\/:*?"<>|]+/g, '-'), plain = () => { location.href = href; };
+    const share = file => navigator.share({ files: [file] }).then(() => { saveBlob = null; }, x => { if (x && x.name === 'AbortError') { saveBlob = null; return; } if (x && x.name === 'NotAllowedError' && !(saveBlob && saveBlob.asked)) { saveBlob = { href, file, asked: true }; el.textContent = 'Tap again to save'; return; } saveBlob = null; plain(); });
+    if (saveBlob && saveBlob.href === href) return share(saveBlob.file);
+    el.textContent = 'Getting photo…'; toast('Choose "Save Image" to add it to your photos.');
+    fetch(href).then(r => { if (!r.ok) throw new Error('no'); return r.blob(); }).then(b => { const type = b.type && b.type.indexOf('image/') === 0 ? b.type : 'image/jpeg', file = new File([b], /\.[a-z0-9]{2,5}$/i.test(name) ? name : name + '.jpg', { type }); if (el.isConnected) el.textContent = 'Save photo'; if (!navigator.canShare({ files: [file] })) return plain(); return share(file); }).catch(plain);
+  }
+  const setPin = j => { DK = j.d; try { sessionStorage.setItem('gd:' + T, DK); } catch (x) { /* private mode */ } };
+  document.addEventListener('submit', e => { const f = e.target.closest('form[data-note]'); if (!f) return; e.preventDefault(); const text = f.querySelector('textarea').value.trim(), item = f.dataset.note; if (!text) return;
+    needMe(() => post('/note', { item, text }).then(() => { D.notes.push({ item, who: ME.name || 'You', text, at: new Date().toISOString() }); MYN++; view(cur); }).catch(x => toast(x.message))); });
+  document.addEventListener('click', e => {
+    const t = e.target; let el;
+    // A gallery with a download PIN asks for it once, the first time something is downloaded.
+    if ((el = t.closest('a[data-dl]')) && D.pin && !DK) { e.preventDefault(); const href = el.getAttribute('href'); return ask('Download PIN', 'Enter the PIN from ' + D.studio.name + ' to download.', [{ name: 'pin', label: 'PIN', req: 1, max: 8, auto: 'off' }], 'Continue', v => post('/pin', { pin: v.pin }).then(j => { setPin(j); draw(); location.href = href + (href.indexOf('?') < 0 ? '?' : '&') + 'd=' + DK; })); }
+    if ((el = t.closest('a[data-save]')) && CAN_SAVE) { e.preventDefault(); return savePhoto(el); }
+    if ((el = t.closest('[data-a="music"]'))) { muOff = muOn(); muGo = true; try { sessionStorage.setItem('gm:' + T, muOff ? 'off' : 'on'); } catch (x) { /* private mode */ } if (muOff) mu().pause(); else mu().play().catch(() => toast('Your browser did not allow sound.')); return; }
+    if ((el = t.closest('[data-a="approve"]'))) return needMe(() => ask('Approve this album', 'Approving tells ' + D.studio.name + ' the album is ready to make as shown.', [], 'Approve album', () => post('/proof', { approve: true }).then(j => { D.approved = j.approved; MYN = 0; draw(); toast('Approved. ' + D.studio.name + ' has been told.'); })));
+    if ((el = t.closest('[data-a="sendnotes"]'))) return post('/proof', {}).then(() => { MYN = 0; draw(); toast('Sent. ' + D.studio.name + ' has your notes.'); }).catch(x => toast(x.message));
+    if ((el = t.closest('.g-view [data-a]'))) { const a = el.dataset.a, it = shown()[cur]; if (a === 'x') return shut(); if (a === 'p') return view(cur - 1); if (a === 'n') return view(cur + 1); if (a === 'pause' && show) { show.paused = !show.paused; el.textContent = show.paused ? 'Play' : 'Pause'; if (show.audio && !muOff) { if (show.paused) show.audio.pause(); else show.audio.play().catch(() => { }); } } if (a === 'fav' && it) fav(it, null); if (a === 'buy' && it) buy(it); if (a === 'cart') cart(); return; }
+    if (t.closest('.g-view') && t.classList.contains('g-stage')) return shut();
+    if ((el = t.closest('[data-a="film"]'))) { NOW = el.closest('.gf-card').dataset.id; drawFilms(); const v = document.getElementById('gf-video'); window.scrollTo({ top: 0, behavior: 'smooth' }); if (v) v.play().catch(() => { }); return; }
+    if ((el = t.closest('[data-a="unlock"]'))) { const f = D.items.find(i => i.id === el.closest('.gf-card').dataset.id); return f ? unlock(f) : null; }
+    if ((el = t.closest('[data-a="cart"]'))) return cart();
+    if ((el = t.closest('[data-a="slides"]'))) return slides();
+    if ((el = t.closest('[data-a="newlist"]'))) return ask('New list', 'For example: Album picks, or Prints for parents.', [{ name: 'name', label: 'List name', req: 1, max: 40 }], 'Make list', v => post('/list', { name: v.name }).then(j => { LISTS = j.lists; LID = LISTS[LISTS.length - 1].id; draw(); }));
+    if ((el = t.closest('[data-a="send"]'))) { const l = list(); return ask('Send "' + l.name + '" to ' + D.studio.name, l.items.length + (l.items.length === 1 ? ' photo' : ' photos') + '. Add a note if you like.', [{ name: 'note', label: 'Note (optional)', area: 1 }], 'Send', v => post('/list/' + l.id + '/send', { note: v.note }).then(j => { LISTS = j.lists; draw(); toast('Sent. ' + D.studio.name + ' has your list.'); })); }
+    if ((el = t.closest('.g-pill[data-f]'))) { const f = el.dataset.f, go = () => { filt = f; draw(); window.scrollTo({ top: root.querySelector('.g-bar').offsetTop }); }; return f === 'fav' ? needMe(go) : go(); }
+    if ((el = t.closest('.heart'))) { const id = el.closest('.g-it').dataset.id; return fav(D.items.find(i => i.id === id), el); }
+    if ((el = t.closest('.g-open'))) { const gid = el.closest('.g-it').dataset.id; view(shown().findIndex(i => i.id === gid)); return; }
+    if (t.closest('#g-all')) toast('Your download is starting. A big gallery can take a while.');
+  });
+  document.addEventListener('change', e => { if (e.target.id === 'g-list') { LID = e.target.value; draw(); } });
+  document.addEventListener('keydown', e => { if (cur < 0 || document.querySelector('.g-dlg')) return; if (e.key === 'Escape') shut(); else if (show) { if (e.key === ' ') { e.preventDefault(); show.paused = !show.paused; const b = document.querySelector('.g-view [data-a="pause"]'); if (b) b.textContent = show.paused ? 'Play' : 'Pause'; } } else if (e.key === 'ArrowRight') view(cur + 1); else if (e.key === 'ArrowLeft') view(cur - 1); });
+  load(true);
+})();

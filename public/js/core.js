@@ -1,0 +1,265 @@
+'use strict';
+/* ---------- utilities ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+/* email-markup:start */
+/* Email text carries a little markup, so one string works as plain text and as a designed email:
+   **bold**, *italic*, __underline__, a line starting with "> " (a quote), [words](https://link), ![description](https://image).
+   The server sends both forms (src/worker.js, sendOne). Only https images and http(s) or mailto links are let through. */
+function emailInline(s) {   // s is already HTML-escaped
+  const keep = [], hold = h => { keep.push(h); return '\u0001' + (keep.length - 1) + '\u0002'; }, url = '(?:(?!&quot;|&#39;|&lt;|&gt;)[^\\s<)\\u0001])+';
+  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="max-width:100%;height:auto;border:0">`); });
+  s = s.replace(new RegExp('\\[([^\\]\\n]+)\\]\\(((?:https?:\\/\\/|mailto:)' + url + ')\\)', 'g'), (m, t, u) => hold(`<a href="${u}">${t}</a>`));
+  s = s.replace(new RegExp('https?:\\/\\/' + url, 'g'), u => { const end = /[.,;:!?]+$/.exec(u), clean = end ? u.slice(0, -end[0].length) : u; return hold(`<a href="${clean}">${clean}</a>`) + (end ? end[0] : ''); });
+  s = s.replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '<b>$1</b>').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '<u>$1</u>').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '<i>$1</i>');
+  for (let i = 0; i < 2; i++) s = s.replace(/\u0001(\d+)\u0002/g, (m, k) => keep[Number(k)]);
+  return s;
+}
+function emailHtml(text) {
+  const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
+  const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
+  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); out.push(emailInline(E(l)) + '<br>'); } });
+  flush(); return out.join('').replace(/(<br>)+$/, '');
+}
+// The same email with the markup taken out, for mail apps that show plain text.
+function emailPlain(text) {
+  return String(text ?? '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+    .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
+}
+/* email-markup:end */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = (p = 'x') => p + Math.random().toString(36).slice(2, 9);
+const clone = o => JSON.parse(JSON.stringify(o));
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const nowISO = () => new Date().toISOString();
+// The calendar day a saved moment falls on, in the studio's own time. A moment saved at 8pm in Tennessee is already "tomorrow" in
+// its stored (UTC) form, so the day is never read straight off the saved text.
+const dayOf = v => { const t = String(v || ''); if (/T\d\d:\d\d.*Z$/.test(t)) { const d = new Date(t); if (!isNaN(d)) return ymd(d); } return t.slice(0, 10); };
+const pd = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return ymd(d); };
+const addMonths = (s, n) => { const d = pd(s), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
+const dayDiff = (a, b) => Math.round((pd(a) - pd(b)) / 864e5);
+const fmtD = (s, opt) => s ? pd(s).toLocaleDateString('en-US', opt || { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+const fmtLong = s => s ? pd(s).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'date to be set';
+const fmtDT = iso => iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+const fmtT = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const hm = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const hmStr = mins => `${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`;
+const hm12 = mins => { const h = Math.floor(mins / 60), m = mins % 60; return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
+const first = n => String(n || '').trim().split(/\s+/)[0] || '';
+/* ---------- looks: the studio picks one, and its clients see it too ---------- */
+const LOOKS = [
+  { id: 'prism', name: 'Neon', note: 'Glass over soft light, blue into pink', fonts: 'family=Sora:wght@400..800&family=Albert+Sans:wght@400..700', sw: ['#07080d', '#f6f7fb', 'linear-gradient(105deg,#62d4ff,#9c8fff 45%,#ff6fd8)'] },
+  { id: 'editorial', name: 'Cover Story', note: 'Soft paper and ink, magazine serif', fonts: 'family=Playfair+Display:ital,wght@0,400..800;1,400..800&family=Hanken+Grotesk:wght@400..700', sw: ['#f6f4ef', '#1f1d1a', '#1f1d1a'] },
+  { id: 'trail', name: 'Trailhead', note: 'Pine green and sunrise orange', fonts: 'family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..700', sw: ['#eff4ee', '#12302a', '#ff8a3d'] }
+];
+// A studio's own logo or tab icon: a file it uploaded here, or an image on the web.
+const brandImg = v => (/^https:\/\/[^\s"'<>]+$/i.test(v || '') || /^\/api\/public\/asset\/[\w.-]+$/.test(v || '') ? v : '');
+/* A studio's own colors and fonts, laid over the theme. Text on buttons is picked for contrast, and the highlight
+   color is only used for text where it stays readable. */
+function applyBrand() {
+  if (typeof document === 'undefined') return; const st = document.documentElement.style; let has = null; try { has = S && S.settings; } catch (e) { has = null; }   // runs once before the data exists
+  const b = (has && ((S.settings.custom || {}).brand || (S.settings.studio || {}).brand)) || {}, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+  const lum = h => { const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]; };
+  const con = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05), set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
+  const bg = hex(b.bg), sf = hex(b.surface), ink = hex(b.ink), ac = hex(b.accent);
+  ['--bg', '--surface', '--ink', '--ink-2', '--muted', '--accent', '--btn-bg', '--accent-ink', '--accent-text', '--accent-soft', '--surface-2', '--font-display', '--font-body'].forEach(k => st.removeProperty(k));
+  const css = getComputedStyle(document.documentElement), theme = k => { const v = css.getPropertyValue(k).trim(); return hex(v) || '#ffffff'; };
+  set('--bg', bg); set('--surface', sf); if (bg || sf) set('--surface-2', `color-mix(in srgb, ${ink || theme('--ink')} 7%, ${sf || bg})`);
+  if (ink) { set('--ink', ink); set('--ink-2', `color-mix(in srgb, ${ink} 78%, ${bg || theme('--bg')})`); set('--muted', `color-mix(in srgb, ${ink} 62%, ${bg || theme('--bg')})`); }
+  if (ac) { const on = sf || bg || theme('--surface'); set('--accent', ac); set('--btn-bg', ac); set('--accent-ink', lum(ac) > 0.4 ? '#111111' : '#ffffff'); set('--accent-text', con(ac, on) >= 4.5 ? ac : (ink || theme('--ink'))); set('--accent-soft', `color-mix(in srgb, ${ac} 14%, ${on})`); }
+  const fams = [b.headFont, b.font].filter(Boolean).map(f => String(f).replace(/[^\w ]/g, '')), stack = ', system-ui, -apple-system, "Segoe UI", sans-serif';
+  if (b.headFont) set('--font-display', `"${fams[0]}"${stack}`); if (b.font) set('--font-body', `"${String(b.font).replace(/[^\w ]/g, '')}"${stack}`);
+  let link = document.getElementById('brand-fonts'); const href = fams.length ? 'https://fonts.googleapis.com/css2?' + fams.filter((f, i) => fams.indexOf(f) === i).map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
+  if (href) { if (!link) { link = document.createElement('link'); link.id = 'brand-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); } if (link.getAttribute('href') !== href) link.setAttribute('href', href); } else if (link) link.remove();
+}
+// Neon comes dark or light. The light one is saved as 'prism-light' so it travels everywhere a theme does (client pages too).
+// Every look comes on a light or a dark background. The saved name carries it: 'prism' is dark and 'prism-light' light;
+// 'editorial' and 'trail' are light and 'editorial-dark' and 'trail-dark' dark. Black Tie (the old 'noir') is now Cover Story, dark.
+const lookFix = id => (id === 'noir' ? 'editorial-dark' : String(id || '')), lookBase = id => lookFix(id).replace(/-(light|dark)$/, ''), lookDark = id => { id = lookFix(id); return id === 'prism' || /-dark$/.test(id); };
+const lookId = (base, dark) => (base === 'prism' ? (dark ? 'prism' : 'prism-light') : dark ? base + '-dark' : base);
+const lookOf = id => LOOKS.find(l => l.id === lookBase(id)) || LOOKS[0];
+function applyLook(id) {
+  if (typeof document === 'undefined') return;
+  id = lookFix(id); const look = lookOf(id), root = document.documentElement, theme = id === 'prism-light' ? id : look.id === LOOKS[0].id ? '' : look.id;
+  if (look.id !== 'prism' && lookDark(id)) root.setAttribute('data-mode', 'dark'); else root.removeAttribute('data-mode');
+  if (!theme) root.removeAttribute('data-theme'); else if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme);
+  const href = 'https://fonts.googleapis.com/css2?' + look.fonts + '&display=swap'; let link = document.getElementById('look-fonts');
+  if (!link) { link = document.createElement('link'); link.id = 'look-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); }
+  if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+  try { localStorage.setItem('crm-look', theme || look.id); } catch (e) { /* storage can be unavailable; the look still applies */ }
+  applyBrand();
+}
+// Use the last look straight away so the page does not flash the default while data loads.
+if (typeof document !== 'undefined') { let last = ''; try { last = localStorage.getItem('crm-look') || ''; } catch (e) { last = ''; } applyLook(last); }
+
+function ago(iso) {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 6e4);
+  if (m < 1) return 'just now'; if (m < 60) return m + 'm ago'; if (m < 1440) return Math.round(m / 60) + 'h ago';
+  const d = Math.round(m / 1440); return d < 45 ? d + 'd ago' : fmtD(dayOf(iso), { month: 'short', day: 'numeric' });
+}
+function dur(mins) { if (mins == null) return '—'; if (mins < 60) return Math.round(mins) + ' min'; if (mins < 1440) return (mins / 60).toFixed(mins < 600 ? 1 : 0) + ' hr'; return (mins / 1440).toFixed(1) + ' days'; }
+function money(n) {
+  const v = Number(n) || 0; const whole = Math.abs(Math.round(v * 100) % 100) === 0;
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: S.settings.currency || 'USD', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 }).format(v); }
+  catch (e) { return '$' + v.toFixed(whole ? 0 : 2); }
+}
+async function sha256(text) {
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  catch (e) { return null; }
+}
+const csvCell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const toCSV = rows => rows.map(r => r.map(csvCell).join(',')).join('\n');
+
+/* ---------- state ---------- */
+const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders'];
+let S = {};
+/* True when this code runs in the hosted app (a real server keeps the data and runs automations). */
+const HOSTED = typeof window !== 'undefined' && !!window.__HOSTED__;
+const V = { route: 'dashboard', id: null, tab: 'overview', mode: 'studio', portalProject: null, pipeView: 'board', calMonth: null, f: {}, lf: { show: 'leads', q: '', stage: '', src: '', sort: 'created', dir: -1 } };
+
+/* ---------- saving one record at a time ----------
+   Two copies of the data can change at once: this browser and the server (another person, a client signing, an automation).
+   merge3 keeps both sets of changes. base is what both started from, mine is this side, theirs is the other side.
+   A value changed on one side only is kept. Changed on both sides: mine wins. Lists of records (objects with an id) merge record by record. */
+const isPlainObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+const isRecList = a => Array.isArray(a) && a.every(x => isPlainObj(x) && x.id != null);
+function merge3(base, mine, theirs) {
+  const jm = JSON.stringify(mine), jb = JSON.stringify(base), jt = JSON.stringify(theirs);
+  if (jm === jb || jm === jt) return theirs;
+  if (jt === jb) return mine;
+  if (isRecList(mine) && isRecList(theirs) && (mine.length || theirs.length) && (base == null || isRecList(base))) {
+    const b = new Map((base || []).map(x => [x.id, x])), m = new Map(mine.map(x => [x.id, x])), t = new Map(theirs.map(x => [x.id, x])), out = [], seen = new Set();
+    for (const x of theirs) {                                   // their order is kept; my new records are added after it
+      seen.add(x.id);
+      if (m.has(x.id)) out.push(merge3(b.get(x.id), m.get(x.id), x));
+      else if (!b.has(x.id)) out.push(x);                       // new on their side
+      // else: I deleted it
+    }
+    mine.forEach((x, i) => {                                    // new on my side goes where I put it (one they deleted stays deleted)
+      if (seen.has(x.id) || b.has(x.id)) return;
+      const j = i ? out.findIndex(o => o.id === mine[i - 1].id) : -1;
+      if (!i) out.unshift(x); else if (j < 0) out.push(x); else out.splice(j + 1, 0, x);
+    });
+    return out;
+  }
+  if (isPlainObj(mine) && isPlainObj(theirs)) {
+    const b = isPlainObj(base) ? base : {}, out = {};
+    for (const k of new Set(Object.keys(theirs).concat(Object.keys(mine)))) {
+      if (k === '__proto__') continue;
+      const inM = k in mine, inT = k in theirs, inB = k in b;
+      if (inM && inT) out[k] = merge3(b[k], mine[k], theirs[k]);
+      else if (inM) { if (!inB || JSON.stringify(mine[k]) !== JSON.stringify(b[k])) out[k] = mine[k]; }      // they removed it, unless I changed it
+      else if (!inB) out[k] = theirs[k];                                                                    // new on their side (one I removed stays removed)
+    }
+    return out;
+  }
+  return mine;
+}
+/* Makes the list `cur` hold exactly what `next` holds, but keeps the same objects for records that still exist,
+   so a screen or dialog that is holding one of them keeps working. */
+function adoptList(cur, next) {
+  if (!Array.isArray(cur) || !isRecList(cur) || !isRecList(next)) return next;
+  const have = new Map(cur.map(x => [x.id, x]));
+  const out = next.map(n => { const o = have.get(n.id); if (!o) return n; if (JSON.stringify(o) !== JSON.stringify(n)) { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, n); } return o; });
+  cur.splice(0, cur.length, ...out); return cur;
+}
+/* What changed in one list since `baseRecs` (a Map of id -> saved text): records to save, records to delete, and the new order if it was rearranged.
+   Returns null when the list cannot be saved record by record (a record without an id, or two with the same id). */
+function listChanges(list, baseRecs, baseOrder) {
+  const put = [], ids = [], now = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i]; if (!isPlainObj(r) || r.id == null || now.has(r.id)) return null;
+    const j = JSON.stringify(r), was = baseRecs.get(r.id); now.set(r.id, j); ids.push(r.id);
+    if (was === undefined) put.push({ v: r, after: i ? list[i - 1].id : null }); else if (was !== j) put.push({ v: r, b: JSON.parse(was) });
+  }
+  const del = []; for (const id of baseRecs.keys()) if (!now.has(id)) del.push(id);
+  const kept = ids.filter(id => baseRecs.has(id)), was = baseOrder.filter(id => now.has(id)), moved = kept.some((id, i) => id !== was[i]);
+  return { put, del, order: moved ? ids : null, recs: now, ids };
+}
+
+/* lookups */
+const proj = id => S.projects.find(p => p.id === id);
+const contact = id => S.contacts.find(c => c.id === id);
+const contactOf = p => contact(p.contactId) || { name: 'Unknown', email: '' };
+const stage = id => S.settings.stages.find(s => s.id === id) || S.settings.stages[0];
+const stageIdx = id => S.settings.stages.findIndex(s => s.id === id);
+const stagesOn = () => S.settings.stages.filter(s => !s.off);   // the steps this studio uses, in order
+const signersOf = c => (c.signers && c.signers.length ? c.signers : null);
+const pkg = id => S.packages.find(x => x.id === id);
+const coupleName = c => c.partnerName ? `${first(c.name)} & ${first(c.partnerName)}` : c.name;
+const activeProjects = () => S.projects.filter(p => p.status === 'active');
+
+/* ---------- capabilities + storage ---------- */
+const CAP = { db: null, user: null, sample: null, downloads: null, mcp: null, uid: null, storage: 'memory', col: null };
+const LS_KEY = 'studio-crm-v1';
+/* Shown at the bottom of the side rail. Set url to an https:// address to make it a link, or clear text to hide it. */
+const CREDIT = { text: '', url: '' };   // a line under the menu and each page; empty shows nothing
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), ms))]);
+async function initCaps() {
+  const use = n => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(n)).catch(() => null) : Promise.resolve(null);
+  const [db, user, sample, downloads, mcp] = await Promise.all(['db', 'user', 'sample', 'downloads', 'mcp'].map(use));
+  Object.assign(CAP, { db, user, sample, downloads, mcp });
+  if (user) { try { CAP.uid = await user.id(); } catch (e) { CAP.uid = null; } }
+}
+async function loadState() {
+  let data = null;
+  if (CAP.db && CAP.uid) {
+    try {
+      CAP.col = CAP.db.collection('data/users/' + CAP.uid);
+      const snaps = await withTimeout(Promise.all(KEYS.map(k => CAP.col.doc('crm_' + k).get())), 10000);
+      CAP.storage = 'cloud';
+      if (snaps.some(s => s.exists)) { data = {}; snaps.forEach((s, i) => { if (s.exists) data[KEYS[i]] = clone(s.data().v); }); }
+    } catch (e) { CAP.col = null; CAP.storage = 'local'; CAP.loadError = true; }
+  }
+  if (CAP.storage !== 'cloud') {
+    try { const raw = localStorage.getItem(LS_KEY); CAP.storage = 'local'; if (raw) data = JSON.parse(raw); } catch (e) { CAP.storage = 'memory'; }
+  }
+  return data;
+}
+const lastJSON = {}; let flushTimer = null, flushing = false, dirtyAgain = false, saveWarned = false;
+function save() { clearTimeout(flushTimer); flushTimer = setTimeout(flush, 500); }
+async function flush() {
+  if (flushing) { dirtyAgain = true; return; }
+  flushing = true;
+  try {
+    if (CAP.storage === 'cloud') {
+      for (const k of KEYS) {
+        const j = JSON.stringify(S[k]); if (j === lastJSON[k]) continue;
+        if (j.length > 250000) { if (!saveWarned) { saveWarned = true; toast(`Your ${k} list is too large to save in one piece. Archive or delete old items.`, 'bad'); } continue; }
+        await CAP.col.doc('crm_' + k).set({ v: JSON.parse(j) }); lastJSON[k] = j;
+      }
+    } else if (CAP.storage === 'local') {
+      localStorage.setItem(LS_KEY, JSON.stringify(S));
+    }
+  } catch (e) {
+    if (!saveWarned) { saveWarned = true; toast(e && e.code === 'quota_exceeded' ? 'Storage is full, so new changes are not being saved. Delete old records to free space.' : 'Could not save your last change. It stays on screen until you reload.', 'bad'); }
+  }
+  flushing = false;
+  if (dirtyAgain) { dirtyAgain = false; flush(); }
+}
+function storageLabel() {
+  return { server: 'Saved to your studio account', cloud: 'Saved to your Claude account', local: 'Saved in this browser only', memory: 'Not saved: this view cannot store data' }[CAP.storage];
+}
+
+/* ---------- files out ---------- */
+async function saveFile(filename, data) {
+  // On the studio's own site the browser saves the file. A CSV starts with a mark that tells Excel it is UTF-8, so accents and other alphabets open correctly.
+  if (!CAP.downloads && HOSTED && typeof document !== 'undefined' && typeof Blob !== 'undefined') { const blob = data instanceof Blob ? data : new Blob([/\.csv$/i.test(filename) ? '\ufeff' : '', data], { type: /\.csv$/i.test(filename) ? 'text/csv;charset=utf-8' : /\.doc$/i.test(filename) ? 'application/msword' : 'application/octet-stream' }), a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast('Saved ' + filename); return; }
+  if (!CAP.downloads) { showCopyModal(filename, data); return; }
+  try { await CAP.downloads.save({ filename, data }); toast('Saved ' + filename); }
+  catch (e) {
+    if (e && e.code === 'declined') return;
+    if (e && e.code === 'rate_limited') return toast('Another save prompt is open. Finish that one first.', 'bad');
+    showCopyModal(filename, data);
+  }
+}
+function gcalLink(title, startLocal, endLocal, desc, loc) {
+  const allDay = startLocal.length <= 10;
+  const f = s => s.replace(/[-:]/g, '').slice(0, 13) + '00';
+  const dates = allDay ? startLocal.replace(/-/g, '') + '/' + addDays(startLocal, 1).replace(/-/g, '') : f(startLocal) + '/' + f(endLocal);
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates, details: desc || '', location: loc || '' });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
