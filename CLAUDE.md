@@ -1,0 +1,844 @@
+# Instructions for Claude
+
+This folder is a complete CRM for a wedding photographer or videographer. The person you are helping is probably
+not technical. Use plain words, do one step at a time, and tell them what you are about to do before you do it.
+
+## Putting it online (first time)
+
+1. Check Node.js is installed (`node --version`, needs 20 or newer). If it is missing, ask before installing it.
+2. `npm install`
+3. `npm run check` and make sure every line says ok.
+4. `npx wrangler deploy`. The first time, this opens a browser window so they can sign in to Cloudflare and approve
+   access. They do that part themselves. Wrangler creates the D1 database named in `wrangler.jsonc` and may ask to
+   register a workers.dev address; let them choose the name.
+5. Give them the address wrangler prints. Tell them to open it and choose "Create your studio". The first person to
+   do that becomes the owner, and sign-ups then close.
+6. Run `npm run lock-keys`. It makes a long random key on this computer, stores it in Cloudflare as the secret
+   `APP_SECRET`, and never shows it. From then on, the passwords and API keys the owner saves in the CRM are locked
+   with a key that is not in the database. Run it once only; it refuses to run twice.
+7. Walk them through the "Setup checklist" on the Dashboard. When they connect Gmail, check first that 2-Step Verification is
+   on for their Google account (myaccount.google.com/security). Google will not show the app password page without it, and
+   its message ("The setting you are looking for is not available for your account") does not say why. They type the app
+   password into the CRM themselves. The last step turns on 2-step sign-in. Encourage it,
+   and encourage turning on 2-step sign-in for their Cloudflare account too: whoever can get into that account can
+   read their clients' details.
+
+Never ask them to paste a Stripe, PayPal, Square or Resend key, a Google app password, a Calendly token, or a Claude or ChatGPT API key into this chat. Those go into the CRM's own Settings
+or Connections screen, typed by them. Do not put keys or passwords in any file in this folder.
+
+## Updating to a new version
+
+Read `UPDATE.md` and follow it step by step. Never unzip a new version over the old folder, and never create a
+second studio when an update seems to have lost the data: it means the wrong database is connected, and `UPDATE.md`
+says how to fix that.
+
+## Their clients' private details
+
+This CRM holds names, addresses, contracts, payment records and messages belonging to the owner's clients. Treat it
+that way.
+
+- Do not read the database to look at client records unless the owner asks you to fix a specific problem with one.
+  When you must, read the fewest rows you can and do not copy them into this chat.
+- Never run `wrangler d1 export`, download a backup, or copy data out of Cloudflare unless the owner asks, and then
+  save it only where they tell you. A backup file holds everything about their clients.
+- Never weaken a protection to make something work: the sign-in limits, 2-step sign-in, the `X-CRM` header check, the
+  Content-Security-Policy and other headers in the first `app.use`, the locked box around public forms, or the rule
+  that a client link opens only that client's project. If a change seems to need that, stop and tell the owner why.
+- Never add anything that sends client data to another service (analytics, error trackers, AI tools, chat widgets)
+  unless the owner asked for that exact thing and understands what will be sent.
+- Never delete `APP_SECRET`, set it again, or change it. A new key cannot open what the old one locked.
+
+## Making changes
+
+- Every time you change code in this folder for the owner, add a line to `CUSTOM.md` (create it if it is missing):
+  the date, the file, what you changed and why, in plain words. The next update is a fresh copy of the code, and
+  `CUSTOM.md` is how those changes get made again. Choices made on the Customize page need no entry: they are saved
+  in the database and survive updates by themselves.
+
+- Before changing anything, read the file you are about to change. Keep changes small and say what you changed.
+- After every change: `npm run check`. Only deploy when every line says ok. Then `npx wrangler deploy`.
+- If a change breaks the check and you cannot fix it quickly, put the file back the way it was and tell them.
+- Before any change that touches saved data, ask them to press Back up now (Setup, then Status).
+- Be extra careful with anything that touches money or signatures: `markPaid`, `payable`, `portalOp`, the checkout
+  and confirm routes, autopay, and contract signing. Amounts must always come from the server's own records, never
+  from what a browser sends.
+
+## Where things are
+
+| To change | Look in |
+| --- | --- |
+| Colours, fonts, corner shapes of a look | `public/css/app.css` (the four token blocks at the top) and `LOOKS` in `public/js/core.js` |
+| Navigation and page frame | `public/js/ui.js` (`NAV`, `renderShell`, `render`) |
+| Dashboard, pipeline board, leads table, a project's page | `public/js/views-a.js` |
+| Galleries (photo and film delivery) | `src/gallery.js` (server), the "galleries" part of `public/js/extra.js` (studio screens), `public/js/gallery.js` and `public/css/gallery.css` (the client's page) |
+| Documents, invoices, calendar, messages, tasks | `public/js/views-b.js` |
+| Workflows, templates, reports, settings | `public/js/views-c.js` |
+| Scheduler: event types, weekly hours, and the booking screen clients see | `public/js/scheduler.js` (screens), `slotsFor` and `bookAppt` in `public/js/engine.js` (rules), the booking part of `public/js/public.js` (the public page) |
+| Forms list and the form builder | `public/js/formbuilder.js` |
+| Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
+| The Customize page (menu, wording, brand, own fields, presets) | `public/js/customize.js` |
+| How a form is drawn everywhere (builder preview, client portal, public page) | `public/js/forms.js` |
+| The public form page and the script studios paste into their website | `public/js/form-page.js`, `public/js/embed.js` |
+| One question at a time, and a form's calendar step | `cfSteps`, `cfBooking` and `cfMount` in `public/js/forms.js`; the calendar itself in `public/js/embed.js`; `public/q.html`; `formBooking` in `src/ctx-extra.js` |
+| Client portal | `public/js/portal.js` (screens) and `public/js/public.js` (talking to the server) |
+| The client portal's cover, sections and look (Customize, Client portal) | `CZ.portal` in `public/js/customize.js` (the editor), `portalHome`, `portalCover` and `portalVars` in `public/js/portal.js` (drawing) |
+| Instagram messages through ManyChat | `igRow` and `VIEWS.texts` in `public/js/extra.js`, `sendDm` in `public/js/engine.js`, `inboundDm` in `src/ctx-extra.js`, `deliverDms` and `/api/in/manychat` in `src/worker.js` |
+| Hosted-only settings (payments, email, team, brands) | `public/js/hosted.js` |
+| Texts, Email list and campaigns, Team hub, the vendor page card, bringing in a contract | `public/js/extra.js` (screens); `src/ctx-extra.js` and `src/worker.js` (rules and sending) |
+| The pages for a new team member, the list sign-up and a vendor | `public/join.html`, `public/subscribe.html`, `public/vendor.html` and their scripts in `public/js/` |
+| Status page, backups and restore, 2-step sign-in screens | `public/js/status.js` (screens); "updates, backups and status" and "signing in" in `src/worker.js` |
+| Proposal builder (blocks, design, templates) and how a designed proposal is drawn | `public/js/proposalbuilder.js`; the client's steps are `proposalFlow` in `public/js/portal.js`; uploaded photos are the `assets` table in `src/worker.js` |
+| Integrations page; Claude, Composio (apps, ready-made connections), Gmail shortcut, Meta, Calendly, calendar, texting | `public/js/connections.js` (the page, one closed row each), `hostedConnect` in `public/js/hosted.js` (the forms), "connections" and "workflow steps that reach outside" in `src/worker.js`, `externalBooking` and `addRecording` in `public/js/engine.js` |
+| Business rules: stages, invoices, contracts, workflows, reminders | `public/js/engine.js` |
+| Starter content: stages, packages, email and contract templates | `public/js/seed.js` (new studios only) |
+| Server routes, payments, email sending, the every-minute job | `src/worker.js` |
+| Gmail: sending (SMTP) and reading replies (IMAP) | `src/mail.js` |
+| Notifications on a phone or computer | `public/js/push.js` (the button and this device), `public/sw.js` (shows the notification), "notifications on a phone or computer" in `src/worker.js` (sending), `ownerAlerts` in `src/ctx-extra.js` (which events) |
+| What the server lets a client see or do | `src/ctx-extra.js` |
+
+## How it fits together
+
+- The browser app is plain JavaScript with no build step. Screens are functions that return HTML text. Always pass
+  user text through `esc()`.
+- `public/js/core.js`, `engine.js` and `seed.js` run in the browser and on the server. `scripts/build.mjs` bundles
+  them, plus `src/ctx-extra.js`, into `src/engine.gen.js`. Never edit `engine.gen.js`. Wrangler rebuilds it before
+  `dev` and `deploy`; run `npm run build` yourself if you want to check it.
+- In `src/worker.js`, `api.call('...')` runs a piece of that shared logic. The text must be one plain quoted string
+  (no `${}` and no `+`), because it is compiled ahead of time. Cloudflare does not allow building code from text
+  while running.
+- Shared code must not assume a browser: check `typeof document !== 'undefined'` before touching the page.
+- The server always works in the studio's own time zone (`src/zdate.js`). Use the normal `Date` and the helpers in
+  `core.js` (`today()`, `addDays()`, `fmtD()`); do not do time-zone maths by hand.
+- Data: each studio has about 20 lists (projects, contacts, invoices...) in the D1 table `docs`, each with a version
+  number. A list too long for one database row continues in rows named `name#1`, `name#2` (`readDocs`, `saveDoc`).
+- Saving: the browser sends only the records it changed to `/api/sync` (`listChanges` in `core.js`, `flush` in
+  `hosted.js`). The server merges them into its own copy (`applyPatch` in `src/ctx-extra.js`, `merge3` in `core.js`),
+  so a change made at the same moment by a client, an automation or another person is kept too. All the lists
+  changed by one request are saved together or not at all (`commitDocs`); if something else got there first, the
+  request simply runs again on fresh data. Keep it that way: never write to `docs` outside `commitDocs`.
+- An email is claimed in the `sent` table before it goes out (`sendOnce`), so a request that runs again never sends
+  it twice. Send client email only through the message queue, not by calling `sendOne` yourself.
+- Database changes in a new version go at the end of `MIGRATIONS` in `src/worker.js`. Never edit an old entry.
+- The version number is `"version"` in `package.json`. Status, the update notice and `/healthz` all read it.
+- New fields on a project, contact, invoice and so on need no database change: add them to the objects and they are saved.
+- A cron trigger calls `everyMinute` in `src/worker.js`. Keep the work per studio small: the free Cloudflare plan
+  allows about 10 milliseconds of processing per run.
+
+## The owner's Claude app can connect (the `/mcp` address)
+
+"Claude" in `src/worker.js` and `mcpCall` in `src/ctx-extra.js`. The owner adds `<their address>/mcp` to Claude as a
+connector, logs in here and presses Allow on `public/connect.html`. Keep these as they are:
+
+- Only Claude's own return addresses are accepted (`CLAUDE_RETURN`). Do not add others, and do not accept "any localhost".
+- Allow needs a logged-in owner and the `X-CRM` header. Codes work once, for five minutes, with the PKCE proof.
+- Only hashes of keys are stored. A key lasts an hour; the renewal key is swapped each time it is used.
+- The tool list is short on purpose: no payments, no signing, no deleting, and a workflow Claude builds is saved
+  switched off. Claude can send email, but only to the client on a project (never an address it was given), through the
+  normal message queue, at most 20 an hour. If the owner asks for a new tool, add it to `MCP_TOOLS` and `mcpCall`, keep
+  amounts read-only, and say plainly on the Integrations row and on `connect.html` what Claude can now do.
+- Never accept a key in the address (`?token=`), and never log a key.
+
+## Composio: other apps, through the studio's own Composio account
+
+"Composio" in `src/worker.js`, `composioEvent` in `src/ctx-extra.js`, the row in `public/js/connections.js`, and the
+"another app" step in the workflow editor (`wfApp` in `public/js/views-c.js`). Keep these as they are:
+
+- The owner pastes the Composio key into the Integrations page. Never ask for it in chat, and never send it to the browser.
+- Elevate only ever asks Composio about its own user (`composioUser`), so a shared Composio project stays separate.
+- A Composio project has one events address. If the project already has one, leave it alone (it belongs to another tool).
+- Incoming events are checked three ways: the signature, a five-minute age limit, and that the owner switched that event on.
+- A sign-in link is followed only if it points at composio.dev.
+- To add a ready-made connection, add it to `RECIPES` and handle its event in `composioEvent`. Read the event loosely:
+  apps do not agree on field names (`digFor`).
+
+## The Elevate logo and the themes
+
+The top-left logo is type, drawn by each theme (`.logo` rules in `public/css/app.css`; markup `ELEVATE_LOGO` in
+`public/js/ui.js`). Neon has a dark and a light background: light is saved as the look `prism-light` (`lookOf` and
+`applyLook` in `core.js`). A studio's uploaded logo shows on client pages, not in the corner. The theme picker is on the Customize
+page (`themePicker` in `views-c.js`, shown by the Brand tab in `customize.js`), not in Settings.
+
+Neon (dark and light) is glass over soft light: panels are see-through and blur what is behind them (the "Neon, dark and light"
+block at the end of `public/css/app.css`), with a solid fallback for browsers that cannot blur and for people who ask for less
+transparency. Keep that fallback. The small drawings on empty pages and on the Setup home are `ILLO` and `illo()` in
+`public/js/ui.js`; each look colours them through `--i1`, `--i2`, `--i3`. `empty(title, text, kind)` picks the drawing from the
+page unless you name one. Setup opens on one page of cards (`VIEWS['setup-home']` in `public/js/views-c.js`).
+
+## Calendly instead of the Scheduler
+
+`S.settings.calendly` (`on`, `url`, `types`) makes `{{scheduler.link}}` the studio's Calendly link and hides the
+Scheduler page (`calBooking` in `engine.js`, `navNow` in `customize.js`). Only a `https://calendly.com/` address is
+ever used (`calLinkOk`); keep that check, because the link goes into emails to clients.
+
+## Webhooks, API keys and AI drafting have no screen
+
+The Integrations page no longer shows them (the owner asked for a short page). The server routes are still there
+(`/api/hooks`, `/api/keys`, `/api/v1/...`, `/api/ai/draft`) and anything already set up keeps working. Do not add
+the screens back unless the owner asks.
+
+## Useful commands
+
+- `npm run dev` runs the CRM on this computer at http://localhost:8787 with a local database.
+- `npm run check` runs the health check.
+- `npx wrangler deploy` publishes.
+- `npx wrangler tail` shows live errors from the published CRM.
+- `node scripts/reset-password.mjs EMAIL "NEW PASSWORD"` prints a command that resets a password.
+  The same command turns off 2-step sign-in for that person, for when they have lost their phone.
+- `npm run domain yourstudio.com` connects the studio's own domain (see "The studio's website" below).
+- `npm run galleries` switches on photo storage for galleries (see "Galleries" below). It is safe to run twice.
+- `npm run lock-keys` moves the key that locks saved connection keys out of the database (first install, once).
+- `node scripts/carry-over.mjs OLD_FOLDER` and `node scripts/after-update.mjs ADDRESS` are steps in `UPDATE.md`.
+
+Wrangler may print a notice recommending Cloudflare's newer `cf` tool. This project works with wrangler as it is.
+Do not install or migrate to anything else unless the person asks.
+
+## Public forms run in a locked box
+
+A form can carry the studio's own CSS and code, and can sit inside any website. So `/f/<token>` is served with a
+`sandbox` rule in its Content-Security-Policy (see the first `app.use` in `src/worker.js`): the page gets no cookies and
+cannot act as a logged-in user. Keep it that way. Do not add `allow-same-origin`, and do not load `forms.js` custom code
+on any page a logged-in user sees (the builder preview shows custom CSS only, inside its own box, and never runs code).
+The two `/api/public/form/` addresses answer any origin for the same reason; no other address should.
+
+## Notifications
+
+`public/sw.js` only shows notifications and opens the page one is about. Keep it that way: no `fetch` handler, no caching,
+nothing that reads a page. A device's address is accepted only from the four known notification services (`PUSH_HOSTS`),
+because the server sends to that address. The text is locked for the device before it is sent; keep the notification to a
+name and one line, never an email address, phone number or amount of detail a lock screen should not show.
+
+## Team: invites and roles
+
+A new person is invited by email and chooses their own password on `/join` (`public/join.html`, the `invites` table, hashes only,
+7 days, used once). Never bring back passwords set or seen by the owner. Roles are `owner`, `manager`, `crew`, and the studio's own
+roles (`role:<id>`, kept in `S.settings.roles`: a name and the menu sections it may open). The menu hides the rest (`roleBlocks` in
+`public/js/customize.js`), and the server holds it back too: `limitDocs` and `limitPatch` in `src/worker.js` empty and refuse the
+money lists, the mail lists, the team hub and Setup for a role without them. Only the owner's save can change `S.settings.roles`
+(`lockRoles`). If you add a list to `KEYS`, add it in `public/js/core.js` AND at the top of `src/worker.js`, and decide which
+section guards it.
+
+## Texts, the email list, the team hub and the vendor page
+
+These screens are in `public/js/extra.js`; their rules are in `src/ctx-extra.js` and "text messages" / "campaigns" in `src/worker.js`.
+
+- Texts go through the studio's own Twilio number. The owner types the Account SID, Auth Token and number into Integrations; never
+  ask for them in chat. A reply from Twilio is accepted only with Twilio's signature made from that studio's token. STOP turns
+  texting off for that client (`noText`); keep that.
+- Campaigns send to `S.subscribers` a few a minute from the every-minute job, each claimed in `sent` first, with a daily cap. Every
+  campaign email ends with the studio's name, its mailing address and an unsubscribe link, and cannot be sent without the address.
+  Do not remove those. The sign-up page is `/subscribe/<studio>`; the unsubscribe page works without a login.
+- Shared logins in the team hub are sealed with the other secrets (`hub_logins`), never in the synced lists.
+- The vendor page (`/v/<code>`, on only when the owner switches it on for a project) gets its data from `vendorSlice`, which sends
+  the date, place, timeline, vendor names and the message board. It must never send prices, payments, contracts or the client's
+  email, phone or address.
+- A workflow step "Leave a job for Claude" only adds a task marked `forClaude`. Claude reads those with `list_jobs_for_claude`
+  when the owner asks it to. Nothing here can wake Claude up.
+
+## Emails: the editor and what is sent
+
+An email's text carries a little markup (`**bold**`, `*italic*`, `__underline__`, `> quote`, `[words](https://link)`,
+`![description|width](https://image)`). `emailHtml` and `emailPlain` in `public/js/core.js` (between the `email-markup`
+markers) turn it into the designed version and the plain version; `scripts/build.mjs` copies that block into
+`src/engine.gen.js` so `sendOne` in `src/worker.js` sends both. The editor (`rich()` in `public/js/ui.js`) is only a nicer way
+to type that markup. Never store or send HTML that someone typed: everything goes through `emailHtml`, which escapes first
+and lets through only https images and http(s) or mailto links. The signature (`S.settings.email.signature`) is added once in
+`sendEmail` (`public/js/engine.js`). Email images are stored like proposal photos (the `assets` table).
+
+## Form pages and logic
+
+A "New page" field (`pagebreak`) splits a form into pages. A choice question can carry rules in `fl.logic`
+(`{ is, then }`, where `then` is `'end'` or a page number): end the form with nothing sent, or jump ahead to a page.
+The browser walks the path in `cfPath` (`public/js/forms.js`) and the server walks it again in `formPath`
+(`src/ctx-extra.js`). Keep the two the same. The server refuses answers whose path ends early, and only asks for
+required answers on pages the path goes through. Rules can only jump forward, so a form can never loop.
+
+## The Pipeline page
+
+The page has two rows above the board. First row: the title, with the section's pages (Pipeline, Leads, Contacts...) on
+the right; `VIEWS.pipeline` places them itself with the `<!--subnav-->` marker, which `render` in `public/js/ui.js`
+fills in. Second row: the pipelines, "+ New pipeline", then Filters and the count. Everything else (time frame, sort,
+source, view, Edit stages, Edit this pipeline, Lost, and "What each card shows") is in the panel the Filters button opens
+(`.pipe-tools`, shown while `body.tools-open`). Put a new pipeline control in that panel, not back on the page, and do
+not add a line of help text under the title. What a card shows is a Customize
+choice (`cardWant`, `cardPicker` and `cardExtra` in `public/js/customize.js`, drawn by `leadCard` in
+`public/js/views-a.js`), so it survives updates; add a new thing a card can show to `CARD_FIELDS` and `cardExtra`.
+
+## Changes to a contract, other people paying, Progress
+
+- An amendment or addendum is a contract with `kind` and `parentId` (`newAmendment` in `public/js/engine.js`). It is sent,
+  signed, fingerprinted and audited like any contract, and the signed original is never edited. A payer agreement is a
+  contract with `kind: 'payer'` and `payerId`. Signing one of these does not move the project's stage or start the
+  "contract signed" workflows (`signContract`). Their starting words are plain and editable; they are not legal advice, and
+  the editor says so. Do not present them as lawyer-approved.
+- Other people paying: `p.payers` on a project (`addPayer`, `payersCard` in `public/js/views-b.js`). Each payer has a link of
+  their own (`payerByToken`, `payerSlice` in `src/ctx-extra.js`). That link shows their agreement and the project's invoices
+  and nothing else, and `portalOp` lets it do three things only: mark as opened, sign their own agreement, pay. The couple's
+  link never shows a payer agreement. Keep both rules. A payment a payer starts is marked `paidBy` when it arrives; amounts
+  still come from the server's own invoice. A payer cannot save a card for autopay.
+- Progress (`VIEWS.progress`, `progressSteps` in `public/js/views-b.js`) works every step out from what is already saved.
+  There is nothing to tick by hand; do not add a second, hand-kept status.
+- Galleries: on a phone "Save photo" uses the phone's share sheet (`savePhoto` in `public/js/gallery.js`) so the photo can go
+  to the camera roll; a computer keeps the plain download. The gallery's song starts on the first tap and has an on/off
+  button.
+
+## Screens the owner asked for (keep them this way)
+
+- The + button (`quick.open` in `public/js/ui.js`) opens a short menu, not the new-lead form. Search (`searchAll`) looks
+  through leads, contacts, emails, texts, tasks, documents, stages and pages.
+- "Do it with Claude" (`claude.ask`, `claudeCard`, `CLAUDE_ASKS` in `public/js/ui.js`) opens claude.ai in a new tab with the
+  request typed in. The owner's own Claude does the work through the `/mcp` connection. There is no Claude inside the CRM and
+  no API key: do not add one.
+- Sending a proposal, contract, invoice or questionnaire goes through one window (`doc.send` in `public/js/views-b.js`): the
+  email that goes with it, already written, with "Copy the link instead" and "Mark as sent, no email". Do not make a Send
+  button that sends without it.
+- Contracts are written in a document editor (`rich(..., { doc: 1 })` in `public/js/ui.js`). What is saved is still plain
+  text, one line per paragraph, with a mark at the start of a line: "#+ " title, "# " heading, "## " subheading, "~ " small
+  print, "- " bullet (`rtDocText` writes it, `contractBody` in `public/js/views-b.js` draws it). The signed text and its
+  fingerprint are that plain text.
+- An invoice's plan can be Custom (`inv.custom`): the owner types each payment's name, dollar amount and date. Such a plan is
+  never rebuilt from a template (`rebuildSchedule`), and an invoice whose payments do not add up to its total cannot be sent.
+- Emails and Texts are conversations: a list on the left, the thread and a reply box on the right (`VIEWS.inbox`,
+  `VIEWS.texts`). A conversation is marked read when it is opened, not when the page is.
+- Templates, Emails shows the few emails people write themselves; the ones workflows and payments send sit under
+  "Automatic emails" (`EVERYDAY_EMAILS`, `STARTER_EMAIL_COPY` in `public/js/seed.js`). Starter wording says "client", never
+  "couple", and makes no claim that might be untrue (no invented scarcity).
+- Looks: Neon, Cover Story and Trailhead, each on a dark or a light background (`lookId`, `lookDark` in
+  `public/js/core.js`; `[data-mode="dark"]` in the CSS). The old Black Tie ("noir") is shown as Cover Story, dark.
+- Client portal (menu) lists every client's portal; a preview opened from a project has a way back to it (`goBackOr`).
+- Every answer-type question on an inquiry form is kept on the lead: a question that is not copied anywhere gets a field of
+  its own when the form is saved (`fb.save`), which can then be shown on pipeline cards.
+
+## The Home page
+
+The top of Home shows numbers the owner picks (`HERO` in `VIEWS.dashboard`, saved in `custom.dash.hero`), then Today and
+Tasks. Owners arrange Home on Home itself: the Customize button beside the Dashboard and Tasks tabs turns on `V.dashEdit`, and each card
+then shows up and down arrows (order), a width (Narrow, Half, Wide, Full width; computers only) and Hide (`dash.*` actions and
+`dashEditWire` in `public/js/customize.js`). Choices are saved in `S.settings.custom.dash` (`order`, `hide`, `size`), so
+they survive updates. Home is a six-column grid (`.home .dash`); `applyCustom()` writes the widths as CSS. A new Home card
+needs a `data-dash` name and an entry in `DASH_CARDS` and `DASH_SIZE`, and it is customizable with no further work.
+
+Home opens with a greeting panel (`.home-hero`: the date, the greeting, one plain line about today, and bookings for the
+last six months), then four numbers (`.home-tiles`), then the cards. It is `VIEWS.dashboard` in `public/js/views-a.js`,
+styled by the "Home" block in `public/css/app.css`.
+
+- The opening movement (text rising, bars growing, numbers counting up in `homeCount`) plays once each time Home is
+  opened, not on every save: `go` sets `V.homeIn`, and the page clears it. Keep it to that one movement, and keep the
+  `prefers-reduced-motion` rule that switches it off.
+- Every number on Home comes from `metrics()`, the same figures as Reports. Do not work out a second version of a number.
+- The four numbers are the Customize card "Numbers at a glance" (`glance` in `DASH_CARDS`), so a studio can hide them.
+- Under the four numbers come the pictures: "Money in" (`money`, a 12-month line from `payments()`), "Leads who book"
+  (`rate`, a ring from `metrics().bookRate` with the usual first reply and what is overdue), "Pipeline" (`funnel`, one
+  bar per stage from `stagesOn()`) and a short "Needs attention" (three rows, "Show all" opens the rest). Each is a card
+  in `DASH_CARDS`, so Customize can hide or move it. They are plain SVG and CSS, no chart library.
+- The setup checklist, Key numbers, Upcoming events, Upcoming calls and Where leads come from sit lower, under
+  "Coming up". The owner asked for those to be off the top of the page; do not move them back up.
+
+## Proposal designs are shown as pictures
+
+The ready-made proposal designs (`PP_STARTERS` in `public/js/proposalbuilder.js`) are shown as small pictures in two
+places: Templates, then Proposal pages (`ppGallery`), and the New proposal window (`ppPicker`, which fills the hidden
+`start` field). A new starter added to `PP_STARTERS` appears in both by itself. Do not go back to a dropdown: the owner
+could not find the designs when they were only names in a list.
+
+## The left menu
+
+Delivery (Galleries, Editing board) and Website are their own items in the left menu, added in `public/js/extra.js`.
+The Delivery page lists every gallery across projects (`VIEWS.delivery`); a gallery still belongs to one project and
+opens the same window as on the project's Deliverables tab.
+
+## Galleries: photos and films for a client
+
+A project's Deliverables tab has a Galleries card. A gallery is a page at `/g/<link>` where the client sees their photos
+and films, marks favorites and downloads them. Server: `src/gallery.js`. Studio screens: the "galleries" part of
+`public/js/extra.js`. Client page: `public/gallery.html`, `public/js/gallery.js`, `public/css/gallery.css`.
+
+- The pictures are kept in the studio's own Cloudflare storage (an R2 bucket, bound as `GALLERY`). It is off until the
+  owner asks for it, because Cloudflare wants a card on file before storage can be used: the first 10 GB a month is
+  free, then about 1.5 cents per GB a month, and sending pictures to clients costs nothing. To switch it on:
+  `npm run galleries` (it makes the bucket and adds one line to `wrangler.jsonc`), then check and deploy. If Cloudflare
+  says R2 is not enabled, the owner switches R2 on in their Cloudflare dashboard themselves, then run it again. Without
+  the storage, the card explains this and the rest of the CRM is unaffected. `carry-over.mjs` keeps the setting on update.
+- Each photo is sent in three sizes made in the owner's browser (`galShrink`): small for the grid, screen size for
+  viewing, and the untouched original for downloads. The server never resizes anything, so keep it that way: Cloudflare's
+  free plan has no time for it.
+- A file over 90 MB (a full film, a RAW file) is sent in equal 48 MB parts and joined in storage (`galBig` in
+  `extra.js`; the `parts`, `part/:n` and `done` addresses in `src/gallery.js`). Each part passes straight through to
+  storage. Keep every part under 95 MB (one request) and all parts but the last the same size, or storage refuses them.
+- A file the browser cannot open as a picture (RAW, HEIC, a zip, a PDF) is kept as kind `file`: no preview, download only.
+- "Clients can download" has three settings (`DL` in `src/gallery.js`): full size, web size only, or nothing. On web
+  size, photos go out as their screen-size copy and the originals are refused on the server; films and files, which have
+  no screen size, still go out whole.
+- Favorite lists: a visitor gives an email once (not checked, as on other gallery hosts) and can keep up to 10 lists
+  (`gallery_lists`). "Send to my photographer" marks the list as sent, notes it on the project and adds a task
+  (`gallerySelection` in `src/ctx-extra.js`). The owner sees lists and visitors under "Favorites and visitors"; "Copy
+  file names" gives the names to paste into Lightroom's filter. A list holds picture choices only; never put anything
+  private in one, because an email address is all it takes to open it.
+- "Ask each visitor for their email" is a courtesy step drawn by the page, not a lock. The password is the lock.
+- A download PIN (4 to 8 digits) guards downloads only: originals, web-size downloads and zips are refused on the server
+  without the key the PIN unlocks (`pinOk`); looking at photos is not affected.
+- A watermark is words drawn in the corner of the screen-size copy when a photo is uploaded (`galShrink`). It applies to
+  photos added after it is set, never to the original, and cannot be removed from a copy already made: say so, and
+  re-upload if the owner changes their mind.
+- Slideshow music is one MP3 or M4A per gallery, kept with its pictures. The studio must have the right to use the song.
+- An album to approve (`proof`): visitors leave notes on a page and approve the album; both add a task on the project
+  (`galleryProof`). The page shows notes with the name the visitor gave, never an email. "Start a new round" clears the
+  notes and the approval after the studio swaps in changed pages.
+- Gallery links use the studio's own domain only after "Check the connection" on the Website page has passed
+  (`site_domains.live`). Until then they use the CRM's address, so a half-connected domain never breaks a client's link.
+- The look (layout, cover, lettering, background) is the `design` column, limited to the choices in `DESIGN`. A new look
+  is a new value there plus CSS in `gallery.css`; it must never become free text or code the studio types.
+- "Download all" is a zip the server writes as it reads the files (`zipStream`), never holding them in memory. The check
+  number each file needs is worked out in the browser at upload (`galCrc`) and stored with the file (`crc`, and `crc_m`
+  for the screen-size copy). Files of 4 GB and more use the zip format's 64-bit records. A very large "Download all"
+  has only been proven on this computer, not on Cloudflare's free plan, which limits processing time per request: if a
+  client's big download stops part way, say so and suggest downloading by section.
+- The gallery page has no login and runs no code a studio typed. Its link opens that one gallery and nothing else: the
+  page is sent the studio's name and colors, the gallery's name and its files, and never a client's name, email, price or
+  message. Keep it that way. A gallery that is off, closed (past its date) or deleted answers nothing, pictures included.
+- A password locks everything, pictures and downloads too (`open(req, true)` on every address). With "Clients can
+  download" off, originals and zips are refused on the server, not just hidden; a film still plays.
+- Files are only ever sent back as pictures, films or downloads (`serve`), never as a page.
+- "Email it to the client" goes through the message queue like every other client email (`galleryEmail` in
+  `src/ctx-extra.js`) and lists the gallery in the project's deliverables. An email template with the key `gallery`
+  replaces the built-in wording.
+- Deleting a file or a gallery deletes it from storage too. Never leave pictures behind for a gallery that is gone.
+
+## The studio's website
+
+Website (its own item in the left menu) is a small editor where the page itself is edited, plus the owner's own Claude
+for everything else. On the owner's instruction the editor does only this: words are typed on the page, a photo is
+clicked to change it, and each section carries a small bar (move up, move down, Edit, Hide). A hidden section
+(`off: true` on the block) shows in the editor as a slim bar with "Show it again" and is left out of the public site.
+There is no add-section catalog, no layout picker, no look switcher and no drag-to-arrange: new sections, pages,
+layouts and looks are asked of Claude ("Ask Claude" in the bar says how). One bar on top holds Pages, Templates,
+Settings, Ask Claude, Computer or Phone, Undo, Redo, Preview, Publish. Do not grow the editor back; add to Claude's
+tools instead.
+The server draws the site from a look plus pages of sections. Engine and looks: `src/site.js` (`siteHtml`, `TEMPLATES`, `FONTS`). What it is drawn from: `siteData` in
+`src/ctx-extra.js`. Styles: `public/css/site.css` (shared rules first, then one block per look). Motion:
+`public/js/site.js`. The Website page itself: the "website" part of `public/js/extra.js`.
+
+- The site is content only. Every word is escaped, photos can only be ones uploaded to this CRM (`/api/public/asset/...`),
+  films can only be YouTube or Vimeo players, and social links only the six known sites. There is no place to type code,
+  and the page is sent with its own strict Content-Security-Policy (`CSP` in `src/site.js`). Keep all of that. When an
+  owner wants something the Website page cannot do, change the look's code here and note it in `CUSTOM.md`; do not add a
+  "custom HTML" box.
+
+### Claude and the website (free code)
+
+The owner's Claude works on the site through the `/mcp` connection: the `site_*` tools in `MCP_TOOLS` and `mcpSite` in
+`src/ctx-extra.js` (`site_page_html` is answered in `src/worker.js`, because drawing a page needs `src/site.js`).
+
+- Claude changes the DRAFT only (`S.settings.siteDraft`). Only the owner publishes, with the Publish button. Keep it so.
+- Designed site: `site_get`, `site_save_page`, `site_delete_page`, `site_set_look`. A saved block keeps the photos the
+  owner chose; Claude cannot set a photo address.
+- Free code: `site_code_write` and friends keep flat files in `siteDraft.code.files`; `site_set_mode` switches the site to
+  them (`mode: 'code'`). The owner asked for no limits on what Claude may write. That is safe only because of where the
+  code runs, so never loosen these three rules:
+  1. At `/s/<studio>` (the address shared with the CRM login) code files are sent with a `sandbox` Content-Security-Policy
+     without `allow-same-origin` (`CODE_BOX` in `src/site.js`): scripts run, but the page has no cookies and counts as
+     another site, like a public form. The draft preview (`/s/<studio>/draft/<key>/`) is boxed the same way.
+  2. The CRM never draws free code inside itself. The Website page shows a plain screen with Preview (new tab) and Publish
+     (`sbCode` in `public/js/extra.js`).
+  3. On the studio's own domain the code runs with no limits, and for that reason the domain then serves the site and
+     nothing else: `gate` in `src/site.js` (the very first `app.use` in `src/worker.js`) sends every CRM address on that
+     host to the CRM's own address (`site_domains.home`). For the first 45 seconds after such a site is published
+     (`codeAt`) the box stays on, because other copies of the worker may still serve the CRM there for up to 30 seconds.
+- A studio that signs in to the CRM on its own domain and then publishes free code will find the CRM at its original
+  address instead. The code screen says so.
+
+- A site is pages, and a page is a list of sections ("blocks") in order: `S.settings.siteDraft.pages[].blocks[]`. The
+  kinds of section are `BLOCKS` in `src/site.js` (how each is drawn: `draw` inside `siteHtml`) and `SB_KIT` in
+  `public/js/extra.js` (its name, its picture in "Add a section", and what its Edit panel offers). A new kind needs
+  both, plus a picture in `SB_ART`. A site saved before pages existed is read as one page (`pagesOf`, `sitePagesFrom`).
+- Pages: the first page is the home page. Others answer at `/s/<studio>/<page>` and, on the studio's own domain, at
+  `/site/<page>` (`/p/...` is the client portal, so it cannot be used). "In the menu" off makes a landing page: it has
+  its own link and is left out of the site's menu.
+- On-page editing works because the preview marks things for the builder: `data-b` on a section, `data-e` on a piece of
+  text with where it is saved (`<block id>:<field>`, `@:<field>` for the site, `p:<field>` for the page), `data-pic` on
+  a photo, `data-s` on sample words. `sbLoaded` in `extra.js` wires them up from outside the frame. None of these marks
+  are on the public page, and the test checks that.
+- The builder works on a draft (`S.settings.siteDraft`, `siteNow()` in `extra.js`). Visitors are sent the published copy
+  (`S.settings.site`), which changes only when the owner presses Publish. Typing saves the draft by itself. Never make
+  an edit go straight to the published copy.
+- The picture on the right is the real page. The builder posts what is on screen to `POST /api/site/preview` (logged in
+  only, nothing stored), gets the page back as text, and shows it in a frame with `srcdoc`. That is why no page header
+  had to change: the site's own pages still refuse to be framed, and the app's Content-Security-Policy is as it was.
+  Do not "simplify" this by letting `/s/...` or `/api/site/preview` be framed.
+- Sample content: where a part is still empty, the preview shows sample words and stand-in pictures (`SAMPLE`,
+  `SAMPLE_ALL`, `demoPic` in `src/site.js`) with a "Sample" tag. This happens only when `siteHtml` is called with
+  `{ preview: true }`. The public page leaves an empty part out. Sample reviews must never reach a visitor: they are not
+  real. The test in `e2e24` checks this; keep it.
+- The sample words and the short tips in the builder follow the owner's own teaching for wedding websites: say who you
+  are, where you are and what you do before the first scroll; headlines over paragraphs; real reviews word for word;
+  reasons couples gave for booking; a starting price; the form at the end of every path. Keep new copy that plain.
+- Nothing about any client is ever on the site. `siteData` sends the studio's name, the words and photos from the
+  Website page, package names and descriptions, and prices only when "Show From prices" is ticked.
+- It answers at `/s/<studio>` once published, and the owner's Preview (`/api/site/preview`, logged in only) shows it
+  published or not. `?t=<look>` on the preview shows another look without saving it.
+- Proposals have five starters in the same looks (`w-editorial` and so on in `PP_STARTERS`, `public/js/proposalbuilder.js`),
+  so a studio's site and proposals match. When a site look changes its colors or fonts, change its proposal starter too.
+- A new look is: a name in `TEMPLATES`, its fonts in `FONTS`, a `[data-t=<name>]` block in `site.css`, and a row in
+  `SITE_LOOKS` in `extra.js`. Give it its own opening and its own way of laying out photos, not just new colors. Each
+  look sets `--h1`; a long headline is scaled down by `data-len`, so do not set the headline size any other way.
+- Motion is one arrival at the top and blocks rising as they are reached. Keep the `prefers-reduced-motion` rules.
+- Their own domain: the domain must be in the same Cloudflare account (bought there under Domains, or moved there). The
+  owner buys or moves it themselves. Then: save it on the Website page under "Your own domain" (`site_domains` table),
+  run `npm run domain yourstudio.com` (adds it, with and without www, to `routes` in `wrangler.jsonc`), check, and deploy.
+  Cloudflare makes the address and certificate; the first time can take a few minutes. On that domain the front page is
+  the site and every other address (the CRM, forms, galleries, booking) works as before. `carry-over.mjs` keeps
+  `routes` on update.
+
+
+### Website templates
+
+`TPL` in `src/site.js` holds the five designed sites: Atelier, Reel, Sunday, Summit and After party. Each has its own look
+(`data-t`), styled in `public/css/site5.css`, with its own type, color and layout for every section; a section's layout is its
+`v`, which becomes a `v-<name>` class on the section. In `B(id, kind, v, samples, wording)` the fourth part is sample content
+(photos from `public/site-demo/`, film clips, couples' names, reviews, numbers, press names) and the fifth is wording that is
+copied into the owner's draft when they take the template (headlines, section headings, steps). Sample content is filled in
+only when `siteHtml` draws a preview (`fill` and `demoOk`). Keep it that way: a public page must never contain `/site-demo/`,
+a `<video>` or any sample name, review or number. `test/h/e2e24.mjs` checks this. Never put a claim a studio would have to
+check (a number, a place, a turnaround time, a review) in the wording part.
+
+The looks' fonts come from Google Fonts like every other look (`FONTS`). Hosting them in this folder instead would need
+`font-src 'self'` added to both Content-Security-Policy headers, which is a change to a protection: ask the owner first.
+
+Templates are optional: "Start blank" is always offered, and the gallery opens by itself only on a studio's first visit to the
+Website page. To add a section kind, add it to `BLOCKS` and `draw` in `src/site.js` and to `SB_KIT` and `SB_ART` in
+`public/js/extra.js`. The editor saves what the owner typed, not what a look displays: a look that shows capitals must never
+save capitals (see the `input` handler in `sbLoaded`).
+
+## The store: selling from a gallery
+
+Finances has a Store page: products, coupons, gift cards, a promotion line and orders. A gallery shows the store when
+the store is open, Stripe is connected, and "Sell from this gallery" is ticked in that gallery. Screens: the "store"
+part of `public/js/extra.js` and the store part of `public/js/gallery.js`. Rules: `storeFace`, `storeCode`,
+`orderCreate`, `orderPaid`, `orderAllows` and `cartNudge` in `src/ctx-extra.js`. Addresses: the store part of
+`src/gallery.js`; card checkout and `settleOrder` in `src/worker.js`.
+
+- This is money. The browser sends only which product, which photo and how many. Every price, discount and total is
+  worked out by `orderCreate` from the studio's own records, in whole cents, and an order counts as paid only when the
+  payment service reports the order's own total (`orderPaid` refuses any other amount). Keep it that way.
+- A payment is settled once, whether the client's browser confirms it or Stripe's webhook does (`settleOrder`).
+- A paid digital product unlocks the original of the photo that was bought (or of every photo), through the order's own
+  link, even when the gallery's downloads are off or behind a PIN. Nothing else is unlocked.
+- A coupon takes a percent or an amount off, can end on a date and can have a use limit. A gift card is a code worth an
+  amount that pays for orders until it runs out; an order it covers in full needs no card. Uses and balances change only
+  when an order is paid.
+- Orders are the `orders` list, hidden from team roles without the money pages. Prints and other products are made and
+  sent by the studio; "Mark as sent" is the studio's own note. There is no print lab connection yet: adding one means an
+  account with that lab and sending it the order after `orderSettle`. Do not send a client's address anywhere without
+  the owner asking for that exact lab.
+- For prints, Stripe's checkout page collects the delivery address (US only for now), and it is kept on the order.
+- One reminder goes to someone who left things in their cart for about a day (`nudgeCarts` in `src/worker.js`,
+  `gallery_carts` table), through the normal email queue. The owner can switch it off on the Store page.
+- The receipt and the reminder are client email, so they go through the message queue (`sendEmail`), never `sendOne`.
+
+## The editing board, and crew and pay
+
+Both are in the last parts of `public/js/extra.js`.
+
+- The editing board (Home, then Editing board) shows every project's deliverables in four columns. It reads and writes
+  the same `p.deliverables` as a project's Deliverables tab: "Delivered" is `done`, and the two middle columns are
+  `state` (`doing`, `review`). Always change a card with `prodSet`, so the tab and the board cannot disagree. `who` is
+  the editor and `revs` counts the times a client asked for changes.
+- Crew and pay (Team, then Crew and pay) answers "who is free on this date" from each project's `team` and each team
+  member's days off (`off`), and keeps what each person is owed per project in `p.crewPay`. "Mark paid" also adds an
+  expense, so the money shows in Reports once. Rates and pay are shown to the owner and managers only (`canManage`).
+
+## Team agreements: contracts with contractors
+
+The Documents page ends with "Team agreements": contracts between the studio and the people it hires (associates,
+second shooters, editors). Screens: the "agreements" part of `public/js/extra.js`. Rules: `agreementSend`,
+`agreementSlice` and `agreementSign` in `src/ctx-extra.js`. Signing page: `public/agreement.html` and
+`public/js/agreement.js`, at `/a/<link>`.
+
+- They are their own list (`agreements`), separate from client contracts on purpose: no client, no portal, no invoice.
+  Do not fold them into `S.contracts`; the client contract code assumes a client's project.
+- The signing page has no login and runs no code a studio typed. It is sent that one agreement's text, the names and the
+  signatures, and never a client's contact details, a price list or another agreement. A draft does not open on its link.
+- Signing is checked on the server: a name, the ticked box, and for a drawn signature enough of a drawing. An agreement
+  is signed once; after that its text cannot be edited, only countersigned or deleted. The record of what happened
+  (`audit`) notes the time and the signer's IP address.
+- The list is hidden from team roles without the money pages (`MONEY_LISTS` in `src/worker.js`), because it holds pay.
+- The email with the link goes straight to the contractor (`sendOne`), like a team invite; it is not client email. With
+  no email connected, the owner is given the link to send themselves.
+- The starter text (`AG_STARTER`) is a starting point, not legal advice. Say so if the owner asks whether it is enough.
+
+## Phones
+
+A phone (a screen up to 700px wide) gets its own simpler layout. All of it is in the last block of
+`public/css/app.css`, inside one `@media (max-width:700px)`; nothing in that block applies on a wider screen.
+
+- The bottom bar shows the first four menu sections and "More" (`navMore` and `nav.more` in `public/js/ui.js`), which
+  opens every other page as a list. A new page needs nothing extra: it appears under More by itself.
+- Long things start folded: the setup checklist, the dashboard numbers, long emails (`data-more` with a `phone-only`
+  button that runs `ui.more`) and the pipeline's filters (`ui.tools`). Fold a new long block the same way.
+- Tables turn into stacked rows, and `labelTables` in `ui.js` puts each column's heading in front of its number.
+- Pop-ups slide up from the bottom, buttons are at least 44px tall, and text boxes use 16px type so an iPhone does not
+  zoom in when one is tapped. Keep those.
+- Anything marked `phone-only` is hidden on wider screens and `wide-only` is hidden on phones. To change how a phone
+  looks, change that block; do not change the desktop rules above it to suit a phone.
+
+## Forms: one question at a time, and the calendar step
+
+A form can show one question at a time (`form.flow = 'steps'`) and can have a calendar step (`form.booking`): after the
+form is sent, required before it is sent, or after the first page with more questions after it.
+
+- One question at a time only changes how a page is drawn (`cfSteps` in `public/js/forms.js`). Pages and rules are
+  untouched, so `cfPath` and `formPath` still agree. Keep it that way.
+- A calendar cannot run inside the form's locked box, so the form never draws it. The form asks the page around it
+  (`crmFormCalendar`), and `public/js/embed.js` puts the calendar next to the form's frame and tells the form when a time
+  is booked (`crmFormBooked`). Do not move the calendar into `form.html`, and do not loosen the form's sandbox for it.
+- `/q/<form>` is the page for a form with a calendar step opened by its own link (`/f/<form>` moves there by itself).
+  It only loads `embed.js`. It reads no login and runs no code a studio typed. Keep it that way: no custom code or
+  custom CSS on `q.html`, and nothing but `'self'` and `https://calendly.com` in its `frame-src`.
+- `embed.js` takes which calendar to show from the CRM (`formBooking` in `src/ctx-extra.js`), never from the form's own
+  page, because that page can run a studio's code. Only a `calendly.com` link or one of the studio's open event types is
+  ever sent out. A Calendly booking is believed only from a message whose origin is `https://calendly.com`.
+- The visitor's name and email are passed to the calendar so they are not typed twice: to Calendly in its link (the
+  way Calendly asks for it), to the Elevate booking page after the `#`, which is never sent to a server.
+- "Required before it is sent" is checked in the visitor's browser. The server cannot see a Calendly booking at that
+  moment, so do not rely on it for anything that matters (payment, a contract).
+- With "after the first page", the first page is saved when the time is booked (`part` in `publicFormSubmit`) and the
+  rest is added to the same lead with a one-time key (`finishLeadForm` in `public/js/engine.js`). A form with a calendar
+  step puts its answers on a lead that a booking made in the last few hours instead of making a second one (`opt.join`
+  in `submitLeadForm`).
+
+## Scheduler: hosts, shared bookings, calendars and Zoom
+
+- A host is a person who takes bookings. "me" is the owner (the weekly hours and the calendar in Settings). Others are in
+  `S.settings.hosts`, added on the Scheduler page. An event type lists its hosts in `type.hosts`; with more than one, a
+  time is open when any host is free and a booking goes to the free host with the fewest recent bookings (`slotsFor`,
+  `slotsHost` and `pickHost` in `public/js/engine.js`). A booking with no `hostId` belongs to the owner.
+- The booking page is sent each host's hours and busy times only (`publicSettings` in `src/ctx-extra.js`): never a
+  host's name, email, Zoom email or meeting link. Keep it that way.
+- A host's calendar address lets anyone holding it read that calendar. It is typed by the owner on the host's card,
+  sealed with the other secrets (`hics_<host id>`) and never sent back to a browser. Never ask for it in this chat or
+  put it in a file. Calendars are read every ten minutes, one added host per run (`pullHostCalendars`).
+- Zoom goes through Composio, and that is the only way. There is no Zoom row under Integrations and no Zoom keys to
+  type. Each host presses Connect Zoom on the Scheduler page and signs in to their own Zoom, so a studio can use any
+  number of Zoom accounts. Every host is their own Composio user: `elevate-<studio>` for the owner (the same one the
+  Composio row uses) and `elevate-<studio>-<host id>` for the others (`zoomUserFor` in `src/worker.js`). Do not put two
+  hosts under one Composio user, and do not bring back a way to type Zoom keys.
+- The sign-in link can be sent to a host who is not at the owner's computer. Sign-in ends on `/connected`, a page with
+  no login and no script. Which hosts are connected is asked of Composio and kept as `zoomOn` in the studio's settings;
+  the booking page is never told.
+- A host who has not connected Zoom gets their own meeting link instead, and the booking still goes through.
+- A new booking from the booking page is done in three steps so the confirmation email carries the link: `bookPlan`
+  (is the time open, who hosts), then the Zoom meeting (`zoomMake`, Composio's `ZOOM_CREATE_A_MEETING`), then `bookOp`. If the time is gone by the third step the meeting
+  just made is removed. A booking made in the portal or inside the CRM gets its meeting a moment later (`zoomTodo`,
+  `zoomSync`), and the client is sent the confirmation again with the link. Moving a booking moves the meeting;
+  cancelling removes it. If Zoom fails, the booking still goes through and says why on the Scheduler page.
+- A host with an email gets a short email when someone books, moves or cancels with them. It has no link into the CRM.
+
+## Match my website
+
+`POST /api/brand/match` reads a website the owner types and returns its colors, fonts and logo (`src/brand.js`). It is
+counting, not AI, and it is a guess: the screen always shows the result first and changes nothing until the owner
+presses Use. Every address it follows, redirects included, goes through `checkHookUrl`, so it cannot be pointed at a
+private address. Nothing about the studio or its clients is sent to that website.
+
+## The booking page can sit inside any website
+
+`/book/...` is the one other page a website may frame (`frame-ancestors *` in the same `app.use`). That is safe only
+because the page has no login and runs no code the studio typed. Keep it that way: no custom code on `book.html`, and
+nothing there that reads a logged-in session. Every booking, move and cancel is checked again on the server
+(`bookOp` and `bookChange` in `src/ctx-extra.js`); the page only draws what `bookSlice` sends, which holds open
+event types and busy times, never names or details of other clients.
+
+## Helping someone move from another CRM
+
+Read `MIGRATE.md`. It has the steps, the rules for working in their old CRM, and the format of the migration file the
+import accepts. Files uploaded to a project live in the `files` and `file_chunks` tables (see "files on a project" in
+`src/worker.js`) and are always sent back as downloads, never shown as pages.
+
+## When the owner asks for a change
+
+First check whether the Customize page already does it (hide or rename a page, change a word, add a field, change a
+color). Those choices are saved as settings in `S.settings.custom`, so they survive updates; point the owner there
+instead of editing code. Edit code only for things that page cannot do, and keep `S.settings.custom` working: use
+`navNow()`, `tabsNow()`, `leadColsNow()` and `czFields()` rather than the fixed lists when you add a screen or a field.
+
+## Proposal designs, sample photos and sample reviews
+
+- `PP_STARTERS` in `public/js/proposalbuilder.js` holds the ready-made designs. Each one is a different page (its own order, layouts and
+  wording), not the same page in other colors. Keep it that way when adding one. Do not use the word "wedding" in them: studios shoot other things too.
+- A photo spot starts empty. In the builder and in the design preview (`o.sample`) an empty spot shows a sample photo from `/site-demo/`.
+  The sample is never saved on the page, so a client never receives it. For a client an empty spot draws nothing.
+- A review that came with a design is marked `sample`. It shows in the builder only and is never drawn for a client. Editing its words
+  removes the mark. Never ship an invented review that a client could read.
+- Blocks can sit on a band (`tone`: soft, color or dark). The band swaps the colors with CSS variables; see `.pp-tone` in `app.css`.
+- The packages block has two layouts (`layout`: one under another, or side by side) and can mark one package (`star`, `starLabel`).
+  `ppPacks` draws both the client's real buttons and the builder's picture of them.
+
+## The client portal can be arranged by the owner
+
+Customize, Client portal saves `settings.custom.portal`: the cover style and photo, the welcome words, the order, names and visibility of
+the sections, a note from the studio, helpful links, and colors, fonts and shape for the portal only. A client's page receives it as
+`settings.studio.portal` (`publicSettings` in `src/ctx-extra.js`). Every word is escaped when drawn, a photo must be https or the studio's
+own upload (`ppUrl`), and a link must be https. A section with nothing in it is left out. "Your next steps" cannot be hidden.
+
+## Instagram messages (ManyChat)
+
+Only for a studio that connected its own ManyChat (Pro plan, because it needs the "External Request" step). The owner types the API key on
+Integrations; it is sealed with the other secrets (`manychat_key`). Connecting also makes a long random secret (`manychat_hook`) that is part
+of the address ManyChat posts to: `/api/in/manychat/<studio>/<secret>`. The owner pastes that address into an External Request step with
+"Full Contact Data" as the body.
+
+- Messages are kept in `S.texts` with `ch: 'ig'`, the person's ManyChat contact number in `igSub`, and their name and Instagram name.
+  The contact number is read from the text of the request, not from the parsed JSON, because some are too long for a JavaScript number.
+- A reply is saved as "sending" and `deliverDms` hands it to ManyChat (`/fb/sending/sendContent` with `content.type: "instagram"`), claimed
+  in the `sent` table first so it never sends twice. Only the reply text and the contact number are sent. Nothing else about a client goes to ManyChat.
+- Instagram only allows a reply within 24 hours of the person's last message. ManyChat's refusal is shown on the message.
+- A message from someone who is not a client yet shows under Texts and Instagram with "Add as a lead" and "Link to a client".
+
+## Film galleries
+
+A gallery with films draws as a film page: one main film, always open, and the other films under it. `design.main` holds the main film's
+id; with none chosen it is the first film.
+
+- Each film has a title, a price in cents and a paid mark (`gallery_items.title`, `price`, `paid`; migration 12). A film with a price that
+  is not paid is locked: the client sees its thumbnail, title and price, and the server refuses its file (`lockedFilm` in `src/gallery.js`)
+  on the item route and in every zip. Do not rely on the page to hide a locked film.
+- Buying a film: `POST /api/public/gallery/:token/film` reads the price from the database, never from the browser, makes an order and
+  sends the client to Stripe. `syncPaid` marks the film paid once its order is paid. The owner can also unlock one without payment.
+- A film's thumbnail is made in the owner's browser after the upload, from the studio's own address (`galPosters` in `public/js/extra.js`),
+  or uploaded by hand. The page's media rule blocks `blob:` video on purpose; do not change it to make thumbnails.
+- A gallery password is set per gallery by the owner and guards photos and films alike.
+
+## Forms: pipelines, Meta rules and spam
+
+- A form can send its leads to one pipeline (`form.pipe`), and many forms can share one. `inPipe` in `public/js/views-a.js` decides which
+  leads a pipeline shows. `formAfter` in `engine.js` runs after every new lead from a form.
+- "Send an event to Meta" rules (`form.metaRules`) send a standard or custom event only when the answers match (`formRuleHit`). The event
+  goes out through the same queue as every other Meta event, with the same hashed details and nothing more.
+- Spam: the form page gets a signed stamp with its GET (`formStamp` in `src/worker.js`) and must send it back. No stamp, a filled hidden
+  field, or an answer faster than a person can type is dropped without telling the sender. The same email on the same form within a day
+  updates the first lead instead of making a second. `leadLooksFake` refuses made-up emails and phone numbers; with Twilio connected and
+  the form's check switched on, `phoneLookup` asks Twilio whether the number exists. Only the phone number is sent to Twilio.
+- `FORM_STAMP_OFF` is for the tests only. Never set it on a published CRM.
+
+## Ads
+
+The owner types their Meta ad account number (and a token that can read ads) on Integrations. `GET /api/ads` asks Meta for spend by ad for
+a date range. The Ads page (`VIEWS.ads` in `public/js/views-c.js`) joins that to the studio's own leads by the `utm_` values each lead
+arrived with, so leads, calls booked, calls taken, bookings and revenue per ad are counted in the browser from the studio's records.
+Nothing about a lead is sent to Meta for this.
+
+## Microsoft 365 email, WhatsApp, Office files
+
+- Microsoft 365 email goes through the owner's Composio account (`outlookSend`, `pullOutlook` in `src/worker.js`), because Microsoft is
+  ending password sign-in for sending. `sendOne` uses it first when it is connected. Client email still goes only through the queue.
+- WhatsApp uses the studio's Twilio account and a WhatsApp sender the owner set up there (`twilioWa`). A text marked `wa` goes out with
+  the `whatsapp:` prefix. WhatsApp only allows a free-form reply within 24 hours of the client's last message.
+- Word and Excel: `public/js/import.js` reads and writes `.xlsx` and reads `.docx` in the browser (`xlsxRows`, `xlsxBlob`, `docxText`).
+  Exports save as Excel or CSV (Settings, Spreadsheet files); a contract can be downloaded for Word. No file is sent anywhere to convert it.
+
+## The workflow map, and what a workflow can do
+
+`VIEWS['workflow-edit']` in `public/js/views-c.js` draws a workflow as boxes and lines (`wfcFlow`, `wfcNode`) with a panel beside it for
+the box that is pressed. The older list editor (`wfModal`) is still there as "Quick edit" for workflows with no paths.
+
+- Steps stay one list, in order. A step inside a path carries `in` (the id of its "If / else" step) and `path` (`yes` or `no`).
+  `wfNorm` keeps a step's children straight after it; call it after any change to the list. There is no limit on steps.
+- `STEP_ALL` in `engine.js` is every step type; `WF_TESTS` is what an "If / else" can check. The check runs when the client reaches the
+  step and its answer is kept on the run (`result`). `wfOffPath` leaves out the steps on the other path. Add a new check to `WF_TESTS`
+  and `wfTest` together.
+- A workflow runs once for each client unless `again` is set; then it can start again, but never twice at once for one client.
+- `EV_TRIGGER` maps things the CRM already records (an invoice sent, a proposal accepted, a client message, a failed payment, a call
+  cancelled or moved) to workflow triggers. To add a trigger, add it to `TRIGGERS` and either call `trigger()` or add it to `EV_TRIGGER`.
+- Claude builds workflows with the `create_workflow` tool in `src/ctx-extra.js`: every step type except "another app", with paths inside
+  paths. Workflows it makes are saved switched off, and their email and text steps ask the owner first. Keep both of those.
+
+## Cash flow
+
+Finances, Cash flow (`VIEWS.cashflow`, `cashPlan`, `cashChart` in `public/js/views-c.js`) projects the bank balance week by week. It starts
+from the balance the owner types in, adds unpaid payments on sent invoices at their due dates and future copies of repeating invoices, and
+takes away the costs the owner lists (or their three-month average from Expenses) and an optional share set aside for taxes. Settings are
+in `settings.cash`. It is worked out in the browser from the studio's own records and nothing is sent anywhere. It never guesses at
+bookings that have not happened; the owner can add expected income by hand.
+
+## Claude and other assistants
+
+Claude, ChatGPT, Grok, PeytonBot and any other assistant that can add a custom connector all use the same address (`/mcp`) and the
+same sign-in ("connecting an assistant" in `src/worker.js`).
+
+- `assistantOf` names the assistants this CRM knows from their return address. Any other secure (https) return address may ask, but
+  the approval page warns the owner and the server refuses unless the owner ticks that they started it (`trust` in `/api/oauth/approve`).
+  Do not remove that check, and do not accept a return address that is not https.
+- The owner picks one of three levels on the approval page: **Full control** (`all`), **Standard** (`full`) or **Read only** (`read`).
+  Full control adds the `crm_` tools (`crmCall` in `src/ctx-extra.js`): read, add, change and remove records in every list, and change
+  settings. Even with full control an assistant cannot: mark a payment paid or take one off an invoice, sign or change a signed contract,
+  write to `messages`, `texts` or `runs` (that would send things), send a campaign (it is saved as a draft), or read keys and passwords.
+  Keep those guards. What it removes or replaces is kept in `settings.aiTrash` (`crm_restore`), and every change is listed in
+  `settings.aiLog`, shown on Integrations.
+- The older wording below still holds for the other two levels. The choice is saved with the connection (`mode` on `oauth_codes` and
+  `oauth_tokens`) and enforced on the server in `/mcp`: a read-only connection is only shown, and can only call, tools marked `ro` in
+  `MCP_TOOLS`. Mark a new tool `ro` only if it changes nothing.
+- Every assistant gets the same limits Claude has: email only to the client on that project, with an hourly cap; workflows and
+  templates saved switched off; no payments and no deleting.
+- Integrations lists each connected assistant with its own Disconnect (`/api/connect/claude?grant=`).
+
+## Several businesses under one login
+
+A business is a studio row with its own lists, settings, keys and connections. One person can own up to 25 (`/api/brands`, `/api/switch`
+in `src/worker.js`; the code still says "brand"). The name under the logo is the switcher (`bizMenu` in `public/js/hosted.js`). All of them
+live in the same database and run the same code, so one deploy updates every business; there is nothing to do per business.
+
+## Small things added in 2.38
+
+- The top bar sits above the page
+  (`z-index`) so the results list is never behind a card.
+- The Home header shows two key numbers at a time and changes pair every five seconds (`homeAfter` in `public/js/views-a.js`); it waits
+  while the pointer is on it and does not move for people who asked for less motion.
+- A workflow "Send to Meta" step can send a custom event name (`metaCustom`). Boxes on the workflow map can be dragged onto a line
+  (`wfcMove`).
+
+## Small things added in 2.39
+
+- The search box is also a command bar (`cmdList`, `cmdMatch`, `searchStart` in `public/js/ui.js`): a page name or "new lead" and
+  Enter. Ctrl K or / opens it. A new page in the menu shows up there by itself; add a new job to `cmdList`.
+- Removing something that lives only in the CRM's own lists happens at once with an Undo button (`undoable`, `toastUndo`). Anything
+  that also removes files or cuts a connection on the server, and invoices and signed agreements, still ask first. If you add a
+  delete that reaches the server, make sure its action name matches `UNDO_NEVER`.
+- A button whose action is slow shows a spinner until it finishes (`busyWhile`): return the promise from the handler.
+- Section menus sit on the left on every page except Pipeline, and lift on hover like the main buttons.
+
+## Form rules (2.40)
+
+A form can act on answers in two places, and both use the same test (`formRuleHit` in `engine.js`, mirrored as `cfHit` in `forms.js`).
+
+- **One question** (`field.logic`, set under Logic on a choice question): end the form unsent (`end`), end it and send them to a page
+  (`endurl`), jump to a page, send them to a page after they submit (`url`), or send a Meta event after they submit (`meta`).
+- **Several answers** (`form.rules`, under "Rules that use several answers" and on the Flow map): `then: 'end'` ends the form unsent with a message or a page; `then: 'url'` picks
+  the page they go to after submitting. The first rule that matches wins. Meta events on several answers are `form.metaRules`.
+- An ending is enforced on the server (`formPath`, `formEndRule` in `src/ctx-extra.js`): answers a rule ends are never saved as a lead,
+  whatever the page did. The page only gets the ending rules; the pages other rules lead to are chosen by the server (`formGoesTo`).
+
+## Form builder (2.41)
+
+The builder (`public/js/formbuilder.js`) has no tabs. The left side is one list of sections (`fbSideHTML`, each a `fbSec`); which ones are
+open is kept in `FBX.open`. `fbGroup('design' | 'after' | 'share' | 'fields')` opens a set of them. To add a setting, add it to the
+section it belongs to; do not bring tabs back.
+
+- **Preview you type into.** In Edit mode the preview is the real renderer with `pick: true`. `fbDecorate` marks text as editable
+  (`data-ed="path into FB"`), and adds a drag handle and a small bar to each field. Typing writes straight to `FB` (`fbPut`) and
+  updates the matching box on the left (`fbSync`) without redrawing, so the caret stays put. Selecting a field redraws only the left
+  side (`fbPick`). Nothing typed here is HTML: values are read with `innerText` and drawn with `cfEsc`.
+- **One question at a time.** When `FB.flow` is `steps` the preview shows a single question (`fbStepShow`), follows the selected field,
+  and has arrows to step through. "Try it" mounts the form as a visitor sees it; its `onSubmit` sends nothing.
+- **Flow map** (`fbMapHTML`, `fbMapLines`): the pages of the form, each page's branches, and the two endings. "Add a branch" writes a
+  `form.rules` entry. `then: 'page'` with `to: <page number>` skips ahead; it belongs to the last page any of its questions is on
+  (`cfHome`) and is checked as people leave that page (`cfNext`). The server walks the same path (`formPath` in `src/ctx-extra.js`):
+  change one and you must change the other.
+- **Page numbers follow their page.** Every change to the order of fields goes through `fbStruct`, which renumbers "skip to page N"
+  in `field.logic` and `form.rules`. Use it for any new code that adds, moves or removes a field.
+- The preview never sends: in `cfMount`, `pick: true` returns before any validation or `onSubmit`.
+- **Text styles (2.42).** The headline, the questions and the answers each take a font, a size, bold, italic and underline
+  (`style.titleSize`, `style.labelBold`, `style.ansFont` and so on; `fbText` in the builder, `cfTextVars` in `forms.js`). A value is
+  written into the form's CSS only when one was chosen, so untouched forms look as they did. They apply to the whole form, not to
+  single words. The preview is sized to the screen by `fbFit` and has empty room under the form so its end scrolls into view.
+- **Message field (2.43).** Type `statement`, in `CF_LAYOUT` and the server's `FORM_LAYOUT`, so it is never answered or required. It has
+  a headline (`label`), text (`text`) and a button text (`btn`, "Okay" when empty). One question at a time it ends a step of its own
+  (`cfSteps`) and the button shows its text (`cfStepBtn`); all together it is just the text, with no button.

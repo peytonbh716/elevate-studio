@@ -1,0 +1,18 @@
+{
+  "name": "wedding-studio-crm",
+  "version": "2.43.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy && node scripts/lock-keys.mjs --auto",
+    "check": "node scripts/check.mjs",
+    "lock-keys": "node scripts/lock-keys.mjs",
+    "galleries": "node scripts/galleries.mjs",
+    "domain": "node scripts/domain.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  // Elevate on Cloudflare. `npx wrangler deploy` puts it online; nothing here needs editing first.
+  "name": "wedding-studio-crm",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Rebuilds the shared app logic before every dev run and deploy.
+  "build": { "command": "node scripts/build.mjs", "watch_dir": ["src", "public/js"] },
+  // Everything in public/ (pages, scripts, styles) is served by Cloudflare directly.
+  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
+  // Where the CRM looks, once a day, for the newest version number. It reads this one small file and sends nothing about your studio.
+  // Leave it empty to switch the check off.
+  "vars": { "UPDATE_URL": "https://raw.githubusercontent.com/peytonbh716/elevate-studio/main/package.json" },
+  // Settings added by hand in the Cloudflare dashboard are kept when a new version is deployed.
+  "keep_vars": true,
+  // Run the server next to its database instead of next to each visitor. The database is in one place, and every screen asks
+  // it several questions, so this is what makes the CRM feel fast.
+  "placement": { "mode": "smart" },
+  // The database. Cloudflare creates it on the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "wedding-studio-crm" }],
+  // Runs workflows, reminders, autopay and the email queue every minute, even with the CRM closed.
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

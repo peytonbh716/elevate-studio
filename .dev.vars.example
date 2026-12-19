@@ -1,0 +1,15 @@
+# Optional settings. None are needed to get started.
+# For local testing, copy this file to .dev.vars. For the live site, set them in the Cloudflare dashboard
+# (your Worker, then Settings, then Variables and Secrets).
+
+# Let more than one studio sign up on this site (default: only the first).
+# ALLOW_SIGNUPS=true
+
+# Used when a studio has not set its own time zone.
+# TZ=America/New_York
+
+# The site's address, if links in emails should use your own domain instead of the one people visit.
+# BASE_URL=https://crm.yourstudio.com
+
+# A key that protects saved payment and email keys. One is made for you on first run; set your own to manage it yourself.
+# APP_SECRET=at-least-16-random-characters
