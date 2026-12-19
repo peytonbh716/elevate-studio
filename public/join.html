@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="look-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400..800&family=Albert+Sans:wght@400..700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="icon" id="fav" href="/icon-192.png">
+<title>Join on Elevate</title>
+</head>
+<body class="public">
+<main class="auth">
+  <div class="logo" role="img" aria-label="Elevate, by Peyton Helm"><span class="logo-word" aria-hidden="true">Elevate</span><span class="logo-by" aria-hidden="true">by Peyton Helm</span></div>
+  <div class="card">
+    <h1 id="join-title" style="font-size:22px;margin-bottom:6px">Set up your login</h1>
+    <p class="small muted" id="join-sub" style="margin-bottom:14px">Checking your invite.</p>
+    <form id="join-form" class="stack hide">
+      <label class="field"><span>Your name</span><input id="j-name" name="name" autocomplete="name" required></label>
+      <label class="field"><span>Email</span><input id="j-email" name="email" type="email" autocomplete="username" readonly></label>
+      <label class="field"><span>Choose a password</span><input id="j-password" name="password" type="password" autocomplete="new-password" required minlength="10"><small>At least 10 characters.</small></label>
+      <p id="join-error" class="small" style="color:var(--bad)" role="alert"></p>
+      <button class="btn primary block" id="join-submit">Save and log in</button>
+    </form>
+  </div>
+</main>
+<script src="/js/join.js"></script>
+</body>
+</html>

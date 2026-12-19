@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="look-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400..800&family=Albert+Sans:wght@400..700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="icon" id="fav" href="/icon-192.png">
+<title>Join the list</title>
+</head>
+<body class="public">
+<main class="auth">
+  <div class="card">
+    <h1 id="sub-title" style="font-size:22px;margin-bottom:6px">Join the list</h1>
+    <p class="small muted" id="sub-text" style="margin-bottom:14px"></p>
+    <form id="sub-form" class="stack hide">
+      <label class="field"><span>First name</span><input id="s-name" name="name" autocomplete="given-name"></label>
+      <label class="field"><span>Email</span><input id="s-email" name="email" type="email" autocomplete="email" required></label>
+      <label class="field" style="position:absolute;left:-9999px" aria-hidden="true"><span>Website</span><input id="s-website" name="website" tabindex="-1" autocomplete="off"></label>
+      <p id="sub-error" class="small" style="color:var(--bad)" role="alert"></p>
+      <button class="btn primary block" id="sub-submit">Sign up</button>
+      <p class="small muted">You can leave at any time with the link at the bottom of every email.</p>
+    </form>
+    <button class="btn primary block hide" id="unsub-btn">Unsubscribe</button>
+  </div>
+</main>
+<script src="/js/subscribe.js"></script>
+</body>
+</html>

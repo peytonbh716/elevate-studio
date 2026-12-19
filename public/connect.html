@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="look-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400..800&family=Albert+Sans:wght@400..700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="icon" id="fav" href="/icon-192.png">
+<title>Connect an assistant to Elevate</title>
+</head>
+<body class="public">
+<main class="auth">
+  <div class="card stack" id="ask">
+    <h1 id="ask-title" style="font-size:22px">Checking…</h1>
+    <div id="ask-body" class="stack hide">
+      <p><b class="ask-app">Claude</b> is asking to connect to <b id="ask-studio"></b>.</p>
+      <div id="ask-warn" class="note bad hide"><b>Elevate does not know this assistant by name.</b> It would get access to your clients' details at <b id="ask-host"></b>. Only go on if you started this yourself, from that assistant, a moment ago.<label class="check" style="margin-top:8px"><input type="checkbox" id="ask-trust"><span>I started this myself and I trust it</span></label></div>
+      <div role="radiogroup" aria-label="Access" class="stack tight"><b>Access</b><label class="check"><input type="radio" name="ask-mode" value="all" checked><span><b>Full control:</b> it can add, change and remove anything in the CRM</span></label><label class="check"><input type="radio" name="ask-mode" value="full"><span><b>Standard:</b> day-to-day work, and nothing can be removed</span></label><label class="check"><input type="radio" name="ask-mode" value="read"><span><b>Read only:</b> it can look, but not add, change or send anything</span></label></div>
+      <div><b><span class="ask-app">Claude</span> will be able to</b><ul class="plain-list"><li>Read your leads, clients, tasks, calendar, invoices and messages</li><li class="ask-full">Add leads, tasks and notes, and move a project to another stage</li><li class="ask-full">Build workflows, saved switched off for you to check</li><li class="ask-full">Save contract and proposal templates for you to check</li><li class="ask-full">Email a client from your address, when you ask it to</li><li class="ask-all">Add, change and remove anything else: forms, invoices, packages, templates, workflows, clients, the website and your settings</li></ul></div>
+      <div><b><span class="ask-app">Claude</span> will not be able to</b><ul class="plain-list"><li class="ask-std">Take payments or delete anything</li><li class="ask-all">Take payments, mark an invoice paid, or sign or change a signed contract</li><li class="ask-all">Send to your whole email list, or see your saved keys and passwords</li><li>Email anyone who is not the client on that project</li></ul><p class="small muted ask-all">What it removes or replaces is kept for a while and can be brought back. Integrations shows what it changed.</p></div>
+      <p class="small muted">You are logged in as <span id="ask-email"></span>. After you press Allow you go back to <b id="ask-to"></b>. Disconnect any time in Elevate: Setup, then Integrations.</p>
+      <div class="row"><button class="btn primary" id="ask-yes">Allow</button><button class="btn" id="ask-no">Cancel</button></div>
+    </div>
+    <p id="ask-error" class="small" style="color:var(--bad)" role="alert"></p>
+  </div>
+</main>
+<script src="/js/connect.js"></script>
+</body>
+</html>

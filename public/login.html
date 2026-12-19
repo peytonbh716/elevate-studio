@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="look-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400..800&family=Albert+Sans:wght@400..700&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="icon" id="fav" href="/icon-192.png">
+<title>Log in to Elevate</title>
+</head>
+<body class="public">
+<main class="auth">
+  <div class="logo" role="img" aria-label="Elevate, by Peyton Helm"><span class="logo-word" aria-hidden="true">Elevate</span><span class="logo-by" aria-hidden="true">by Peyton Helm</span></div>
+  <div class="card">
+    <div class="tabs" id="auth-tabs"><button class="on" data-mode="login">Log in</button><button data-mode="signup" id="tab-signup" class="hide">Create your studio</button></div>
+    <form id="auth-form" class="stack">
+      <label class="field signup-only hide"><span>Studio name</span><input id="a-studio" name="studio" autocomplete="organization"></label>
+      <label class="field signup-only hide"><span>Your name</span><input id="a-name" name="name" autocomplete="name"></label>
+      <label class="field pw-only"><span>Email</span><input id="a-email" name="email" type="email" autocomplete="email" required></label>
+      <label class="field pw-only"><span>Password</span><input id="a-password" name="password" type="password" autocomplete="current-password" required minlength="10"><small class="signup-only hide">At least 10 characters.</small></label>
+      <label class="field code-only hide"><span>6-digit code from your authenticator app</span><input id="a-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456"><small>Lost your phone? Type one of your recovery codes instead.</small></label>
+      <p id="auth-error" class="small" style="color:var(--bad)" role="alert"></p>
+      <button class="btn primary block" id="auth-submit">Log in</button>
+    </form>
+  </div>
+</main>
+<script src="/js/core.js"></script>
+<script src="/js/login.js"></script>
+</body>
+</html>
