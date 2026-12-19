@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Elevate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan: one card, one step, one sentence. The only color is Elevate's gradient, on the thing to press next. */
+:root{--page:#090b13;--panel:#111421;--panel2:#171b2b;--line:#262b3f;--ink:#eef0f8;--muted:#9ba4bb;--a:#5fe0ff;--b:#a48bff;--c:#ff70d6;--grad:linear-gradient(100deg,var(--a),var(--b) 55%,var(--c));--good:#62e3a4}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;background:var(--page);color:var(--ink);font:400 18px/1.5 Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:0 20px 40px}
+h1,h2{font-family:"Bricolage Grotesque",Figtree,system-ui,sans-serif;line-height:1.1;margin:0;letter-spacing:-.015em}
+p{margin:0}button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--a);outline-offset:3px;border-radius:8px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{width:min(100%,560px);padding:22px 0 0;display:flex;align-items:center;justify-content:space-between}
+.brand{font:700 22px/1 "Bricolage Grotesque",sans-serif;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.beta{font-size:13px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+.intro{width:min(100%,560px);text-align:center;padding:44px 0 26px}
+.intro h1{font-size:clamp(34px,7vw,50px)}
+.intro p{color:var(--muted);margin-top:10px}
+</style>
+<header class="top"><span class="brand">Elevate</span><span class="beta">Beta</span></header>
+<div class="intro">
+  <h1>Install Elevate</h1>
+  <p>Watch the video, then follow the 4 steps. It takes a few minutes.</p>
+</div>
+
+<style>
+.card{width:min(100%,560px);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:22px 26px 24px}
+.dots{display:flex;gap:6px;margin-bottom:22px}.dots i{flex:1;height:5px;border-radius:5px;background:var(--line);transition:background .3s}.dots i.on{background:var(--b)}
+.step{display:none}.step.on{display:block;animation:in .28s ease-out}
+@keyframes in{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+.count{font-size:14px;font-weight:600;color:var(--muted)}
+.step h2{font-size:clamp(24px,4.6vw,30px);margin-top:4px}
+.step p{color:var(--muted);margin-top:8px}
+.pic{margin-top:20px;background:var(--panel2);border:1px solid var(--line);border-radius:16px;min-height:150px;padding:20px;display:grid;align-content:center;justify-items:center;gap:10px;text-align:center}
+.go{display:inline-flex;align-items:center;justify-content:center;padding:15px 26px;border:0;border-radius:13px;background:var(--grad);color:#0b0c14;font-weight:600;text-decoration:none;box-shadow:0 8px 28px rgba(164,139,255,.32);transition:transform .15s,box-shadow .15s}
+.go:hover{transform:translateY(-2px);box-shadow:0 12px 34px rgba(164,139,255,.48)}
+.go[aria-disabled=true]{filter:saturate(.3) brightness(.8);box-shadow:none;cursor:not-allowed}.go[aria-disabled=true]:hover{transform:none}
+.note{font-size:14px;color:var(--muted)}
+.acct{width:min(100%,300px);display:flex;align-items:center;justify-content:space-between;background:#0e111c;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:16px}
+.acct em{font-style:normal;font-size:13px;font-weight:600;color:var(--good)}
+.prog{width:min(100%,300px);height:10px;border-radius:10px;background:#0e111c;border:1px solid var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--grad);border-radius:10px;animation:build 3.2s ease-in-out infinite}
+@keyframes build{0%{width:6%}70%,100%{width:100%}}
+.addr{font:500 14px/1.3 ui-monospace,Menlo,monospace;color:var(--muted);background:#0e111c;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.fake{padding:11px 20px;border-radius:10px;background:var(--grad);color:#0b0c14;font-weight:600;font-size:16px}
+.list{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:10px}.list li{display:flex;gap:12px;align-items:flex-start;color:var(--muted)}.list b{color:var(--ink);font-weight:600}
+.list li::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--good);margin-top:8px}
+.nav{display:flex;justify-content:space-between;gap:10px;margin-top:22px}
+.nav button{padding:13px 22px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-weight:600}
+.nav button:hover{border-color:var(--b)}.nav .next{background:var(--ink);color:#0b0c14;border-color:var(--ink);margin-left:auto}
+.nav [hidden]{display:none}
+.video{width:min(100%,560px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px dashed var(--line);background:var(--panel);display:grid;place-items:center;text-align:center;padding:16px;color:var(--muted);font-size:16px}
+</style>
+<div class="video" id="vid">The setup video goes here once it is recorded.</div>
+<main class="card" aria-live="polite">
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+  <section class="step" data-n="1">
+    <span class="count">Step 1 of 4</span>
+    <h2>Press this button</h2>
+    <p>Cloudflare opens in a new tab. Come back here for step 2.</p>
+    <div class="pic"><a class="go" id="deploy" href="#" target="_blank" rel="noopener" aria-disabled="true">Install Elevate</a><span class="note" id="draft-note">Draft page. The button turns on after the test install.</span></div>
+  </section>
+
+  <section class="step" data-n="2">
+    <span class="count">Step 2 of 4</span>
+    <h2>Sign in to Cloudflare and GitHub</h2>
+    <p>Both are free. No account yet? Choose Sign up. Say yes when Cloudflare asks to connect GitHub.</p>
+    <div class="pic" aria-hidden="true"><div class="acct"><span>Cloudflare</span><em>Signed in</em></div><div class="acct"><span>GitHub</span><em>Connected</em></div></div>
+  </section>
+
+  <section class="step" data-n="3">
+    <span class="count">Step 3 of 4</span>
+    <h2>Press Deploy and wait</h2>
+    <p>Leave every box as it is. In about 3 minutes Cloudflare shows your address.</p>
+    <div class="pic" aria-hidden="true"><div class="prog"><i></i></div><div class="addr">your-studio.workers.dev</div></div>
+  </section>
+
+  <section class="step" data-n="4">
+    <span class="count">Step 4 of 4</span>
+    <h2>Open your address</h2>
+    <p>Choose "Create your studio" right away. The first person to do it becomes the owner.</p>
+    <div class="pic" aria-hidden="true"><div class="addr">your-studio.workers.dev</div><div class="fake">Create your studio</div></div>
+  </section>
+
+  <section class="step" data-n="5">
+    <span class="count">Done</span>
+    <h2>You are in</h2>
+    <ul class="list">
+      <li><span><b>Follow the Setup checklist</b> on your Home page.</span></li>
+      <li><span><b>Turn on 2-step sign-in.</b> It is the last item on that checklist.</span></li>
+      <li><span><b>Updates install themselves</b> overnight. Your data stays put.</span></li>
+    </ul>
+  </section>
+
+  <div class="nav"><button type="button" id="back">Back</button><button type="button" class="next" id="next">Next</button></div>
+</main>
+
+
+<script>
+// One step shows at a time. The step is remembered on this device, so someone who goes to Cloudflare and comes back lands where they were.
+const steps = [...document.querySelectorAll('.step')], dots = [...document.querySelectorAll('.dots i')], back = document.getElementById('back'), next = document.getElementById('next');
+let at = 0; try { at = Math.min(steps.length - 1, Math.max(0, Number(localStorage.getItem('elevate-step')) || 0)); } catch (e) { /* nothing saved */ }
+function show(n) {
+  at = Math.max(0, Math.min(steps.length - 1, n));
+  steps.forEach((s, i) => s.classList.toggle('on', i === at)); dots.forEach((d, i) => d.classList.toggle('on', i <= at - (at === steps.length - 1 ? 1 : 0) || at === steps.length - 1));
+  back.hidden = at === 0; next.hidden = at === steps.length - 1; next.textContent = at === steps.length - 2 ? 'I did it' : 'Next';
+  try { localStorage.setItem('elevate-step', String(at)); } catch (e) { /* private window */ }
+}
+back.addEventListener('click', () => show(at - 1)); next.addEventListener('click', () => show(at + 1));
+document.getElementById('deploy').addEventListener('click', e => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); else setTimeout(() => show(1), 400); });
+show(at);
+</script>
+</body>
+</html>

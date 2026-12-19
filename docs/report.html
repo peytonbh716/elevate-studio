@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Report a problem with Elevate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--page:#090b13;--panel:#111421;--panel2:#171b2b;--line:#262b3f;--ink:#eef0f8;--muted:#9ba4bb;--a:#5fe0ff;--b:#a48bff;--c:#ff70d6;--grad:linear-gradient(100deg,var(--a),var(--b) 55%,var(--c));--good:#62e3a4;--bad:#ff8a8a}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;background:var(--page);color:var(--ink);font:400 18px/1.5 Figtree,system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:0 20px 40px}
+h1{font:700 clamp(30px,6vw,42px)/1.1 "Bricolage Grotesque",Figtree,system-ui,sans-serif;margin:0;letter-spacing:-.015em}
+p{margin:0}:focus-visible{outline:2px solid var(--a);outline-offset:3px;border-radius:8px}
+.top{width:min(100%,560px);padding:22px 0 0}.brand{font:700 22px/1 "Bricolage Grotesque",sans-serif;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.intro{width:min(100%,560px);padding:40px 0 22px}.intro p{color:var(--muted);margin-top:10px}
+.card{width:min(100%,560px);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px 26px}
+label{display:block;font-weight:600;font-size:16px;margin-top:16px}label:first-child{margin-top:0}
+label small{display:block;font-weight:400;color:var(--muted);font-size:14px}
+textarea,input{width:100%;margin-top:6px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:inherit}
+textarea{min-height:150px;resize:vertical}textarea:focus,input:focus{border-color:var(--b);outline:0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+button{margin-top:20px;padding:15px 26px;border:0;border-radius:13px;background:var(--grad);color:#0b0c14;font:600 18px/1 Figtree,sans-serif;cursor:pointer}
+button[disabled]{filter:saturate(.3);cursor:default}
+.note{margin-top:14px;font-size:14px;color:var(--muted)}.err{color:var(--bad);margin-top:12px;font-size:15px}
+.done b{display:block;font:700 26px/1.2 "Bricolage Grotesque",sans-serif;margin-bottom:6px}.done p{color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="top"><span class="brand">Elevate</span></header>
+<div class="intro"><h1>Report a problem</h1><p>Tell us what happened. It goes straight to the team.</p></div>
+<main class="card">
+  <form id="f" novalidate>
+    <label for="what">What went wrong?<small>What you pressed, and what you saw.</small></label>
+    <textarea id="what" name="what" maxlength="2500" required></textarea>
+    <label for="where">Which screen were you on? <small>Optional. For example: Pipeline, Forms, Install step 3.</small></label>
+    <input id="where" name="where" maxlength="120">
+    <label for="contact">Your email <small>Optional. Only so we can ask a follow-up question.</small></label>
+    <input id="contact" name="contact" type="email" maxlength="160" autocomplete="email">
+    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <p class="err" id="err" hidden></p>
+    <button type="submit" id="send">Send report</button>
+    <p class="note">Please leave out your clients' names and details. We only need to know what Elevate did.</p>
+  </form>
+  <div class="done" id="done" hidden><b>Sent. Thank you.</b><p>You can close this tab and go back to Elevate.</p></div>
+</main>
+<script>
+// Posts the report to a relay that drops it into the team's private channel. Nothing else on this page is sent anywhere.
+const HOOK = 'https://hooks.zapier.com/hooks/catch/12297600/U2NjKhShlBNeMBNc/';
+const f = document.getElementById('f'), err = document.getElementById('err'), send = document.getElementById('send');
+const v = (new URLSearchParams(location.search).get('v') || '').replace(/[^0-9.]/g, '').slice(0, 20);
+f.addEventListener('submit', async e => {
+  e.preventDefault(); err.hidden = true;
+  const what = f.what.value.trim(); if (what.length < 5) { err.textContent = 'Add a sentence about what went wrong.'; err.hidden = false; f.what.focus(); return; }
+  send.disabled = true; send.textContent = 'Sending';
+  const body = new URLSearchParams({ what, where: f.where.value.trim(), contact: f.contact.value.trim(), version: v, website: f.website.value });
+  try { await fetch(HOOK, { method: 'POST', mode: 'no-cors', body }); f.hidden = true; document.getElementById('done').hidden = false; }
+  catch (x) { err.textContent = 'That did not send. Check your connection and press Send report again.'; err.hidden = false; send.disabled = false; send.textContent = 'Send report'; }
+});
+</script>
+</body>
+</html>
