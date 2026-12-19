@@ -533,13 +533,13 @@ function serverParts(k, max) {
    meantime (a client signing, an automation, another person) is never overwritten.
    Returns, for each list, the text the sending browser now holds, or null when the server's copy has moved on and must be sent back whole. */
 /* ---------- text messages ---------- */
-function textsOut() { return (S.texts || []).filter(t => t.ch !== 'ig' && t.dir === 'out' && t.status === 'sending').slice(0, 8).map(t => ({ id: t.id, to: t.to, body: t.body, wa: !!t.wa })); }
+function textsOut() { return (S.texts || []).filter(t => t.ch !== 'ig' && t.dir === 'out' && t.status === 'sending').slice(0, 8).map(t => ({ id: t.id, to: t.to, body: t.body, wa: !!t.wa, via: t.via || '', media: t.media && /^https?:\/\//.test(t.media.url || '') ? t.media.url : '' })); }
 function textDone(a) { const t = (S.texts || []).find(x => x.id === a.id); if (t) { t.status = a.status; t.error = a.error || ''; if (a.status === 'sent') t.ts = nowISO(); } }
 function inboundText(a) {
-  const wa = /^whatsapp:/i.test(String(a.from || '')), from = str(String(a.from || '').replace(/^whatsapp:/i, ''), 30), key = phoneKey(from), body = str(a.body, 1600), sid = str(a.sid, 60); if (key.length < 10 || !body) return {}; S.texts = S.texts || []; if (sid && S.texts.some(t => t.sid === sid)) return { dup: true };
+  const wa = /^whatsapp:/i.test(String(a.from || '')), from = str(String(a.from || '').replace(/^whatsapp:/i, ''), 30), key = phoneKey(from), body = str(a.body, 1600), sid = str(a.sid, 60), media = (Array.isArray(a.media) ? a.media : []).filter(m => m && /^https:\/\//.test(String(m.url || ''))).slice(0, 4).map(m => ({ url: str(m.url, 600), type: str(m.type, 60) })); if (key.length < 10 || (!body && !media.length)) return {}; S.texts = S.texts || []; if (sid && S.texts.some(t => t.sid === sid)) return { dup: true };
   const c = S.contacts.find(x => phoneKey(x.phone) === key), p = c ? S.projects.filter(x => x.contactId === c.id).slice(-1)[0] : null, word = body.trim().toUpperCase();
   if (wa) { /* WhatsApp has its own block button; STOP there is just a word */ } else if (c && ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT'].includes(word)) c.noText = true; else if (c && ['START', 'UNSTOP', 'YES'].includes(word)) delete c.noText;
-  S.texts.push(Object.assign({ id: uid('x'), projectId: p ? p.id : '', dir: 'in', from, body, ts: nowISO(), sid, read: false, status: 'received' }, wa ? { wa: true } : {})); if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
+  S.texts.push(Object.assign({ id: uid('x'), projectId: p ? p.id : '', dir: 'in', from, body, ts: nowISO(), sid, read: false, status: 'received' }, wa ? { wa: true } : {}, a.sb ? { via: 'sb' } : {}, media.length ? { medias: media } : {})); if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
   if (p) { log(p, 'text', wa ? 'WhatsApp message received' : 'Text received'); emit('message.received', p, { via: wa ? 'whatsapp' : 'text' }); } return { matched: !!p };
 }
 /* ---------- Instagram messages through ManyChat ---------- */
@@ -552,7 +552,8 @@ function inboundDm(a) {
   if (!c && user) { const ids = ((S.settings.custom || {}).fields || []).filter(f => /instagram|\big\b/i.test(f.label || '')).map(f => f.id).concat(['instagram']), hit = x => ids.some(k => x[k] && igKey(x[k]) === user);
     c = S.contacts.find(hit); if (!c) { const pp = S.projects.find(hit); if (pp) c = S.contacts.find(x => x.id === pp.contactId); } if (c) c.igSub = sub; }
   const p = c ? S.projects.filter(x => x.contactId === c.id).slice(-1)[0] : (prev && proj(prev.projectId)) || null;
-  S.texts.push({ id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: sub, igName: name || (prev ? prev.igName || '' : ''), igUser: user || (prev ? prev.igUser || '' : ''), dir: 'in', body, ts: nowISO(), read: false, status: 'received' }); if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
+  const igSt = igState(sub);
+  S.texts.push(igCarry({ id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: sub, igName: name || (prev ? prev.igName || '' : ''), igUser: user || (prev ? prev.igUser || '' : ''), dir: 'in', body, ts: nowISO(), read: false, status: 'received' }, igSt, igSt.set && igSt.stage === 'follow' ? 'talk' : '')); if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
   if (p) { log(p, 'text', 'Instagram message received'); emit('message.received', p, { via: 'instagram' }); } return { matched: !!p };
 }
 /* ---------- email list and campaigns ---------- */

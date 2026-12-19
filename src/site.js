@@ -357,6 +357,15 @@ export function pagesOf(s) {
     Object.assign({ id: 'about', type: 'about' }, s.about || {}), { id: 'collections', type: 'packs', title: s.packsTitle }, { id: 'reviews', type: 'reviews', title: s.reviewsTitle, items: s.reviews }, { id: 'faq', type: 'faq', items: s.faq }, { id: 'contact', type: 'contact', title: c.title, text: c.text }] }];
 }
 
+/* The studio's own choice of fonts for the site: any Google Font, by name, for headings and for text. The name can only hold
+   letters, numbers and spaces, so it is safe inside the link and the style. The older Google address is used on purpose: it
+   sends whichever weights a font has and skips the ones it lacks, where the newer one fails on a weight a font lacks. */
+const fontName = v => { const n = String(v || '').trim().replace(/\s+/g, ' '); return /^[A-Za-z0-9 ]{2,50}$/.test(n) ? n : ''; };
+function ownFonts(s) {
+  const f = s.fonts || {}, head = fontName(f.head), body = fontName(f.body); if (!head && !body) return '';
+  const link = n => `<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=${n.replace(/ /g, '+')}:300,400,500,600,700,400italic&display=swap">`;
+  return '\n' + [...new Set([head, body].filter(Boolean))].map(link).join('\n') + `\n<style>html[data-t]:root{${head ? `--display:'${head}',Georgia,serif;` : ''}${body ? `--text:'${body}',system-ui,sans-serif;` : ''}}</style>`;
+}
 export function siteHtml(d, url, o) {
   o = o || {}; const pv = !!o.preview, s = d.site || {}, t = TEMPLATES[s.template] ? s.template : 'editorial', name = cut(d.name, 80) || 'Studio', SM = SAMPLE[t], pages = pagesOf(s), page = pages.find(p => p.slug === (o.page || '')); if (!page) return null;
   const base = o.base == null ? '' : o.base, href = p => (p.slug ? base + (o.sub || '/') + p.slug : base || '/'), place = cut(s.place, 80), hasContact = page.blocks.some(b => b.type === 'contact'), toForm = hasContact ? '#contact' : href(pages[0]) + '#contact';
@@ -428,7 +437,7 @@ export function siteHtml(d, url, o) {
 <meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">${firstPic ? `<meta property="og:image" content="${esc(new URL(firstPic.url, url).href)}">` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${[].concat(FONTS[t]).map(f => `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${f}&display=swap">`).join('\n')}
-<link rel="stylesheet" href="/css/site.css">${NEW5[t] ? '\n<link rel="stylesheet" href="/css/site5.css">' : ''}
+<link rel="stylesheet" href="/css/site.css">${NEW5[t] ? '\n<link rel="stylesheet" href="/css/site5.css">' : ''}${ownFonts(s)}
 <link rel="icon" href="/icon-192.png">
 ${pv ? '' : `<script type="application/ld+json">${ld}</script>`}
 </head>

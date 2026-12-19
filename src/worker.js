@@ -80,7 +80,9 @@ const MIGRATIONS = [
   { v: 11, sql: SITE_SQL3 },
   { v: 12, sql: GALLERY_SQL5 },
   // Which assistant a connection belongs to, and whether it may change things or only read.
-  { v: 13, sql: ['select 1'], columns: [['oauth_codes', 'mode', "text not null default 'full'"], ['oauth_codes', 'app', "text not null default 'Claude'"], ['oauth_tokens', 'mode', "text not null default 'full'"], ['oauth_tokens', 'app', "text not null default 'Claude'"]] }
+  { v: 13, sql: ['select 1'], columns: [['oauth_codes', 'mode', "text not null default 'full'"], ['oauth_codes', 'app', "text not null default 'Claude'"], ['oauth_tokens', 'mode', "text not null default 'full'"], ['oauth_tokens', 'app', "text not null default 'Claude'"]] },
+  // Audio, video and pictures attached to a text. Kept in pieces small enough for one database row each.
+  { v: 14, sql: [`create table if not exists text_media(id text primary key, studio_id text not null, type text not null, size integer not null default 0, created_at text not null default (${NOW}))`, 'create table if not exists text_media_chunks(media_id text not null, n integer not null, data blob not null, primary key (media_id, n))', 'create index if not exists text_media_studio on text_media(studio_id)'] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -201,6 +203,8 @@ async function studioCfg(studioId, have) {
     twilioSid: s.twilio_sid || '', twilioToken: s.twilio_token || '', twilioFrom: s.twilio_from || '', twilioWa: s.twilio_wa || '', twilio: !!(s.twilio_sid && s.twilio_token && s.twilio_from), hubLogins: s.hub_logins || '',
     metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '',
     manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook),
+    cfToken: s.cf_token || '', cfAccount: s.cf_account || '', registrar: !!(s.cf_token && s.cf_account),
+    sendblueKey: s.sendblue_key || '', sendblueSecret: s.sendblue_secret || '', sendblueFrom: s.sendblue_from || '', sendblueHook: s.sendblue_hook || '', sendblue: !!(s.sendblue_key && s.sendblue_secret && s.sendblue_from),
     hostIcs: Object.keys(s).filter(k => k.startsWith('hics_') && s[k]).reduce((o, k) => (o[k.slice(5)] = s[k], o), {}),
     ai: !!(s.ai_key && s.ai_provider), aiProvider: s.ai_provider || '', aiKey: s.ai_key || '', aiModel: s.ai_model || '' };
 }
@@ -471,17 +475,31 @@ async function deliverDms(api) {
 }
 /* ---------- text messages (the studio's own Twilio number) ---------- */
 const twilioUrl = () => VARS.TWILIO_API_URL || 'https://api.twilio.com';
+const sendblueUrl = () => VARS.SENDBLUE_API_URL || 'https://api.sendblue.co';
 const twilioAuth = cfg => 'Basic ' + Buffer.from(cfg.twilioSid + ':' + cfg.twilioToken).toString('base64');
 async function deliverTexts(api) {
   const list = api.call('textsOut()'); if (!list.length) return; const sid = api.studio.id;
   for (const t of list) {
     let r;
-    if (!api.cfg.twilio) r = { status: 'failed', error: 'Texting is not connected. Connect Twilio under Setup, Integrations.' };
+    if (t.via === 'sb') {
+      if (!api.cfg.sendblue) r = { status: 'failed', error: 'iMessage is not connected. Connect Sendblue under Setup, Integrations.' };
+      else {
+        const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, 'txt:' + t.id]); if (!mine) continue;
+        try {
+          const body = { number: t.to, from_number: api.cfg.sendblueFrom }; if (t.body) body.content = t.body; if (t.media) body.media_url = t.media;
+          const res = await fetch(sendblueUrl() + '/api/send-message', { method: 'POST', headers: { 'sb-api-key-id': api.cfg.sendblueKey, 'sb-api-secret-key': api.cfg.sendblueSecret, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          const j = await res.json().catch(() => ({})), bad = !res.ok || j.error_code || /^(ERROR|DECLINED)$/i.test(String(j.status || ''));
+          r = bad ? { status: 'failed', error: String(j.error_message || j.error_detail || j.message || 'Sendblue refused this message.').slice(0, 300) } : { status: 'sent', error: '' };
+        } catch (e) { r = { status: 'failed', error: 'Sendblue could not be reached.' }; }
+        await q('update sent set status=$1, error=$2 where studio_id=$3 and id=$4', [r.status, r.error, sid, 'txt:' + t.id]);
+      }
+    }
+    else if (!api.cfg.twilio) r = { status: 'failed', error: 'Texting is not connected. Connect Twilio under Setup, Integrations.' };
     else if (t.wa && !api.cfg.twilioWa) r = { status: 'failed', error: 'WhatsApp is not set up. Add your WhatsApp number under Setup, Integrations, Text messages.' };
     else {
       const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, 'txt:' + t.id]); if (!mine) continue;   // another run has this one
       try {
-        const res = await fetch(`${twilioUrl()}/2010-04-01/Accounts/${encodeURIComponent(api.cfg.twilioSid)}/Messages.json`, { method: 'POST', headers: { Authorization: twilioAuth(api.cfg), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(t.wa ? { To: 'whatsapp:' + t.to, From: 'whatsapp:' + api.cfg.twilioWa, Body: t.body } : { To: t.to, From: api.cfg.twilioFrom, Body: t.body }).toString() });
+        const res = await fetch(`${twilioUrl()}/2010-04-01/Accounts/${encodeURIComponent(api.cfg.twilioSid)}/Messages.json`, { method: 'POST', headers: { Authorization: twilioAuth(api.cfg), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(Object.assign(t.wa ? { To: 'whatsapp:' + t.to, From: 'whatsapp:' + api.cfg.twilioWa } : { To: t.to, From: api.cfg.twilioFrom }, t.body ? { Body: t.body } : {}, t.media ? { MediaUrl: t.media } : {})).toString() });
         const j = await res.json().catch(() => ({})); r = res.ok ? { status: 'sent', error: '' } : { status: 'failed', error: t.wa && (Number(j.code) === 63016 || /24.hour|window|template/i.test(String(j.message || ''))) ? 'WhatsApp only allows a reply within 24 hours of their last message.' : String(j.message || 'Twilio refused this text.').slice(0, 300) };
       } catch (e) { r = { status: 'failed', error: 'Twilio could not be reached.' }; }
       await q('update sent set status=$1, error=$2 where studio_id=$3 and id=$4', [r.status, r.error, sid, 'txt:' + t.id]);
@@ -707,8 +725,19 @@ app.post('/api/in/twilio/:studio', limit('twin', 240, 6e4), raw({ limit: 1e5 }),
   const want = crypto.createHmac('sha1', cfg.twilioToken).update(url + keys.map(k => k + form.get(k)).join('')).digest('base64'), given = String(req.get('x-twilio-signature') || '');
   if (given.length !== want.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want))) throw new HttpError(403, 'Bad signature.');
   if (form.get('AccountSid') !== cfg.twilioSid) throw new HttpError(403, 'Wrong account.');
-  await withStudio(sid, baseUrl(req), api => api.call('inboundText(a)', { from: form.get('From'), body: form.get('Body'), sid: form.get('MessageSid') }));
+  const media = []; for (let i = 0; i < Math.min(Number(form.get('NumMedia')) || 0, 4); i++) { const u = String(form.get('MediaUrl' + i) || ''); if (/^https:\/\//.test(u)) media.push({ url: u.slice(0, 600), type: String(form.get('MediaContentType' + i) || '').slice(0, 60) }); }
+  await withStudio(sid, baseUrl(req), api => api.call('inboundText(a)', { from: form.get('From'), body: form.get('Body'), sid: form.get('MessageSid'), media }));
   res.set('Content-Type', 'text/xml'); res.send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+}));
+// A message someone sent the studio's Sendblue number (iMessage, or a text when they are not on an iPhone). The address carries a long secret made when Sendblue was connected.
+app.post('/api/in/sendblue/:studio/:key', limit('sbin', 240, 6e4), raw({ limit: 6e4 }), wrap(async (req, res) => {
+  const sid = String(req.params.studio || ''), cfg = /^s[a-f0-9]{14}$/.test(sid) ? await studioCfg(sid).catch(() => null) : null; if (!cfg || !cfg.sendblue || !cfg.sendblueHook) throw new HttpError(404, 'Not connected.');
+  const given = Buffer.from(String(req.params.key || '')), want = Buffer.from(cfg.sendblueHook); if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(403, 'Wrong address.');
+  let j; try { j = JSON.parse(req.body.toString('utf8')); } catch (e) { throw new HttpError(400, 'That request could not be read.'); } if (!j || typeof j !== 'object' || Array.isArray(j)) throw new HttpError(400, 'That request could not be read.');
+  if (j.is_outbound === true || j.is_outbound === 'true') return res.json({ ok: true });   // a delivery update for one of ours
+  const mu = String(j.media_url || ''), media = /^https:\/\//.test(mu) ? [{ url: mu.slice(0, 600), type: '' }] : [];
+  await withStudio(sid, baseUrl(req), api => api.call('inboundText(a)', { from: String(j.number || j.from_number || ''), body: String(j.content || ''), sid: String(j.message_handle || ''), media, sb: true }));
+  res.json({ ok: true });
 }));
 // An Instagram message passed on by the studio's ManyChat ("External Request" step). The address itself carries a long secret made when ManyChat was connected.
 app.post('/api/in/manychat/:studio/:key', limit('mcin', 240, 6e4), raw({ limit: 6e4 }), wrap(async (req, res) => {
@@ -884,7 +913,7 @@ async function mePayload(req, cfgHave) {
   const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]]];
   if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]);
   const [[studio], brands, secretRows, hooks, keys, hookLog, team] = await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
-  const me = { studio, user: { email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
+  const me = { studio, user: { email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
   if (!isOwner) return me;
   me.update = await updateFor();
@@ -1140,6 +1169,63 @@ app.post('/api/connect/twilio', auth, owner, sameSite, limit('connect', 30, 36e5
   const r = await fetch(`${twilioUrl()}/2010-04-01/Accounts/${sid}.json`, { headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + token).toString('base64') } }).catch(() => null);
   if (!r || !r.ok) throw new HttpError(400, 'Twilio did not accept that Account SID and Auth Token. Check both and try again.');
   await putSecret(req.user.studio_id, 'twilio_sid', sid); await putSecret(req.user.studio_id, 'twilio_token', token); await putSecret(req.user.studio_id, 'twilio_from', from); res.json(await mePayload(req));
+}));
+/* Buying a domain without leaving Elevate. It is bought in the studio's own Cloudflare account, with a key the owner made there,
+   and Cloudflare charges the card on that account. The price is always read from Cloudflare here, right before buying, and the
+   purchase only goes ahead when it matches the price the owner was shown and agreed to. */
+const cfApi = () => VARS.CLOUDFLARE_API_URL || 'https://api.cloudflare.com/client/v4';
+async function cfReg(cfg, method, path, body) {
+  const r = await fetch(`${cfApi()}/accounts/${encodeURIComponent(cfg.cfAccount)}/registrar${path}`, { method, headers: { Authorization: 'Bearer ' + cfg.cfToken, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {}; if (!r || !r.ok || j.success === false) throw new HttpError(400, r && (r.status === 401 || r.status === 403) ? 'Cloudflare did not accept that key. Check the Account ID and that the key allows Registrar.' : String((((j.errors || [])[0]) || {}).message || 'Cloudflare could not be reached. Try again in a minute.').slice(0, 200));
+  return { status: r.status, result: j.result || {} };
+}
+const domOk = d => /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(d);
+const domRow = d => ({ name: String(d.name || ''), ok: d.registrable === true && d.tier !== 'premium', price: String((d.pricing || {}).registration_cost || ''), renew: String((d.pricing || {}).renewal_cost || ''), currency: String((d.pricing || {}).currency || 'USD'), why: d.tier === 'premium' ? 'premium' : String(d.reason || '') });
+app.post('/api/connect/registrar', auth, owner, sameSite, limit('connect', 30, 36e5), wrap(async (req, res) => {
+  const b = req.body || {}, account = String(b.account || '').trim(), token = String(b.token || '').trim(), sid = req.user.studio_id;
+  if (!/^[a-f0-9]{32}$/i.test(account)) throw new HttpError(400, 'The Account ID has 32 letters and numbers.'); if (token.length < 20 || token.length > 300 || /\s/.test(token)) throw new HttpError(400, 'Paste the whole API token from Cloudflare.');
+  await cfReg({ cfAccount: account, cfToken: token }, 'GET', '/domain-search?q=example&limit=1');
+  await putSecret(sid, 'cf_account', account); await putSecret(sid, 'cf_token', token); res.json(await mePayload(req));
+}));
+app.delete('/api/connect/registrar', auth, owner, sameSite, wrap(async (req, res) => { for (const k of ['cf_account', 'cf_token']) await putSecret(req.user.studio_id, k, ''); res.json(await mePayload(req)); }));
+app.post('/api/site/registrar/search', auth, owner, sameSite, limit('domfind', 60, 36e5), wrap(async (req, res) => {
+  const cfg = await studioCfg(req.user.studio_id), term = String((req.body || {}).q || '').trim().toLowerCase().slice(0, 80); if (!cfg.registrar) throw new HttpError(400, 'Connect your Cloudflare account first.'); if (term.length < 2) throw new HttpError(400, 'Type a name to look for.');
+  const found = ((await cfReg(cfg, 'GET', '/domain-search?limit=8&q=' + encodeURIComponent(term))).result.domains || []).map(domRow).filter(d => domOk(d.name)), names = [...new Set((domOk(term) ? [term] : []).concat(found.map(d => d.name)))].slice(0, 9);
+  const live = names.length ? ((await cfReg(cfg, 'POST', '/domain-check', { domains: names })).result.domains || []).map(domRow) : [];   // the search list can be out of date; this is the real answer
+  res.json({ domains: live.filter(d => domOk(d.name)) });
+}));
+app.post('/api/site/registrar/buy', auth, owner, sameSite, limit('dombuy', 6, 36e5), wrap(async (req, res) => {
+  const cfg = await studioCfg(req.user.studio_id), b = req.body || {}, name = String(b.domain || '').trim().toLowerCase(), agreed = String(b.price || ''); if (!cfg.registrar) throw new HttpError(400, 'Connect your Cloudflare account first.'); if (!domOk(name) || b.confirm !== true) throw new HttpError(400, 'Choose a domain and confirm the price.');
+  const now = ((await cfReg(cfg, 'POST', '/domain-check', { domains: [name] })).result.domains || []).map(domRow).find(d => d.name === name);
+  if (!now || !now.ok) throw new HttpError(400, 'That domain can no longer be bought here. Search again.'); if (!now.price || now.price !== agreed) throw new HttpError(409, `The price changed to ${now.price} ${now.currency}. Search again to see it.`);
+  const r = await cfReg(cfg, 'POST', '/registrations', { domain_name: name }), state = String(r.result.state || '');
+  if (state === 'failed' || state === 'blocked') throw new HttpError(400, String(((r.result.error || {}).message) || 'Cloudflare could not register that domain.').slice(0, 200));
+  res.json({ domain: name, state, done: state === 'succeeded', action: state === 'action_required' });
+}));
+// iMessage through the studio's own Sendblue account. Sendblue sends as iMessage to iPhones and as a text to everyone else.
+app.post('/api/connect/sendblue', auth, owner, sameSite, limit('connect', 30, 36e5), wrap(async (req, res) => {
+  const b = req.body || {}, key = String(b.key || '').trim(), secret = String(b.secret || '').trim(), from = String(b.from || '').replace(/[^\d+]/g, ''), sid = req.user.studio_id;
+  if (key.length < 8 || key.length > 200 || /\s/.test(key)) throw new HttpError(400, 'Paste the API Key ID from Sendblue.'); if (secret.length < 8 || secret.length > 200 || /\s/.test(secret)) throw new HttpError(400, 'Paste the API Secret Key from Sendblue.'); if (!/^\+\d{8,15}$/.test(from)) throw new HttpError(400, 'Type your Sendblue number with the country code, like +14235550123.');
+  const cfg = await studioCfg(sid); await putSecret(sid, 'sendblue_key', key); await putSecret(sid, 'sendblue_secret', secret); await putSecret(sid, 'sendblue_from', from); if (!cfg.sendblueHook) await putSecret(sid, 'sendblue_hook', crypto.randomBytes(24).toString('hex')); res.json(await mePayload(req));
+}));
+app.delete('/api/connect/sendblue', auth, owner, sameSite, wrap(async (req, res) => { for (const k of ['sendblue_key', 'sendblue_secret', 'sendblue_from', 'sendblue_hook']) await putSecret(req.user.studio_id, k, ''); res.json(await mePayload(req)); }));
+/* A voice message, video or picture to attach to a text. The phone company or Sendblue fetches it from its own long address,
+   which is why that address needs no login; it only ever serves audio, video and pictures. */
+const TM_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-caf', 'video/mp4', 'video/quicktime', 'image/jpeg', 'image/png', 'image/gif'], TM_MAX = 8e6, TM_QUOTA = 150e6, TM_PART = 1.5e6;
+app.post('/api/textmedia', auth, staff, sameSite, limit('tmup', 60, 36e5), raw({ limit: TM_MAX }), wrap(async (req, res) => {
+  const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), sid = req.user.studio_id; if (!TM_TYPES.includes(type)) throw new HttpError(400, 'Attach an audio file (MP3 or M4A), a video (MP4 or MOV) or a picture.');
+  if (!req.body || !req.body.length) throw new HttpError(400, 'That file was empty.');
+  const [u] = await q('select coalesce(sum(size), 0) as n from text_media where studio_id=$1', [sid]); if (Number(u.n) + req.body.length > TM_QUOTA) throw new HttpError(400, 'Your stored text attachments are full.');
+  const id = `${sid}.${rid(18)}`; await q('insert into text_media(id, studio_id, type, size) values($1,$2,$3,$4)', [id, sid, type, req.body.length]);
+  for (let n = 0, at = 0; at < req.body.length; n++, at += TM_PART) await q('insert into text_media_chunks(media_id, n, data) values($1,$2,$3)', [id, n, req.body.subarray(at, at + TM_PART)]);
+  res.json({ url: baseUrl(req) + '/api/public/tm/' + id, type, size: req.body.length });
+}));
+app.get('/api/public/tm/:id', limit('tmget', 600, 6e4), wrap(async (req, res) => {
+  if (!tokenOk(req.params.id)) throw new HttpError(404, 'Not found.'); const [m] = await q('select type, size from text_media where id=$1', [req.params.id]); if (!m || !TM_TYPES.includes(m.type)) throw new HttpError(404, 'Not found.');
+  const parts = await q('select data from text_media_chunks where media_id=$1 order by n', [req.params.id]), all = Buffer.concat(parts.map(p => Buffer.from(p.data instanceof ArrayBuffer ? new Uint8Array(p.data) : p.data)));
+  const rg = /^bytes=(\d*)-(\d*)$/.exec(String(req.get('range') || '')); res.set({ 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes', 'Content-Disposition': 'inline' });
+  if (rg && (rg[1] || rg[2])) { let a = rg[1] ? Number(rg[1]) : Math.max(0, all.length - Number(rg[2])), z = rg[1] && rg[2] ? Math.min(Number(rg[2]), all.length - 1) : all.length - 1; if (a > z || a >= all.length) { a = 0; z = all.length - 1; } res.status(206).set({ 'Content-Range': `bytes ${a}-${z}/${all.length}` }).sendBytes(all.subarray(a, z + 1), m.type); return; }
+  res.sendBytes(all, m.type);
 }));
 // The studio's WhatsApp sender number in the same Twilio account (optional).
 app.post('/api/connect/whatsapp', auth, owner, sameSite, wrap(async (req, res) => { const cfg = await studioCfg(req.user.studio_id), n = String((req.body || {}).number || '').replace(/^whatsapp:/i, '').replace(/[^\d+]/g, ''); if (!cfg.twilio) throw new HttpError(400, 'Connect Twilio first.'); if (n && !/^\+\d{8,15}$/.test(n)) throw new HttpError(400, 'Type the WhatsApp number with its country code, like +14235550123.'); await putSecret(req.user.studio_id, 'twilio_wa', n); res.json(await mePayload(req)); }));
