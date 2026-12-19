@@ -857,3 +857,23 @@ section it belongs to; do not bring tabs back.
 - **One-click install**: `npm run deploy` publishes, then `scripts/lock-keys.mjs --auto` makes the outside key if there is none.
   It never replaces a key. `.github/workflows/update-elevate.yml` in each studio's copy runs `scripts/apply-update.sh` from the
   newest version once a day. That script must keep leaving `wrangler.jsonc`, `CUSTOM.md`, `.github` and `docs` alone.
+
+## Messages, Instagram pipeline, text attachments, domains (2.45)
+
+- The menu group is "Messages": Emails, Texts, Instagram, Email list. The Instagram page (`VIEWS.instagram` in `public/js/extra.js`)
+  is a board of every Instagram conversation. Its stages are `IG_STAGES` in `public/js/engine.js`. A conversation's stage is kept on
+  its messages (`igStage`, `igFollow`, `igAt`): the newest one wins (`igState`), and each new message copies it forward (`igCarry`),
+  so trimming old messages never loses it. "Move to pipeline" is `dm.lead`: it makes a lead and links the conversation.
+- A text can carry one attachment (voice message, video, picture). The file is uploaded to `/api/textmedia` (tables `text_media`
+  and `text_media_chunks`) and served from `/api/public/tm/<id>`, which only ever sends audio, video or pictures. Twilio gets it as
+  `MediaUrl`, Sendblue as `media_url`. There is no record button in the app: the `Permissions-Policy` header turns the microphone
+  off, and that header must stay as it is unless the owner asks.
+- iMessage goes through the studio's own Sendblue account (`/api/connect/sendblue`, `t.via === 'sb'` in `deliverTexts`). Replies
+  come in at `/api/in/sendblue/<studio>/<secret>`.
+- Starting setups: `baseState()` is the wedding one; `otherSetup()` in `public/js/seed.js` swaps in the one for a business that
+  sells by application and a call. `applyKind` in `portal.js` only ever applies it to a studio with no real clients.
+- Tutorials: `TUTORIALS` in `public/js/portal.js`. Each has written steps and plays `/help/<id>.mp4` when that file exists.
+- Website fonts: `ownFonts` in `src/site.js` (any Google Font by name). Uploaded font files are not supported: the site's
+  Content-Security-Policy only allows fonts from Google, and that must not be loosened unless the owner asks.
+- Buying a domain: `/api/site/registrar/*` in `src/worker.js`, through the studio's own Cloudflare account. The price is read from
+  Cloudflare right before buying and must match what the owner agreed to. Never buy without `confirm: true` from the owner's click.
