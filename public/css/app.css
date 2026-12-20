@@ -1050,3 +1050,113 @@ html:root[data-theme="prism-light"] .wl-kind{background:#fff;border-color:#8f97a
 .tut-item{text-align:left;background:none;border:0;border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;color:var(--ink-2);cursor:pointer} .tut-item:hover{background:var(--surface-2)} .tut-item.on{background:var(--surface-2);color:var(--ink);font-weight:600}
 .tut-main h3{margin:0 0 10px} .tut-main .wl-video{margin-bottom:12px} .tut-steps li{margin-bottom:6px}
 @media (max-width:720px){.tut{grid-template-columns:1fr} .tut-list{flex-direction:row;overflow-x:auto;max-height:none;padding-bottom:6px} .tut-item{white-space:nowrap;flex:0 0 auto}}
+
+/* ================= 2.46: a simpler Elevate ================= */
+/* Ready for your OK: what Elevate prepared and is holding for a yes. */
+.home-ok{margin-bottom:var(--gap,16px);border-color:color-mix(in srgb,var(--accent) 30%,var(--glass-edge));background:linear-gradient(180deg,color-mix(in srgb,var(--accent-soft) 55%,transparent),transparent 70%),var(--glass-2)}
+.home-ok .card-head{align-items:flex-start}.home-ok .card-head p{margin-top:2px}
+.ok-row{gap:8px}.ok-row .btn{flex:none}.ok-row .grow{min-width:0}
+.ok-body{line-height:1.6;max-height:52vh;overflow:auto;padding:16px 18px;border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);font-size:15.5px}
+@media (max-width:720px){.ok-row{flex-wrap:wrap}.ok-row .grow{flex:1 0 100%}.ok-row .btn{flex:1}}
+/* The short menu: five pages, then "More", then Setup at the bottom. */
+.nav.short{flex:1 1 auto;min-height:0}
+.nav-fold{display:flex;align-items:center;gap:12px;width:100%;padding:12px;border:0;border-radius:var(--r-md);background:none;color:var(--muted);font:550 16.5px/1.2 var(--font-body);text-align:left;cursor:pointer}
+.nav-fold svg{flex:none}.nav-fold:hover{background:var(--surface-2);color:var(--ink)}
+.nav-chev{margin-left:auto;transition:transform .22s ease}.nav-fold.open .nav-chev{transform:rotate(90deg)}
+.nav-extra{display:grid;grid-template-rows:0fr;transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1)}.nav-extra.open{grid-template-rows:1fr}
+.nav-extra>div{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:4px}
+.nav-all{align-self:flex-start;margin:2px 0 8px 46px;padding:2px 0;border:0;background:none;color:var(--muted);font:500 12.5px/1.3 var(--font-body);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.nav-all:hover{color:var(--ink)}
+.nav.short a.nav-set{margin-top:auto}
+.subnav-more{padding:9px 16px;border-radius:var(--r-pill);border:1px dashed var(--line-2);background:transparent;color:var(--ink-2);font:600 14.5px/1.2 var(--font-body);cursor:pointer;white-space:nowrap}.subnav-more:hover{color:var(--ink);border-color:var(--ink-2)}
+.subnav.crumb{margin-bottom:10px}.subnav.crumb a{padding:4px 2px;background:none!important;border:0!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;color:var(--accent-text);font-weight:600;font-size:15px;gap:6px}
+@media (max-width:820px){.nav-fold,.nav-extra{display:none}.nav.short a.nav-set{margin-top:0}}
+@media (prefers-reduced-motion:reduce){.nav-extra,.nav-chev{transition:none}}
+/* Home, the short way: what needs you first, two charts, and the rest one press away. */
+.home-rest{margin-top:6px}.home-rest>summary{list-style:none;display:inline-flex;align-items:center;gap:8px;margin:6px 0 16px;padding:9px 18px;border-radius:var(--r-pill);border:1px dashed var(--line-2);color:var(--ink-2);font:600 14.5px/1.2 var(--font-body);cursor:pointer}
+.home-rest>summary::-webkit-details-marker{display:none}.home-rest>summary::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+.home-rest[open]>summary::after{transform:rotate(-135deg) translateY(-2px)}.home-rest>summary:hover{color:var(--ink);border-color:var(--ink-2)}
+@media (max-width:820px){.search input{padding-left:44px!important}}
+
+/* ---------- Neon, refined (2.46). Same colours, same glass. The type, the spacing and the buttons now match
+   the Elevate website: one calm sans, round buttons, more air. The other looks keep their own. ---------- */
+:root:not([data-theme]),[data-theme="prism-light"]{
+  --font-display:"Instrument Sans","Avenir Next","Segoe UI",system-ui,sans-serif;
+  --font-body:"Instrument Sans","Segoe UI",system-ui,-apple-system,sans-serif;
+  --h1:33px; --h2:20px; --display-weight:600; --display-track:-.028em;
+  --r-lg:28px; --r:22px; --r-md:14px; --r-sm:10px; --r-btn:999px;
+}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) :is(h1,h2,h3){font-stretch:94%}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .logo-word{font-family:"Sora","Instrument Sans",system-ui,sans-serif}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .content{padding:30px 36px 80px}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .page-head{margin-bottom:24px}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .page-head p{font-size:16px;color:var(--muted);margin-top:6px}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .btn{padding:10px 20px;font-weight:600;letter-spacing:-.005em}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .card{padding:22px 24px}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .nav a,:is(:root:not([data-theme]),[data-theme="prism-light"]) .nav-fold{font-size:16px;font-weight:500;letter-spacing:-.01em;padding:11px 12px}
+:is(:root:not([data-theme]),[data-theme="prism-light"]) .nav a.on{font-weight:600}
+@media (max-width:820px){:is(:root:not([data-theme]),[data-theme="prism-light"]) .content{padding:18px 16px 96px}:is(:root:not([data-theme]),[data-theme="prism-light"]) .card{padding:18px}:root:not([data-theme]),[data-theme="prism-light"]{--h1:27px}}
+/* Client pages: a slim progress bar for the booking steps, steps that stack on a phone, and the Elevate line. */
+.stepbar{margin:2px 0 20px}.stepbar-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:9px}
+.stepbar-top b{font:600 17px/1.2 var(--font-display);letter-spacing:-.015em}.stepbar-top span{font-size:13.5px;color:var(--muted);white-space:nowrap}
+.stepbar-track{display:flex;gap:6px}.stepbar-track i{flex:1;height:5px;border-radius:99px;background:var(--line-2);transition:background .3s}
+.stepbar-track i.done{background:var(--good)}.stepbar-track i.on{background:var(--btn-bg)}
+.made-with{display:block;width:max-content;margin:34px auto 8px;padding:8px 14px;border-radius:99px;font-size:12.5px;color:var(--muted);text-decoration:none;letter-spacing:.01em}
+.made-with b{font-weight:650;color:var(--ink-2)}.made-with:hover{color:var(--ink);background:var(--glass,transparent)}
+@media (max-width:600px){.public .todo{flex-wrap:wrap}.public .todo .grow{flex:1 1 0;min-width:0}.public .todo .btn{flex:1 0 100%;justify-content:center;margin-top:2px}}
+.tip{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}.tip-head{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
+.tip-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tip-own{display:flex;gap:8px;flex:1 1 200px;min-width:0}.tip-own .inp{flex:1;min-width:0}
+/* The day: sunset, golden hour and the forecast. */
+.light-top{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}.light-txt{flex:1 1 260px;min-width:0}.light-txt h2{font:650 19px/1.3 var(--font-display);letter-spacing:-.015em}.light-txt p{margin-top:3px}
+.light-form .inp{width:150px}.light-more{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.light-more summary{font-size:13.5px;color:var(--muted);cursor:pointer}
+.tl.tl-sun time,.tl.tl-sun b{color:var(--muted);font-weight:500}.tl.tl-sun b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--warn);vertical-align:1px}
+.vn-hero{margin-bottom:16px}.vn-h{font:650 18px/1.3 var(--font-display);margin:26px 0 8px}
+.vn-light{display:grid;gap:14px;padding:16px 0 4px}.vn-light span{display:block;font-size:13px;color:var(--muted)}.vn-light b{display:block;font-weight:600;line-height:1.4}.vn-light small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.check.grow{min-width:0}.check.grow>span{min-width:0;overflow-wrap:anywhere}
+/* Editing board: two small menus that fit their card, and a button that never spills out of it. */
+.pcard .row.nowrap>select.inp.sm{flex:1 1 0;min-width:0;width:auto;padding:6px 26px 6px 10px;font-size:13px;border-radius:10px;background-position:right 8px center;text-overflow:ellipsis}
+.pcard .btn.sm{max-width:100%;white-space:normal;text-align:center}
+.tbl td.wrap-less{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Cover Story and Trailhead on a light background: tick boxes, date pickers and scroll bars are drawn light too (they were drawn dark). */
+[data-theme="editorial"]:not([data-mode="dark"]),[data-theme="trail"]:not([data-mode="dark"]){color-scheme:light}
+/* Neon on a phone: the tab bar keeps its small labels (the larger menu text is for the side menu only). */
+@media (max-width:820px){:is(:root:not([data-theme]),[data-theme="prism-light"]) .nav a{font-size:11.5px;font-weight:600;letter-spacing:0;padding:7px 2px 5px}}
+.pcard .row.nowrap{flex-wrap:wrap}.pcard .row.nowrap>select.inp.sm{flex:1 1 118px}
+/* Builders: the settings panel shows one tab at a time. */
+.fb-tabs{display:flex;width:100%}.fb-tabs button{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fbx-card>.fbx-group:first-child span:empty{display:none}.fbx-card>.fbx-group:first-child{justify-content:flex-end}
+.fb-end{border-top:1px solid var(--line);padding-top:14px;margin-top:4px}
+.wfc-how{list-style:none;margin:6px 0 0;padding:0;font-size:14px;color:var(--ink-2);display:grid;gap:5px}.wfc-how b{font-weight:600;color:var(--ink)}
+.fb-pv-head .seg{flex:none}.fb-pv-head>span{min-width:0}
+/* Short dialogs: the fields most people skip sit under "More details". */
+.more-fields{border-top:1px solid var(--line);padding-top:10px}.more-fields>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:8px;padding:2px 0}
+.more-fields>summary::-webkit-details-marker{display:none}.more-fields>summary::before{content:"+";display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface-2);font-weight:500}
+.more-fields[open]>summary::before{content:"–"}.more-fields>.fgrid{margin-top:12px}
+.task-title{text-align:left;color:inherit;display:block}.task-title:hover b{text-decoration:underline}
+/* Store sections: a clear title, its count on the right, and a chevron that turns. */
+.site-row{padding:0}.site-row>summary{display:flex;align-items:center;gap:12px;padding:18px 22px;cursor:pointer;list-style:none;font-size:16px}.site-row>summary::-webkit-details-marker{display:none}
+.site-row>summary .small{margin-left:auto}.site-row>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .2s;margin-left:4px}
+.site-row[open]>summary::after{transform:rotate(-135deg)}.site-row>.site-body{padding:0 22px 20px}
+/* Client pages: straight to the signature, and what is due first on an invoice. */
+.sign-jump{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 0 14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+@media (max-width:600px){.public .sign-form .btn.primary,.public .doc .card .btn.primary{width:100%;justify-content:center}}
+.cn-h{font:650 15px/1.3 var(--font-body);color:var(--muted);margin:18px 0 2px}.cn-list>.cn-h:first-child{margin-top:0}
+/* A settings window in parts: only the chosen part shows. */
+#site-form>section{display:none}#site-form[data-tab=page]>section[data-t=page],#site-form[data-tab=look]>section[data-t=look],#site-form[data-tab=domain]>section[data-t=domain]{display:flex}
+#gal-win[data-tab]>[data-gt]{display:none}#gal-win[data-tab=photos]>[data-gt=photos],#gal-win[data-tab=settings]>[data-gt=settings],#gal-win[data-tab=people]>[data-gt=people]{display:flex}
+.gal-set>summary{display:none}
+.kpi.kpi-wide{grid-column:1/-1;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}.kpi.kpi-wide b{font-size:22px}.kpi.kpi-wide::before{display:none}
+.nf-h{font:650 24px/1.25 var(--font-display);letter-spacing:-.02em;margin:0 0 8px}
+.start-foot{margin-top:12px}.first-day .home-hero{grid-template-columns:1fr}.first-day .card.start{margin-bottom:14px}
+.note.warn{border-style:solid;border-color:color-mix(in srgb,var(--warn) 55%,transparent);background:color-mix(in srgb,var(--warn) 9%,var(--surface))} .note.warn b{display:block;color:var(--ink);margin-bottom:2px}
+.pill.ex{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--ink);font-weight:600;font-size:11.5px;vertical-align:middle;margin-left:6px}
+.ask{display:grid;grid-template-columns:1fr minmax(220px,300px);gap:18px;align-items:center;border:1px solid var(--line);border-radius:var(--r-md);padding:16px;background:var(--surface-2)} .ask-steps>b{display:block;margin-bottom:2px} .ask .howto{margin:10px 0 10px 0;padding-left:20px} .ask-say{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap} .ask-say code{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:14px}
+.ask-pic{width:100%;height:auto} .ap-win{fill:var(--surface);stroke:var(--line)} .ap-dot{fill:var(--line)} .ap-line{stroke:var(--line)} .ap-t{font:600 11px var(--font,inherit);fill:var(--ink-2)} .ap-chip{fill:var(--surface-2);stroke:var(--line)} .ap-ico{fill:none;stroke:var(--ink-2);stroke-width:1.4;stroke-linejoin:round} .ap-s{font:600 11px var(--font,inherit);fill:var(--ink)} .ap-n{font:700 10px var(--font,inherit);fill:var(--ink-2)} .ap-box{fill:var(--surface);stroke:var(--c1,var(--ink));stroke-width:1.5} .ap-say{font:500 13px var(--font,inherit);fill:var(--ink)} .ap-go{fill:var(--c1,var(--ink))} .ap-arrow{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:720px){.ask{grid-template-columns:1fr}.ask-pic{max-width:320px}}
+.quiet-card{margin-top:16px} .quiet-card .row{margin-top:10px;flex-wrap:wrap}
+.hours-need{outline:2px solid color-mix(in srgb,var(--warn) 60%,transparent);outline-offset:2px} .note.warn .btn{margin-left:6px}
+.cmd-how{display:block;font-weight:400} .do-list{max-height:46vh;overflow:auto} .do-list .item{width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit}
+.mf{display:inline-block;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--c1,var(--accent)) 14%,transparent);color:var(--ink);font-size:.92em;font-weight:600;line-height:1.5;white-space:nowrap;user-select:all;cursor:default;border:1px solid color-mix(in srgb,var(--c1,var(--accent)) 30%,transparent)} .rt-ed .mf{margin:0 1px}
+.mf-row{margin-top:10px;display:grid;gap:6px} .mf-picks{display:flex;flex-wrap:wrap;gap:6px} button.mf-add{font:inherit;font-size:13px;font-weight:600;cursor:pointer} button.mf-add:hover{background:color-mix(in srgb,var(--c1,var(--accent)) 24%,transparent)}
+.note.warn>span>.btn{display:flex;margin:10px 0 0;width:max-content}
+.mf-line{min-height:44px;display:block;white-space:nowrap;overflow:hidden;line-height:1.7;padding-top:8px;padding-bottom:8px} .mf-line br{display:none} .card .small .mf{font-size:.9em;padding:0 6px}
+@media(max-width:600px){.et-main{flex-direction:column;align-items:stretch;gap:10px}}
