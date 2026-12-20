@@ -39,12 +39,14 @@ function salesStats(k) {
   const leads = S.projects.filter(p => inP(p.created)), booked = S.projects.filter(p => p.bookedAt && inP(p.bookedAt));
   const live = S.appts.filter(a => a.status !== 'cancelled'), calls = live.filter(a => inP(a.start)), past = calls.filter(a => a.outcome || a.start.slice(0, 10) < td), cancelled = S.appts.filter(a => a.status === 'cancelled' && inP(a.start)).length;
   const showed = past.filter(a => a.outcome === 'showed'), marked = past.filter(a => a.outcome === 'showed' || a.outcome === 'noshow').length + cancelled, withCall = new Set(live.filter(a => a.projectId).map(a => a.projectId));
-  const closed = showed.filter(a => { const p = proj(a.projectId); return p && p.bookedAt; }).length, replied = leads.filter(p => p.firstResponseAt).length, called = leads.filter(p => withCall.has(p.id)).length, won = leads.filter(p => p.bookedAt).length;
+  // Calls that never went through the scheduler (booked elsewhere before an import, or a card moved by hand) count too, by what the stages say.
+  const sc = stageCalls(), scAll = new Set(sc.map(x => x.projectId)), scIn = sc.filter(x => inP(x.start)), scShow = scIn.filter(x => x.outcome === 'showed'), scMark = scIn.filter(x => x.outcome).length;
+  const closed = showed.filter(a => { const p = proj(a.projectId); return p && p.bookedAt; }).length + scShow.filter(x => x.won).length, replied = leads.filter(p => p.firstResponseAt).length, called = leads.filter(p => withCall.has(p.id) || scAll.has(p.id)).length, won = leads.filter(p => p.bookedAt).length;
   const byType = {}; booked.forEach(p => { const t = p.type || 'Other'; byType[t] = (byType[t] || 0) + 1; });
-  const value = booked.reduce((s, p) => s + projMoney(p).total, 0);
+  const value = booked.reduce((s, p) => s + (projMoney(p).total || p.estValue || 0), 0), nShow = showed.length + scShow.length, nMark = marked + scMark;
   return { leads: leads.length, booked: booked.length, byType, value, cash: payments().filter(x => inP(x.ts)).reduce((s, x) => s + x.amount, 0),
-    replied, replyRate: pct(replied, leads.length), called, callRate: pct(called, leads.length), calls: calls.length, marked, showed: showed.length, showRate: pct(showed.length, marked), unmarked: past.length - (marked - cancelled),
-    closed, closeRate: pct(closed, showed.length), won, leadRate: pct(won, leads.length), oneIn: won ? Math.round(leads.length / won * 10) / 10 : null };
+    replied, replyRate: pct(replied, leads.length), called, callRate: pct(called, leads.length), calls: calls.length + scIn.length, marked: nMark, showed: nShow, showRate: pct(nShow, nMark), unmarked: past.length - (marked - cancelled),
+    closed, closeRate: pct(closed, nShow), won, leadRate: pct(won, leads.length), oneIn: won ? Math.round(leads.length / won * 10) / 10 : null };
 }
 function statsBlock(link) {
   const k = S.settings.meta.period || 'd30', s = salesStats(k), m = metrics(), pc = v => (v == null ? '—' : v + '%');
@@ -176,7 +178,7 @@ VIEWS.dashboard = () => {
   // How many leads become bookings, as a ring, with how fast the first reply usually is.
   const rate = m.bookRate == null ? null : Math.round(m.bookRate * 100), mins = m.medianResp, reply = mins == null ? 'No replies yet' : mins < 60 ? `${Math.max(1, Math.round(mins))} min` : mins < 1440 ? `${Math.floor(mins / 60)}h ${Math.round(mins % 60)}m` : `${Math.round(mins / 1440)} day${Math.round(mins / 1440) === 1 ? '' : 's'}`;
   const rateCard = `<div class="card home-viz" data-dash="rate"><div class="card-head"><h2>Leads who book</h2></div><div class="home-ring"><svg viewBox="0 0 120 120" role="img" aria-label="${rate == null ? 'No leads decided yet' : rate + ' percent of leads book'}"><circle cx="60" cy="60" r="50" class="hr-track"/><circle cx="60" cy="60" r="50" class="hr-fill" pathLength="100" style="--p:${rate || 0}" transform="rotate(-90 60 60)"/><text x="60" y="58" text-anchor="middle" class="hr-num">${rate == null ? '—' : rate + '%'}</text><text x="60" y="76" text-anchor="middle" class="hr-sub">book</text></svg>
-    <div class="stack tight"><div><span class="small muted">Out of</span><div class="num"><b>${m.decided}</b> lead${m.decided === 1 ? '' : 's'} this year</div></div><div><span class="small muted">Your usual first reply</span><div class="num"><b>${reply}</b></div></div></div></div><div class="hr-steps" aria-label="This month, step by step"><span class="small muted">This month</span>${(() => { const sm = salesStats('month'), rows = [['New leads', sm.leads], ['Booked a call', sm.called], ['Showed up', sm.showed], ['Booked', sm.won]], top = Math.max(1, ...rows.map(r => r[1])); return rows.map((r, i) => `<div class="hf-row"><span>${r[0]}</span><div class="hf-bar"><i style="--w:${Math.max(r[1] ? 4 : 0, Math.round(r[1] / top * 100))}%;--d:${i * 60}ms"></i></div><b class="num">${r[1]}</b></div>`).join(''); })()}</div></div>`;
+    <div class="stack tight"><div><span class="small muted">Out of</span><div class="num"><b>${m.decided}</b> lead${m.decided === 1 ? '' : 's'} this year</div></div><div><span class="small muted">Your usual first reply</span><div class="num"><b>${reply}</b></div></div></div></div><div class="hr-steps" aria-label="This month, step by step"><span class="small muted">This month</span>${(() => { const sm = salesStats('month'), rows = [['New leads', sm.leads], ['Booked a call', sm.called], ['Showed up', sm.showed], [kw('Booked', 'Closed'), sm.won]], top = Math.max(1, ...rows.map(r => r[1])); return rows.map((r, i) => `<div class="hf-row"><span>${r[0]}</span><div class="hf-bar"><i style="--w:${Math.max(r[1] ? 4 : 0, Math.round(r[1] / top * 100))}%;--d:${i * 60}ms"></i></div><b class="num">${r[1]}</b></div>`).join(''); })()}</div></div>`;
   // Where every active lead and client stands, stage by stage.
   const act = activeProjects(), stages = stagesShown().map(st => { const ps = act.filter(p => p.stage === st.id); return { name: st.name, n: ps.length, v: ps.reduce((t, p) => t + projMoney(p).total, 0) }; }), smax = Math.max(1, ...stages.map(x => x.n));
   const funnel = `<a class="card home-viz home-funnel" data-dash="funnel" href="#pipeline" data-act="go" data-to="pipeline"><div class="card-head"><h2>Pipeline</h2><span class="small muted">${act.length} active</span></div>${stages.slice(0, 9).map((x, i) => `<div class="hf-row"><span>${esc(x.name)}</span><div class="hf-bar"><i style="--w:${Math.max(x.n ? 4 : 0, Math.round(x.n / smax * 100))}%;--d:${i * 60}ms"></i></div><b class="num">${x.n}</b><em class="num">${x.v ? money(x.v) : ''}</em></div>`).join('')}</a>`;
@@ -315,7 +317,7 @@ function inPipe(p, pl) {
   if (pl.own || S.forms.some(f => f.pipe === pl.id) || S.projects.some(x => x.pipe === pl.id)) return false;   // a pipeline that forms send to holds only its own leads
   return (!(pl.types || []).length || pl.types.includes(p.type || 'Other')) && (!pl.team || (p.team || []).includes(pl.team));
 }
-CHG['proj.pipe'] = (v, d) => { const p = proj(d.id); if (!p) return; reachNote(p, p.stage); if (p.pipe && p.pipe !== v && !(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); if (v) p.pipe = v; else delete p.pipe; const pl = pipeOf(p), ok = stagesIn(pl); if (!ok.some(x => x.id === p.stage)) { const f1 = ok.find(x => x.kind === 'lead') || ok[0]; if (f1) p.stage = f1.id; } toast('Pipeline changed'); commit(); };
+CHG['proj.pipe'] = (v, d) => { const p = proj(d.id); if (!p) return; reachNote(p, p.stage, p.stageAt); if (p.pipe && p.pipe !== v && !(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); if (v) p.pipe = v; else delete p.pipe; const pl = pipeOf(p), ok = stagesIn(pl); if (!ok.some(x => x.id === p.stage)) { const f1 = ok.find(x => x.kind === 'lead') || ok[0]; if (f1) p.stage = f1.id; } toast('Pipeline changed'); commit(); };
 function pipeNow() { const all = pipesNow(); return all.find(x => x.id === S.settings.meta.pipe) || all[0]; }
 // The stages one pipeline shows, under that pipeline's own names. A stage made inside a pipeline ("only") shows in that pipeline alone.
 const pipeOf = p => (S.settings.pipelines || []).find(x => x.id === (p && p.pipe)) || null;
@@ -462,7 +464,7 @@ ACT['pipe.view'] = d => { if (d.v === 'board' || d.v === 'list') { S.settings.me
 /* ---------- leads: the same records as the pipeline, as one sortable table ---------- */
 const LEAD_COLS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['date', 'Event date'], ['venue', 'Location'], ['stage', 'Stage'], ['source', 'Source'], ['value', 'Value'], ['created', 'Came in'], ['last', 'Last contact']];
 const trackText = p => Object.keys(p.tracking || {}).map(k => k + '=' + p.tracking[k]).join('; ');
-const LEAD_SHOW = [['leads', 'Leads (not booked)'], ['clients', 'Booked clients'], ['lost', 'Lost'], ['all', 'All']];
+const LEAD_SHOW = [['leads', 'Leads (not booked)'], ['clients', 'Booked clients'], ['lost', 'Lost'], ['all', 'All']];   // a business that is not weddings reads "not closed" and "Clients" (KIND_SAY)
 function leadRows() {
   const f = V.lf, q = (f.q || '').trim().toLowerCase(), last = {};
   S.messages.forEach(m => { if (m.projectId && (m.status === 'sent' || m.status === 'received') && m.ts > (last[m.projectId] || '')) last[m.projectId] = m.ts; });
@@ -485,26 +487,77 @@ const LEAD_CELL = {
 };
 function leadBody(rows) {
   const cols = leadColsNow();
-  return rows.map(r => `<tr class="click" data-act="go" data-to="project-${r.p.id}">${cols.map(([k]) => (LEAD_CELL[k] ? LEAD_CELL[k](r) : `<td>${esc(cfVal(r.p, k) || '—')}</td>`)).join('')}</tr>`).join('')
-    || `<tr><td colspan="${cols.length}">${empty('No records match', 'Change the filters, or add a lead.')}</td></tr>`;
+  const sel = leadSel();
+  return rows.map(r => `<tr class="click${sel.has(r.p.id) ? ' picked' : ''}" data-act="go" data-to="project-${r.p.id}"><td class="pick"><input type="checkbox" class="lead-pick" data-id="${r.p.id}" ${sel.has(r.p.id) ? 'checked' : ''} aria-label="Pick ${esc(r.name)}"></td>${cols.map(([k]) => (LEAD_CELL[k] ? LEAD_CELL[k](r) : `<td>${esc(cfVal(r.p, k) || '—')}</td>`)).join('')}</tr>`).join('')
+    || `<tr><td colspan="${cols.length + 1}">${empty('No records match', 'Change the filters, or add a lead.')}</td></tr>`;
 }
+/* ---------- doing one thing to many leads ----------
+   Tick rows (hold Shift to tick a run of them, or tick the box in the heading for every row shown), then choose what to do.
+   Everything done in bulk is quiet: nobody is emailed and no workflow starts. */
+const leadSel = () => (V.lsel = V.lsel || new Set());
+const leadPicked = () => [...leadSel()].map(id => proj(id)).filter(Boolean);
+function leadBulkBar() {
+  const ps = leadPicked(), n = ps.length; if (!n) return ''; const off = ps.filter(p => p.noAuto).length;
+  return `<div class="bulk" role="region" aria-label="Actions for the rows you ticked"><b id="lead-picked">${n} picked</b>
+    <select class="inp" style="width:auto" data-chg="leads.bulkStage" id="bulk-stage" aria-label="Move to a stage"><option value="">Move to…</option>${opts(stageOpts(''), '')}</select>
+    <select class="inp" style="width:auto" data-chg="leads.bulkSrc" id="bulk-src" aria-label="Set the lead source"><option value="">Set source…</option>${opts(S.settings.sources, '')}</select>
+    ${off ? `<button class="btn sm" data-act="leads.bulk" data-do="autoOn" id="bulk-auto">Turn automatic emails on${off < n ? ' (' + off + ')' : ''}</button>` : `<button class="btn sm" data-act="leads.bulk" data-do="autoOff" id="bulk-auto">Turn automatic emails off</button>`}
+    <button class="btn sm" data-act="leads.bulk" data-do="csv">Export</button><button class="btn sm" data-act="leads.bulk" data-do="lost">Mark lost</button><button class="btn sm danger" data-act="leads.bulk" data-do="del" id="bulk-del">Delete</button>
+    <button class="btn sm ghost" data-act="leads.pickNone">Clear</button></div>`;
+}
+function leadBulkDraw() {
+  const host = $('#lead-bulk'); if (host) host.innerHTML = leadBulkBar(); const all = $('#lead-all'), boxes = document.querySelectorAll('#lead-body input.lead-pick'), on = [...boxes].filter(b => b.checked).length;
+  if (all) { all.checked = boxes.length > 0 && on === boxes.length; all.indeterminate = on > 0 && on < boxes.length; }
+}
+let leadLast = null;
+if (typeof document !== 'undefined') document.addEventListener('click', e => {
+  const cb = e.target.closest && e.target.closest('input.lead-pick, #lead-all'); if (!cb) return; const sel = leadSel(), boxes = [...document.querySelectorAll('#lead-body input.lead-pick')], set = (b, v) => { b.checked = v; b.closest('tr').classList.toggle('picked', v); if (v) sel.add(b.dataset.id); else sel.delete(b.dataset.id); };
+  if (cb.id === 'lead-all') { boxes.forEach(b => set(b, cb.checked)); leadLast = null; }
+  else { const i = boxes.indexOf(cb); if (e.shiftKey && leadLast != null && leadLast !== i && boxes[leadLast]) { for (let n = Math.min(i, leadLast); n <= Math.max(i, leadLast); n++) set(boxes[n], cb.checked); } else set(cb, cb.checked); leadLast = i; }
+  leadBulkDraw();
+});
+ACT['leads.pickNone'] = () => { leadSel().clear(); render(); };
+// Removes one lead and everything that hangs off it.
+function projRemove(id) { if (HOSTED && typeof filesPurge === 'function') filesPurge(id);['invoices', 'contracts', 'proposals', 'formSends', 'messages', 'tasks', 'runs', 'appts', 'time'].forEach(k => S[k] = S[k].filter(x => x.projectId !== id)); S.projects = S.projects.filter(p => p.id !== id); }
+CHG['leads.bulkStage'] = v => { if (!v) return; const ps = leadPicked(), st = S.settings.stages.find(x => x.id === v), lost = ps.filter(p => p.status === 'lost').length; if (!st || !ps.length) return;
+  confirmModal(`Move ${ps.length} to ${st.name}`, `They move quietly: nobody is emailed and no workflow starts.${lost && st.role !== 'lost' ? ` ${lost} of them ${lost === 1 ? 'is' : 'are'} marked lost and ${lost === 1 ? 'becomes' : 'become'} active again.` : ''}`, 'leads.bulk2', { do: 'stage', to: v }, 'Move ' + ps.length); };
+CHG['leads.bulkSrc'] = v => { if (!v) return; const ps = leadPicked(); ps.forEach(p => { p.source = v; }); toast(`Source set to ${v} for ${ps.length}`); commit(); };
+ACT['leads.bulk'] = d => {
+  const ps = leadPicked(), n = ps.length, td = today(); if (!n) return;
+  if (d.do === 'csv') { const ids = leadSel(), rows = leadRows().filter(r => ids.has(r.p.id)); return saveSheet('leads', ([LEAD_COLS.map(c => c[1]).concat(czFields().map(f => f.label), ['Ad tracking'])].concat(rows.map(r => [r.name, r.email, r.phone, r.date, r.venue, r.stage, r.source, r.value || '', r.created, r.last].concat(czFields().map(f => cfVal(r.p, f.id)), [trackText(r.p)]))))); }
+  if (d.do === 'autoOn') { const off = ps.filter(p => p.noAuto), late = (S.settings.reminders || {}).on ? off.filter(p => p.status === 'active' && S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && i.schedule.some(x => !x.paidAt && x.due && x.due < td))).length : 0;
+    return confirmModal(`Turn automatic emails on for ${off.length}`, `From now on they get your workflows, call reminders and payment reminders, like anyone you add yourself. Nothing is sent for what has already happened.${late ? ` One thing to know: ${late} of them ${late === 1 ? 'has' : 'have'} a payment that is overdue, and will get your overdue reminder.` : ''}`, 'leads.bulk2', { do: 'autoOn' }, 'Turn on'); }
+  if (d.do === 'autoOff') return confirmModal(`Turn automatic emails off for ${n}`, 'No workflow starts for them and no reminder is sent until you turn this back on. Workflows already running for them stop.', 'leads.bulk2', { do: 'autoOff' }, 'Turn off');
+  if (d.do === 'lost') { const live = ps.filter(p => p.status !== 'lost').length; return confirmModal(`Mark ${live} as lost`, 'Workflows running for them stop. You can reopen any of them later.', 'leads.bulk2', { do: 'lost' }, 'Mark lost'); }
+  if (d.do === 'del') { const paid = ps.filter(p => projMoney(p).paid > 0).length; return confirmModal(`Delete ${n} ${n === 1 ? 'lead' : 'leads'}`, `This deletes ${n === 1 ? 'it' : 'them'} with ${n === 1 ? 'its' : 'their'} invoices, contracts, proposals, emails and tasks. It cannot be undone.${paid ? ` ${paid} of them ${paid === 1 ? 'has' : 'have'} payments recorded.` : ''}`, 'leads.bulk2', { do: 'del' }, 'Delete ' + n); }
+};
+ACT['leads.bulk2'] = d => {
+  const ps = leadPicked(), n = ps.length, own = id => (S.settings.pipelines || []).some(x => x.id === id); let said = '';
+  if (d.do === 'stage') { const st = S.settings.stages.find(x => x.id === d.to); if (st) ps.forEach(p => { if (st.only && p.pipe !== st.only) { reachNote(p, p.stage, p.stageAt); p.pipe = st.only; } else if (!st.only && p.pipe && own(p.pipe)) { reachNote(p, p.stage, p.stageAt); delete p.pipe; } if (p.status === 'lost' && st.role !== 'lost') { p.status = 'active'; p.lostReason = ''; } setStage(p, st.id, { silent: true }); }); said = `${n} moved to ${st ? st.name : ''}`; }
+  else if (d.do === 'autoOn') { const off = ps.filter(p => p.noAuto); off.forEach(p => { delete p.noAuto; }); said = `Automatic emails are on for ${off.length}`; }
+  else if (d.do === 'autoOff') { ps.forEach(p => { p.noAuto = true; S.runs.forEach(r => { if (r.projectId === p.id && r.status === 'active') r.status = 'stopped'; }); }); said = `Automatic emails are off for ${n}`; }
+  else if (d.do === 'lost') { const live = ps.filter(p => p.status !== 'lost'); live.forEach(p => markLost(p, '')); said = `${live.length} marked lost`; }
+  else if (d.do === 'del') { ps.forEach(p => projRemove(p.id)); said = `${n} deleted`; }
+  closeModal(); leadSel().clear(); toast(said); commit();
+};
 VIEWS.leads = () => {
-  const f = V.lf, rows = leadRows();
-  return `<div class="page-head"><div><h1>Leads</h1><p>Every lead and client in one table. Select a column heading to sort.</p></div>
+  const f = V.lf, rows = leadRows(); { const vis = new Set(rows.map(r => r.p.id)), sel = leadSel(); [...sel].forEach(id => { if (!vis.has(id)) sel.delete(id); }); }   // a tick only counts while its row is on screen
+  return `<div class="page-head"><div><h1>Leads</h1><p>Every lead and client in one table. Select a column heading to sort. Tick rows to change many at once.</p></div>
     <div class="row"><button class="btn" data-act="imp.open">Import</button><button class="btn" data-act="leads.csv">Export CSV</button></div></div>
   <div class="row" style="margin-bottom:14px"><input class="inp" id="lead-q" type="search" style="width:240px;max-width:100%" placeholder="Search this table" aria-label="Search this table" value="${esc(f.q || '')}" autocomplete="off">
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="show" aria-label="Show">${opts(LEAD_SHOW, f.show)}</select>
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="stage" aria-label="Filter by stage"><option value="">All stages</option>${opts(stageOpts(f.stage), f.stage)}</select>
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="src" aria-label="Filter by source"><option value="">All sources</option>${opts(S.settings.sources, f.src)}</select>
     <span class="small muted" id="lead-count">${leadCount(rows.length)}</span></div>
-  <div class="card flush"><div class="tblwrap"><table class="tbl"><thead><tr>${leadColsNow().map(([k, l]) => `<th class="${k === 'value' ? 'num' : ''}" aria-sort="${f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sort ${f.sort === k ? 'on' : ''}" data-act="leads.sort" data-k="${k}">${l}<span aria-hidden="true">${f.sort === k ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</span></button></th>`).join('')}</tr></thead>
+  <div id="lead-bulk">${leadBulkBar()}</div>
+  <div class="card flush"><div class="tblwrap"><table class="tbl"><thead><tr><th class="pick"><input type="checkbox" id="lead-all" aria-label="Pick every row shown" ${rows.length && rows.every(r => leadSel().has(r.p.id)) ? 'checked' : ''}></th>${leadColsNow().map(([k, l]) => `<th class="${k === 'value' ? 'num' : ''}" aria-sort="${f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sort ${f.sort === k ? 'on' : ''}" data-act="leads.sort" data-k="${k}">${l}<span aria-hidden="true">${f.sort === k ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</span></button></th>`).join('')}</tr></thead>
     <tbody id="lead-body">${leadBody(rows)}</tbody></table></div></div>`;
 };
 ACT['leads.sort'] = d => { const f = V.lf; if (f.sort === d.k) f.dir = -f.dir; else { f.sort = d.k; f.dir = d.k === 'created' || d.k === 'last' || d.k === 'value' ? -1 : 1; } render(); };
 CHG['leads.filter'] = (v, d) => { V.lf[d.k] = v; if (d.k === 'show') V.lf.stage = ''; render(); };
 ACT['leads.csv'] = () => saveSheet('leads', ([LEAD_COLS.map(c => c[1]).concat(czFields().map(f => f.label), ['Ad tracking'])].concat(leadRows().map(r => [r.name, r.email, r.phone, r.date, r.venue, r.stage, r.source, r.value || '', r.created, r.last].concat(czFields().map(f => cfVal(r.p, f.id)), [trackText(r.p)])))));
 // Typing in the table's search box redraws only the rows, so the box keeps its focus.
-document.addEventListener('input', e => { if (e.target.id !== 'lead-q') return; V.lf.q = e.target.value; const rows = leadRows(), b = $('#lead-body'); if (b) b.innerHTML = leadBody(rows); const n = $('#lead-count'); if (n) n.textContent = leadCount(rows.length); });
+document.addEventListener('input', e => { if (e.target.id !== 'lead-q') return; V.lf.q = e.target.value; const rows = leadRows(), b = $('#lead-body'), vis = new Set(rows.map(r => r.p.id)), sel = leadSel(); [...sel].forEach(id => { if (!vis.has(id)) sel.delete(id); }); if (b) b.innerHTML = leadBody(rows); const n = $('#lead-count'); if (n) n.textContent = leadCount(rows.length); leadBulkDraw(); });
 CHG['pipe.filter'] = (v, d) => { V.f[d.k] = v; render(); };
 let dragId = null;
 // Every column is the same width. Drag the edge of any column to make them all wider or narrower; the width is remembered.
@@ -575,7 +628,7 @@ VIEWS.project = () => {
     <div class="row proj-acts">${reachBtns(p, c)}<button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>
       <button class="btn" data-act="proj.more" data-id="${p.id}">More</button></div></div>
   ${tracker(p)}
-  ${p.noAuto ? `<div class="note" style="margin-bottom:12px"><b>Imported.</b> Automatic emails, workflows and payment reminders are off for this one. <button class="btn sm" data-act="proj.autoOn" data-id="${p.id}">Turn them on</button></div>` : ''}
+  ${p.noAuto ? `<p class="small muted auto-off" id="auto-off">Automatic emails and workflows are off for this ${stage(p.stage).kind === 'lead' ? 'lead' : 'client'}${p.imp ? ', because it was imported' : ''}. <button type="button" class="linkbtn" data-act="proj.autoOn" data-id="${p.id}">Turn them on</button></p>` : ''}
   ${conf.length && stage(p.stage).kind === 'lead' ? `<div class="note" style="margin-bottom:12px;border-color:var(--warn);color:var(--warn)"><b>Date already taken.</b> You have ${esc(conf.map(o => coupleName(contactOf(o))).join(', '))} booked on ${esc(fmtD(p.eventDate))}.</div>` : ''}
   <div class="tabs" role="tablist">${tabsNow().map(([k, l]) => `<button role="tab" aria-selected="${V.tab === k}" class="${V.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
   ${body}`;
@@ -586,14 +639,18 @@ function reachBtns(p, c) {
   const tel = String(c.phone || '').replace(/[^+\d]/g, ''), canBook = (S.settings.sessionTypes || []).some(t => !t.off) && typeof ACT['sched.public'] === 'function';
   return `<button class="btn" data-act="tab" data-tab="emails" id="reach-email">Email</button>${tel ? `<a class="btn" href="tel:${esc(tel)}" id="reach-call">Call</a>${typeof textingOn === 'function' && textingOn() ? '<button class="btn" data-act="tab" data-tab="texts" id="reach-text">Text</button>' : `<a class="btn" href="sms:${esc(tel)}" id="reach-text">Text</a>`}` : ''}${canBook && p.status !== 'lost' ? `<button class="btn" data-act="sched.public" data-pid="${p.id}" id="reach-book">Book a call</button>` : ''}`;
 }
-ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack">${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy the client's portal link</button>` : ''}<button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this lead</button></div>`, { noFocus: true }); };
-ACT['proj.lost'] = d => openModal('Mark as lost', `<form data-form="proj.lost"><input type="hidden" name="id" value="${d.id}">${sel('Reason', 'reason', S.settings.studio.kind === 'other' ? ['Went with someone else', 'Over budget', 'Bad timing', 'Stopped replying', 'Not a fit', 'Other'] : ['Booked another photographer', 'Over budget', 'Date not available', 'Stopped replying', 'Event cancelled', 'Other'], '')}<p class="small muted" style="margin-top:8px">Running workflows for this lead will stop.</p>${foot('Mark lost')}</form>`);
+ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack">${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy the client's portal link</button>` : ''}<button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button><button class="btn" data-act="${p.noAuto ? 'proj.autoOn' : 'proj.autoOff'}" data-id="${p.id}" id="more-auto">${p.noAuto ? 'Turn automatic emails on' : 'Turn automatic emails off'}</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this lead</button></div>`, { noFocus: true }); };
+// Why a lead was lost: a starter list for the kind of business, until the owner writes their own (Edit this list, in the window).
+const lostReasons = () => { const own = (S.settings.lostReasons || []).filter(Boolean); return own.length ? own : kw(['Booked another photographer', 'Over budget', 'Date not available', 'Stopped replying', 'Event cancelled', 'Other'], ['Went with someone else', 'Over budget', 'Bad timing', 'Stopped replying', 'Not a fit', 'Other']); };
+ACT['proj.lost'] = d => openModal('Mark as lost', `<form data-form="proj.lost"><input type="hidden" name="id" value="${d.id}">${sel('Reason', 'reason', lostReasons(), '')}<p class="small muted" style="margin-top:8px">Running workflows for this lead will stop. <button type="button" class="linkbtn" data-act="lost.edit" data-id="${d.id}" id="lost-edit">Edit this list</button></p>${foot('Mark lost')}</form>`);
+ACT['lost.edit'] = d => openModal('Reasons a lead is lost', `<form data-form="lost.save"><input type="hidden" name="id" value="${esc(d.id || '')}"><label class="field full"><span>One reason on each line</span><textarea name="list" rows="8" class="inp" id="lost-list">${esc(lostReasons().join('\n'))}</textarea></label><p class="small muted" style="margin-top:8px">These are the choices in "Mark as lost", and the rows of the lost-reasons report. Leads already marked lost keep the reason they were given.</p>${foot('Save')}</form>`);
+FORM['lost.save'] = v => { const list = String(v.list || '').split('\n').map(x => x.trim().slice(0, 60)).filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 20); if (!list.length) return toast('Keep at least one reason.', 'bad'); S.settings.lostReasons = list; commit(); toast('Reasons saved'); if (v.id) ACT['proj.lost']({ id: v.id }); else closeModal(); };
 FORM['proj.lost'] = v => { markLost(proj(v.id), v.reason); closeModal(); commit(); };
 ACT['proj.reopen'] = d => { const p = proj(d.id); p.status = 'active'; log(p, 'stage', 'Reopened'); commit(); };
 ACT['proj.delete'] = d => confirmModal('Delete this lead', 'This deletes the lead and its invoices, contracts, proposals, emails and tasks. It cannot be undone.', 'proj.delete2', { id: d.id }, 'Delete');
 ACT['portal.relink'] = d => confirmModal('Replace this client\'s portal link?', 'The link they have now stops working straight away. Use this if the link reached the wrong person. Then send them the new link.', 'portal.relink2', { id: d.id }, 'Replace link');
 ACT['portal.relink2'] = d => { const p = proj(d.id); if (p && typeof mkToken === 'function') { p.portalToken = mkToken(); log(p, 'note', 'Client portal link replaced'); } closeModal(); toast('New link ready. The old one no longer works.'); commit(); };
-ACT['proj.delete2'] = d => { const id = d.id; if (HOSTED && typeof filesPurge === 'function') filesPurge(id);['invoices', 'contracts', 'proposals', 'formSends', 'messages', 'tasks', 'runs', 'appts', 'time'].forEach(k => S[k] = S[k].filter(x => x.projectId !== id)); S.projects = S.projects.filter(p => p.id !== id); closeModal(); toast('Deleted'); go('pipeline'); commit(); };
+ACT['proj.delete2'] = d => { projRemove(d.id); closeModal(); toast('Deleted'); go('pipeline'); commit(); };
 ACT['proj.wf'] = d => openModal('Start a workflow', `<form data-form="proj.wf"><input type="hidden" name="id" value="${d.id}">${sel('Workflow', 'wf', S.workflows.map(w => [w.id, w.name]), '')}${foot('Start')}</form>`);
 FORM['proj.wf'] = v => { const w = S.workflows.find(x => x.id === v.wf); if (w) startRun(w, proj(v.id), { force: true }); closeModal(); toast('Workflow started'); commit(); };
 
@@ -602,7 +659,7 @@ const LV_FIELDS = [['value', 'Value'], ['date', 'Event date'], ['venue', 'Locati
 const LV_CARDS = [['next', 'What to do next'], ['notes', 'Notes and recent history'], ['client', 'Contact'], ['pay', 'Payments'], ['calls', 'Calls and sessions'], ['team', 'Team and workflows']];
 const LV_EVENT = ['date', 'venue', 'services', 'package', 'budget'];   // details that only fit a business built around an event
 const lvAll = () => LV_FIELDS.filter(x => x[0] !== 'pipeline' || (S.settings.pipelines || []).length).concat(czFields('project').concat(czFields('contact')).map(f => ['f:' + f.id, f.label]));
-const lvLabel = k => (lvAll().find(x => x[0] === k) || [k, k])[1];
+const lvLabel = k => (k === 'package' ? kw('Package', 'Offer') : (lvAll().find(x => x[0] === k) || [k, k])[1]);
 const lvTitle = p => stage(p.stage).kind === 'lead' || p.status === 'lost' ? 'Lead details' : 'Client details';
 function leadViewNow() {
   const c = czGet().leadView || {}, other = S.settings.studio.kind === 'other', all = lvAll().map(x => x[0]), off = c.off || [];

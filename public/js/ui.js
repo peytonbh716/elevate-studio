@@ -38,6 +38,8 @@ function dateBlock(ds) {
   if (!ds) return '<div class="dateblock tbd" aria-label="Date not set"><i>Date</i><b>TBD</b></div>';
   const d = pd(ds); return `<div class="dateblock" aria-label="${esc(fmtD(ds))}"><i>${d.toLocaleDateString('en-US', { month: 'short' })}${d.getFullYear() === new Date().getFullYear() ? '' : ' ’' + String(d.getFullYear()).slice(2)}</i><b>${d.getDate()}</b></div>`;
 }
+// One word for a wedding business, another for everyone else.
+const kw = (wed, other) => ((S.settings.studio || {}).kind === 'other' ? other : wed);
 const opts = (list, val) => list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 const fld = (label, name, val = '', o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><input id="f-${esc(o.id || name)}" name="${esc(name)}" type="${o.type || 'text'}" value="${esc(val)}" ${o.req ? 'required' : ''} ${o.attrs || ''}>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
 const sel = (label, name, list, val, o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><select id="f-${esc(o.id || name)}" name="${esc(name)}" ${o.attrs || ''}>${o.blank != null ? `<option value="">${esc(o.blank)}</option>` : ''}${opts(list, val)}</select>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;

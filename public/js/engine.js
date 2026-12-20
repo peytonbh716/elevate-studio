@@ -50,18 +50,29 @@ const roleKind = r => (r === 'won' || r === 'active' || r === 'none' ? 'booked' 
 // What each of the standard stages means, so a workflow or an automatic move written for one finds its match in any pipeline.
 const STD_ROLE = { inquiry: 'lead', responded: 'followup', consult: 'call', noshow: 'noshow', showed: 'taken', proposal: 'proposal', signed: 'signed', booked: 'won', editing: 'active', delivered: 'done' };
 // Each lead remembers the kinds of stage it has been through (p.reached), so a report can say "had a call" after the lead has moved on.
-function reachNote(p, id) { const r = (S.settings.stages.find(s => s.id === id) || {}).role; if (r && r !== 'lead' && r !== 'lost' && r !== 'none' && !(p.reached || []).includes(r)) p.reached = (p.reached || []).concat(r); }
-/* The numbers for one set of leads, by what their stages mean. For history from before leads kept track, it reads what is there:
-   the stage they sit in now, and calls or meetings on their record. */
+function reachNote(p, id, ts) { const r = (S.settings.stages.find(s => s.id === id) || {}).role; if (r && r !== 'lead' && r !== 'lost' && r !== 'none' && !(p.reached || []).includes(r)) { p.reached = (p.reached || []).concat(r); (p.reachAt = p.reachAt || {})[r] = ts || nowISO(); } }   // reachAt: when it first got there
+/* What one lead's stages and history say about its sales call: was one booked, did it happen, was it missed, did they buy.
+   For history from before leads kept track, it reads what is there: the stage they sit in now, and calls or meetings on their record. */
+function leadCall(p, met) {
+  const st = S.settings.stages.find(s => s.id === p.stage) || {}, has = r => (p.reached || []).includes(r) || (p.status !== 'lost' && st.role === r), acts = p.activity || [];
+  const won = p.status !== 'lost' && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead'));
+  const call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(has) || (met ? met.has(p.id) : false) || acts.some(a => a.type === 'meeting' || a.type === 'call notes');
+  const took = has('taken') || (call && (won || has('followup'))) || acts.some(a => a.type === 'call notes'), miss = !took && (has('noshow') || has('cancelled'));
+  return { call, took, miss, won };
+}
+/* The numbers for one set of leads, by what their stages mean. */
 function pipeNumbers(list) {
-  const role = p => (S.settings.stages.find(s => s.id === p.stage) || {}).role || '', has = (p, r) => (p.reached || []).includes(r) || (p.status !== 'lost' && role(p) === r);
-  const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled').map(a => a.projectId)), talked = p => met.has(p.id) || (p.activity || []).some(a => a.type === 'meeting' || a.type === 'call notes');
-  const out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
-  list.forEach(p => {
-    const st = S.settings.stages.find(s => s.id === p.stage) || {}, won = p.status !== 'lost' && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead')), call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(r => has(p, r)) || talked(p);
-    const took = has(p, 'taken') || (call && (won || has(p, 'followup'))) || (p.activity || []).some(a => a.type === 'call notes'), miss = !took && (has(p, 'noshow') || has(p, 'cancelled'));
-    if (call) out.booked++; if (took) out.taken++; if (miss) out.missed++; if (won && took) out.wonCall++; if (won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++;
-  });
+  const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled').map(a => a.projectId)), out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
+  list.forEach(p => { const c = leadCall(p, met); if (c.call) out.booked++; if (c.took) out.taken++; if (c.miss) out.missed++; if (c.won && c.took) out.wonCall++; if (c.won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++; });
+  return out;
+}
+/* Calls that never went through the scheduler here: booked in another tool before an import, or a card moved by hand to "Call booked".
+   Each lead with such a call counts as one, dated when it first reached that stage (an imported lead: the day it came in), so Home and
+   Reports count the same calls the Pipeline page does. Leads with a booking on the calendar are left to the calendar. */
+function stageCalls() {
+  if (!S.settings.stages.some(s => s.role && !s.off)) return []; const cal = new Set(S.appts.filter(a => a.projectId).map(a => a.projectId)), out = [];
+  S.projects.forEach(p => { if (cal.has(p.id)) return; const c = leadCall(p, null); if (!c.call) return; const at = p.reachAt || {};
+    out.push({ projectId: p.id, start: at.call || at.taken || at.noshow || at.cancelled || at.resched || (p.imp ? p.created : p.stageAt || p.created), outcome: c.took ? 'showed' : c.miss ? 'noshow' : '', won: c.won }); });
   return out;
 }
 // A first guess at what a stage means from its name, for stages made before types existed and for imports. The owner can change it.
@@ -104,9 +115,9 @@ function pipeStageFor(p, id) {
 function setStage(p, id, opt = {}) {
   if (opt.auto && !opt.step && (S.settings.pipelines || []).some(x => x.id === p.pipe && x.auto === false)) return;   // this pipeline is moved by hand only
   id = pipeStageFor(p, id);
-  if (stageIdx(id) >= 0 && stage(id).role === 'lost') { if (p.status !== 'lost') markLost(p, ''); reachNote(p, p.stage); p.stage = id; p.stageAt = opt.ts || nowISO(); return; }   // the Lost column: marked lost, nothing else fires
+  if (stageIdx(id) >= 0 && stage(id).role === 'lost') { if (p.status !== 'lost') markLost(p, ''); reachNote(p, p.stage, p.stageAt); p.stage = id; p.stageAt = opt.ts || nowISO(); return; }   // the Lost column: marked lost, nothing else fires
   if (p.stage === id || stageIdx(id) < 0 || stage(id).off) return;   // a step the studio switched off is skipped
-  const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id); reachNote(p, id);
+  const from = p.stage; reachNote(p, from, p.stageAt); p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id); reachNote(p, id, opt.ts);
   const st = stage(id);
   log(p, 'stage', `Moved to ${st.name}${opt.auto ? ' automatically' : ''}`, opt.ts);
   if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }

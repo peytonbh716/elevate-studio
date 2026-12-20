@@ -47,7 +47,7 @@ const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.
 const tabHid = k => { const h = (czGet().tabs || {}).hidden || {}; return h[k] != null ? !!h[k] : S.settings.studio.kind === 'other' && (k === 'day' || k === 'deliverables'); };
 function tabsNow(all) { const c = czGet().tabs || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!tabHid(t[0]) && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
 function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
-function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
+function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return (S.settings.studio || {}).kind === 'other' && !S.projects.some(p => p.eventDate || p.venue) ? LEAD_COLS.filter(x => x[0] !== 'date' && x[0] !== 'venue') : LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
 const cfVal = (p, k) => { const v = p[k] != null && p[k] !== '' ? p[k] : (contactOf(p) || {})[k]; return v == null ? '' : v; };
 function cardExtra(p, want) {
   const c = contactOf(p), bits = [], w = k => want.includes(k), day = d => (d ? fmtD(String(d).slice(0, 10)) : '');
@@ -85,8 +85,23 @@ function applyCustom() {
 }
 /* Swaps the studio's own words into headings, buttons and labels. Names and other saved data are left alone. */
 const WORD_SEL = 'h1,h2,h3,h4,th,label>span,.check>span,button,a.btn,a.back,.subnav a,#nav a>span,summary,.page-head p,legend,.kv>span,.empty,.empty b,small,p.small,.pill,option';
+/* A business that is not weddings does not "book projects": it closes clients. These phrases are swapped for it on every screen.
+   The first group is listed only so the longer phrase wins and stays as it is ("Leads who booked a call" must not become "closed"). */
+const KIND_SAY = { other: [
+  ['Leads who booked a call'], ['Booked a call'], ['Calls booked'], ['Call booked'], ['booked a call'], ['calls booked'], ['call is booked'],
+  ['Projects booked', 'Clients closed'], ['Booking value', 'Closed value'], ['Booked value', 'Closed value'], ['Booked after a call', 'Closed after a call'],
+  ['Leads who booked', 'Leads who closed'], ['Leads who book', 'Leads who close'], ['Booked this month', 'Closed this month'], ['Booked this year', 'Closed this year'],
+  ['Clients booked', 'Clients closed'], ['Booked clients', 'Clients'], ['Booked client', 'Client'], ['Not booked yet', 'Not closed yet'], ['No booked clients yet', 'No clients yet'],
+  ['New bookings', 'New clients'], ['Average booking', 'Average sale'], ['Lead to booking', 'Lead to close'], ['Booking rate', 'Close rate'], ['Cost per booking', 'Cost per client'],
+  ['Booked in the last', 'Closed in the last'], ['Nothing booked', 'Nothing scheduled'], ['Upcoming events', 'Coming up'], ['No upcoming events', 'Nothing coming up'],
+  ['Leads (not booked)', 'Leads (not closed)'], ['Stop when the client books', 'Stop when they become a client'], ['Stop this workflow when the client books', 'Stop this workflow when they become a client'],
+  ['At booking', 'When they join'], ['at booking', 'when they join'], ['Days after booking', 'Days after they join'], ['days after booking', 'days after they join'], ['Days before the event', 'Days before the start date'], ['days before the event', 'days before the start date'], ['Days after the event', 'Days after the start date'], ['days after the event', 'days after the start date'],
+  ['Packages and add-ons', 'Offers and add-ons'], ['Packages to offer', 'Offers to include'], ['New package', 'New offer'], ['Edit package', 'Edit offer'], ['Change my packages and prices', 'Change my offers and prices'], ['Change my packages', 'Change my offers'], ['Package name', 'Offer name'], ['Package price', 'Offer price'], ['What the package includes', 'What the offer includes'], ['Your packages', 'Your offers'], ['A note and your packages', 'A note and your offers'], ['Choose your package', 'Choose your option'], ['Choose a package', 'Choose an option'],
+  ['Open project', 'Open'], ['Project notes', 'Notes'], ['No project', 'No client'], ['Choose a project', 'Choose a client'], ['For which project', 'For which client'], ['Project type', 'Type'], ['Project name', 'Name'],
+  ['Wedding date', 'Start date'] ] };   // whole phrases only: a single word such as "Booked" could be one of the owner's own stage or offer names
 function applyWords(root) {
   const w = czGet().words || {}, map = {}; Object.keys(w).forEach(k => { const v = String(w[k] || '').trim(); if (v && v !== k) { map[k] = v; map[k.toLowerCase()] = v.toLowerCase(); } });
+  (KIND_SAY[(S.settings.studio || {}).kind] || []).forEach(x => { if (map[x[0]] == null) map[x[0]] = x[1] == null ? x[0] : x[1]; });
   const keys = Object.keys(map).sort((a, b) => b.length - a.length); if (!keys.length || !root) return;
   const rx = new RegExp('\\b(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'g'), swap = s => s.replace(rx, m => map[m]);
   root.querySelectorAll(WORD_SEL).forEach(el => { if (el.closest('[data-nowords]')) return; el.childNodes.forEach(n => { if (n.nodeType === 3 && n.nodeValue.trim()) { const t = swap(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }); });
