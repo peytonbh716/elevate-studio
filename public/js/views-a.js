@@ -243,8 +243,8 @@ function homeCount() {
 function leadCard(p) {
   const c = contactOf(p), mm = projMoney(p), conflict = stage(p.stage).kind === 'lead' && conflictsFor(p).length;
   const fresh = p.stage === 'inquiry' && !p.firstResponseAt, want = typeof cardWant === 'function' ? cardWant() : ['date', 'venue', 'value', 'source', 'alerts'], w = k => want.includes(k), small = typeof cardSize === 'function' && cardSize();
-  const foot = [w('value') && mm.total ? `<span class="small num k-value">${money(mm.total)}</span>` : '', w('source') && p.source ? `<span class="tag k-source">${esc(p.source)}</span>` : '', w('alerts') && fresh ? pill('No reply ' + ago(p.created).replace(' ago', ''), (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn') : '', w('alerts') && conflict ? pill('Date taken', 'warn') : ''].join('');
-  return `<div class="kcard${small ? ' small' : ''}" draggable="true" data-id="${p.id}" data-act="go" data-to="project-${p.id}">${w('date') && (p.eventDate || S.settings.studio.kind !== 'other') ? dateBlock(p.eventDate) : ''}<div class="grow"><b>${esc(coupleName(c))}</b>${w('venue') ? `<div class="meta k-venue">${esc(p.venue || 'Location not set')}</div>` : ''}${typeof cardExtra === 'function' ? cardExtra(p, want) : ''}
+  const foot = [w('value') && mm.total ? `<span class="small num k-value">${money(mm.total)}</span>` : '', w('source') && p.source && !/^Imported from /.test(p.source) ? `<span class="tag k-source">${esc(p.source)}</span>` : '', w('alerts') && fresh ? pill('No reply ' + ago(p.created).replace(' ago', ''), (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn') : '', w('alerts') && conflict ? pill('Date taken', 'warn') : ''].join('');
+  return `<div class="kcard${small ? ' small' : ''}" draggable="true" data-id="${p.id}" data-act="go" data-to="project-${p.id}">${w('date') && (p.eventDate || S.settings.studio.kind !== 'other') ? dateBlock(p.eventDate) : ''}<div class="grow"><b>${esc(coupleName(c))}</b>${w('venue') && (p.venue || S.settings.studio.kind !== 'other') ? `<div class="meta k-venue">${esc(p.venue || 'Location not set')}</div>` : ''}${typeof cardExtra === 'function' ? cardExtra(p, want) : ''}
     ${foot ? `<div class="foot">${foot}</div>` : ''}</div></div>`;
 }
 const PIPE_VIEWS = [['board', 'Board'], ['list', 'List'], ['funnel', 'Funnel'], ['journey', 'Journey'], ['months', 'By month']];
@@ -355,7 +355,7 @@ ACT['pipe.stageAt'] = d => { const i = S.settings.stages.findIndex(x => x.id ===
 // One window makes a pipeline: its name and its own list of stages. Renaming a stage here changes it in this pipeline only.
 let PLD = null;
 function pdRead() { const f = document.getElementById('pd-form'); if (!f || !PLD) return; PLD.name = f.querySelector('[name="name"]').value; PLD.rows.forEach((r, i) => { const n = f.querySelector(`[name="pn_${i}"]`), c = f.querySelector(`[name="po_${i}"]`); if (n) r.name = n.value; if (c) r.on = c.checked; });
-  const own = f.querySelector('[name="own"]'); PLD.own = own ? own.checked : PLD.own; const tm = f.querySelector('[name="team"]'); if (tm) PLD.team = tm.value; PLD.types = [...f.querySelectorAll('[data-ty]')].filter(x => x.checked).map(x => x.value); PLD.more = !!(f.querySelector('.pd-more') || {}).open; }
+  const own = f.querySelector('[name="own"]'); PLD.own = own ? own.checked : PLD.own; const au = f.querySelector('[name="auto"]'); if (au) PLD.auto = au.checked; const tm = f.querySelector('[name="team"]'); if (tm) PLD.team = tm.value; PLD.types = [...f.querySelectorAll('[data-ty]')].filter(x => x.checked).map(x => x.value); PLD.more = !!(f.querySelector('.pd-more') || {}).open; }
 function pdDraw(focus) {
   const types = Array.from(new Set(PROJECT_TYPES.concat(S.projects.map(p => p.type).filter(Boolean)))), n = id => (id && PLD.id ? S.projects.filter(p => p.stage === id && p.status !== 'lost' && p.pipe === PLD.id).length : 0);
   const row = (r, i) => `<div class="stg-row pd-row${r.on ? '' : ' off'}">${r.mine ? '<span class="pd-tick" aria-hidden="true"></span>' : `<label class="check pd-tick"><input type="checkbox" name="po_${i}" data-chg="pd.on" ${r.on ? 'checked' : ''} aria-label="Use ${esc(r.name)} in this pipeline"><span></span></label>`}
@@ -368,6 +368,7 @@ function pdDraw(focus) {
     <h4 style="margin:8px 0 0">Stages</h4><p class="small muted">Type over a name to rename it in this pipeline. Untick a stage you do not need. Add your own anywhere.</p>
     <div class="stg-list">${PLD.rows.map(row).join('')}</div>
     <details class="pd-more" ${PLD.more ? 'open' : ''}><summary>More options</summary><div class="stack tight" style="margin-top:10px">
+      <label class="check"><input type="checkbox" name="auto" ${PLD.auto === false ? '' : 'checked'}><span>Move leads along by themselves when a call is booked, an agreement is signed or a payment comes in</span></label>
       <label class="check"><input type="checkbox" name="own" data-chg="pd.own" ${PLD.own ? 'checked' : ''}><span>Keep this pipeline separate from Main</span></label>
       ${PLD.own ? '' : `<p class="small muted">Leads in Main also show here. Narrow them by type${S.settings.team.length ? ' or by who they are assigned to' : ''}, or leave everything unticked to show them all.</p><div class="cz-checks">${types.map(t => `<label class="check"><input type="checkbox" data-ty value="${esc(t)}" ${PLD.types.includes(t) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>${S.settings.team.length ? `<div class="fgrid">${sel('Only projects assigned to', 'team', S.settings.team.map(t => [t.id, t.name]), PLD.team || '', { blank: 'Anyone' })}</div>` : ''}`}</div></details>
     ${foot(PLD.id ? 'Save pipeline' : 'Add pipeline', PLD.id ? `<button type="button" class="btn danger" data-act="pipe.del" data-id="${PLD.id}">Delete pipeline</button>` : '')}</form>`, { noFocus: !!PLD.id || focus != null });
@@ -375,7 +376,7 @@ function pdDraw(focus) {
 }
 ACT['pipe.edit'] = d => {
   const pl = (S.settings.pipelines || []).find(x => x.id === d.id) || null, legacy = pl && !pl.own;
-  PLD = { id: pl ? pl.id : '', name: pl ? pl.name : '', own: pl ? !!pl.own : true, types: pl ? (pl.types || []).slice() : [], team: pl ? pl.team || '' : '', more: !!legacy,
+  PLD = { id: pl ? pl.id : '', name: pl ? pl.name : '', own: pl ? !!pl.own : true, types: pl ? (pl.types || []).slice() : [], team: pl ? pl.team || '' : '', auto: !pl || pl.auto !== false, more: !!legacy || !!(pl && pl.auto === false),
     rows: stagesOn().filter(st => !st.only || (pl && st.only === pl.id)).map(st => ({ id: st.id, kind: st.kind, mine: !!st.only, name: (pl && pl.names && pl.names[st.id]) || st.name, base: st.name, on: st.only ? true : !pl || !(pl.stages || []).length || pl.stages.includes(st.id) })) };
   pdDraw();
 };
@@ -399,7 +400,7 @@ FORM['pipe.save'] = () => {
   });
   stgKinds();
   const all = stagesOn().filter(x => !x.only).map(x => x.id);
-  Object.assign(pl, { name, stages: shown.length === all.length ? [] : shown.length ? shown : ['none'], names, own: !!PLD.own, types: PLD.own ? [] : PLD.types, team: PLD.own ? '' : PLD.team || '' });
+  Object.assign(pl, { name, stages: shown.length === all.length ? [] : shown.length ? shown : ['none'], names, own: !!PLD.own, auto: PLD.auto !== false, types: PLD.own ? [] : PLD.types, team: PLD.own ? '' : PLD.team || '' });
   const ok = new Set(stagesIn(pl).map(x => x.id)), first = pipeFirst(pl); S.projects.forEach(p => { if (p.pipe === pl.id && !ok.has(p.stage) && first) p.stage = first.id; });
   S.settings.meta.pipe = pl.id; PLD = null; closeModal(); toast('Pipeline saved'); commit();
 };
@@ -510,7 +511,7 @@ VIEWS.project = () => {
       : PT[V.tab](p, c, mm);
   return `<a href="#pipeline" data-act="go" data-to="pipeline" class="back">‹ Pipeline</a>
   <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${p.eventDate || S.settings.studio.kind !== 'other' ? dateBlock(p.eventDate) : ''}<div style="min-width:0"><h1>${esc(p.name)}</h1>
-    <div class="row small muted" style="margin-top:4px"><span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
+    <div class="row small muted" style="margin-top:4px">${p.eventDate || p.venue || S.settings.studio.kind !== 'other' ? `<span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>` : `<span>${esc(stage(p.stage).name)}</span>`}${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
     <div class="row proj-acts"><button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy link</button>` : ''}
       <button class="btn" data-act="proj.more" data-id="${p.id}">More</button></div></div>
   ${tracker(p)}

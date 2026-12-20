@@ -68,6 +68,7 @@ function pipeStageFor(p, id) {
   return alt ? alt.id : p.stage;
 }
 function setStage(p, id, opt = {}) {
+  if (opt.auto && !opt.step && (S.settings.pipelines || []).some(x => x.id === p.pipe && x.auto === false)) return;   // this pipeline is moved by hand only
   id = pipeStageFor(p, id);
   if (p.stage === id || stageIdx(id) < 0 || stage(id).off) return;   // a step the studio switched off is skipped
   const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id);
@@ -590,7 +591,7 @@ function execStep(run, s, p, ts) {
   // Claude cannot be woken up from here. The job waits in a list Claude reads when the owner asks it to (or on a schedule set in Claude).
   else if (s.type === 'claude') { const t = addTask({ title: fill(s.title, p), projectId: p.id, due: today(), auto: true }); t.forClaude = true; }
   else if (s.type === 'form') sendForm(p, s.formId, { ts });
-  else if (s.type === 'stage') setStage(p, s.stageId, { auto: true });
+  else if (s.type === 'stage') setStage(p, s.stageId, { auto: true, step: true });
   else if (s.type === 'tag') { const c = contactOf(p); c.tags = c.tags || []; if (s.title && !c.tags.includes(s.title)) c.tags.push(s.title); }
   else if (s.type === 'untag') { const c = contactOf(p); if (c.tags) c.tags = c.tags.filter(x => x !== s.title); }
   else if (s.type === 'if') s.result = wfIf(s, p, run);

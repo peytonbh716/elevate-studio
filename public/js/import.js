@@ -117,12 +117,13 @@ function impFromJSON(j) {
   if (!j || j.format !== 'wedding-crm-import') throw new Error('That file is not a migration file for this CRM.');
   const s = v => String(v == null ? '' : v).trim().slice(0, 5000), cl = c => ({ name: s(c && c.name), partnerName: s(c && c.partnerName), email: s(c && c.email).toLowerCase(), phone: s(c && c.phone), address: s(c && c.address), tags: Array.isArray(c && c.tags) ? c.tags.map(s).filter(Boolean).slice(0, 20) : [] });
   const recs = [], labels = [];
+  const when = v => { const d = s(v); return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d) ? d.slice(0, 25) : impDate(d) ? impDate(d) + 'T12:00:00' : ''; }, hist = a => (Array.isArray(a) ? a : []).slice(0, 200).map(h => ({ ts: when(h && h.date), type: s(h && h.kind).toLowerCase().replace(/[^a-z ]/g, '').slice(0, 16) || 'note', text: s(h && h.text).slice(0, 600) })).filter(h => h.ts && h.text);
   // A file can bring its own pipeline: a name and its stages in order. Projects whose stage is one of those names land in it.
   const pipe = j.pipeline && s(j.pipeline.name) && Array.isArray(j.pipeline.stages) ? { name: s(j.pipeline.name).slice(0, 30), stages: j.pipeline.stages.slice(0, 20).map(x => ({ name: s(x && x.name != null ? x.name : x).slice(0, 40), kind: x && (x.kind === 'booked' || x.kind === 'done') ? 'booked' : 'lead' })).filter(x => x.name) } : null;
   (Array.isArray(j.projects) ? j.projects : []).slice(0, 5000).forEach(p => {
     const client = cl(p.client || p), own = pipe && pipe.stages.find(x => impKey(x.name) === impKey(p.stage)), st = own ? { stage: 'inquiry' } : impStage(p.stage) || { stage: 'inquiry' }; if (!client.name && !client.email) return;
     const fields = {}; if (p.fields && typeof p.fields === 'object') Object.keys(p.fields).slice(0, 30).forEach(k => { const v = s(p.fields[k]).slice(0, 500), l = s(k).slice(0, 40); if (l && v) { fields[l] = v; if (!labels.includes(l) && labels.length < 30) labels.push(l); } });
-    recs.push({ client, project: { name: s(p.projectName), type: s(p.type), eventDate: impDate(p.eventDate), venue: s(p.venue), stage: st.stage, stageName: own ? own.name : '', lost: !!st.lost || p.lost === true, source: s(p.source), notes: s(p.notes), created: impDate(p.created), booked: impDate(p.booked), total: impMoney(p.total), value: impMoney(p.value), fields, services: /both|\+/.test(s(p.services)) ? 'both' : /video|film/i.test(s(p.services)) ? 'video' : 'photo' },
+    recs.push({ client, project: { name: s(p.projectName), type: s(p.type), eventDate: impDate(p.eventDate), venue: s(p.venue), stage: st.stage, stageName: own ? own.name : '', lost: !!st.lost || p.lost === true, source: s(p.source), notes: s(p.notes), created: impDate(p.created), booked: impDate(p.booked), total: impMoney(p.total), value: impMoney(p.value), fields, ref: s(p.ref).slice(0, 80), history: hist(p.history), tasks: (Array.isArray(p.tasks) ? p.tasks : []).slice(0, 30).map(x => ({ title: s(x && x.title).slice(0, 200), due: impDate(x && x.due), notes: s(x && x.notes).slice(0, 500) })).filter(x => x.title), services: /both|\+/.test(s(p.services)) ? 'both' : /video|film/i.test(s(p.services)) ? 'video' : 'photo' },
       payments: (Array.isArray(p.payments) ? p.payments : []).slice(0, 60).map(x => ({ amount: impMoney(x.amount), date: impDate(x.date), method: s(x.method).slice(0, 60), label: s(x.label).slice(0, 80) || 'Payment' })).filter(x => x.amount > 0),
       upcoming: (Array.isArray(p.upcoming) ? p.upcoming : []).slice(0, 60).map(x => ({ amount: impMoney(x.amount), due: impDate(x.due), label: s(x.label).slice(0, 80) || 'Payment' })).filter(x => x.amount > 0) });
   });
@@ -142,7 +143,7 @@ function impFromJSON(j) {
    when known; otherwise they are ordered by what their names mean. Returns a migration file, so the two paths share one import. */
 const impIsClose = j => Array.isArray(j) && j.length > 0 && j.slice(0, 5).every(x => x && typeof x === 'object' && (Array.isArray(x.contacts) || 'status_label' in x || 'display_name' in x));
 function impFromClose(leads, opt = {}) {
-  const t = v => String(v == null ? '' : v).trim(), day = v => t(v).slice(0, 10), skip = /^(ip address|user agent|meta click id|lead owner)$/i;
+  const t = v => String(v == null ? '' : v).trim(), day = v => t(v).slice(0, 10), skip = /^(ip address|user agent|meta click id|lead owner)$/i, who = v => (opt.users || {})[t(v)] || (/^user_/.test(t(v)) ? '' : t(v));
   const rank = n => { const k = impKey(n); return /won|closed|client|customer|paid|signed up/.test(k) && !/lost/.test(k) ? 6 : /lost|dead|not a fit|unqualified|bad fit/.test(k) ? 9 : /follow/.test(k) ? 5 : /cancel|no show|resched/.test(k) ? 4 : /qualif|showed|proposal|offer|demo/.test(k) ? 3 : /confirm/.test(k) ? 2.5 : /call|meeting|booked|schedul/.test(k) ? 2 : /contact|engaged|replied/.test(k) ? 1 : 0; };
   const seen = []; leads.forEach(l => { const n = t(l.status_label); if (n && !seen.includes(n)) seen.push(n); });
   const order = (opt.order || []).concat(seen.filter(n => !(opt.order || []).includes(n)).sort((a, b) => rank(a) - rank(b)));
@@ -151,24 +152,64 @@ function impFromClose(leads, opt = {}) {
     const cs = Array.isArray(l.contacts) ? l.contacts : [], c = cs[0] || {}, em = x => t(((x.emails || [])[0] || {}).email).toLowerCase(), ph = x => t(((x.phones || [])[0] || {}).phone_formatted || ((x.phones || [])[0] || {}).phone);
     const ops = (Array.isArray(l.opportunities) ? l.opportunities : []).slice().sort((a, b) => t(b.date_created).localeCompare(t(a.date_created))), won = ops.find(o => o.status_type === 'won' && o.value > 0) || ops.find(o => o.status_type === 'won' && order.includes(t(o.status_label))), op = won || ops.find(o => o.status_type === 'active' && o.value > 0) || ops.find(o => o.value > 0) || ops[0];
     const fields = {}, custom = l.custom && typeof l.custom === 'object' ? l.custom : {}; Object.keys(l).forEach(k => { if (k.indexOf('custom.') === 0 && !/^custom\.(cf|lcf)_/.test(k)) custom[k.slice(7)] = l[k]; });
+    Object.keys(custom).forEach(k => { if (/^lead owner$/i.test(k) && who(custom[k])) fields['Lead owner'] = who(custom[k]); });
     Object.keys(custom).forEach(k => { const x = custom[k], v = Array.isArray(x) ? x.map(t).join(', ') : x && typeof x === 'object' ? '' : t(x); if (v && !skip.test(k)) fields[k] = v; });
-    const notes = [t(l.description), cs.length > 1 ? 'Other contacts: ' + cs.slice(1, 6).map(x => [t(x.name), em(x), ph(x)].filter(Boolean).join(', ')).join('; ') : '', t(c.title) ? 'Title: ' + t(c.title) : '', t(l.url) ? 'Website: ' + t(l.url) : '', ops.length > 1 ? 'Other deals in Close: ' + ops.filter(o => o !== op).slice(0, 6).map(o => [t(o.status_label), o.value ? '$' + Math.round(o.value / 100) : '', day(o.date_created)].filter(Boolean).join(' ')).join('; ') : '', op && t(op.note) ? 'Deal note: ' + t(op.note) : '', won && !wonKind(t(l.status_label)) ? 'Won in Close: ' + [t(won.status_label), won.value ? '$' + Math.round(won.value / 100) : '', day(won.date_won || won.date_created)].filter(Boolean).join(', ') : ''].filter(Boolean).join('\n');
+    const acts = Array.isArray(l.activities) ? l.activities : [], rung = acts.find(a => t(a.remote_phone) && (cs.length < 2 || a.contact_id === c.id)), ad = (Array.isArray(l.addresses) ? l.addresses : [])[0];
+    const more = (c.emails || []).slice(1, 5).map(x => t(x.email)).concat((c.phones || []).slice(1, 4).map(x => t(x.phone_formatted || x.phone))).filter(Boolean);
+    const history = acts.map(a => impCloseAct(a, opt)).filter(Boolean).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 80), tasks = (Array.isArray(l.tasks) ? l.tasks : []).filter(x => !x.is_complete && t(x.text)).slice(0, 30).map(x => ({ title: t(x.text), due: day(x.date || x.due_date), notes: t(x.assigned_to_name) ? 'Assigned to ' + t(x.assigned_to_name) + ' in Close' : '' }));
+    const notes = [t(l.description), more.length ? 'Also reach them at: ' + more.join(', ') : '', cs.length > 1 ? 'Other contacts: ' + cs.slice(1, 6).map(x => [t(x.name), em(x), ph(x)].filter(Boolean).join(', ')).join('; ') : '', t(c.title) ? 'Title: ' + t(c.title) : '', t(l.url) ? 'Website: ' + t(l.url) : '', ops.length > 1 ? 'Other deals in Close: ' + ops.filter(o => o !== op).slice(0, 6).map(o => [t(o.status_label), o.value ? '$' + Math.round(o.value / 100) : '', day(o.date_created)].filter(Boolean).join(' ')).join('; ') : '', op && t(op.note) ? 'Deal note: ' + t(op.note) : '', won && !wonKind(t(l.status_label)) ? 'Won in Close: ' + [t(won.status_label), won.value ? '$' + Math.round(won.value / 100) : '', day(won.date_won || won.date_created)].filter(Boolean).join(', ') : ''].filter(Boolean).join('\n');
     const name = t(c.name) || t(l.display_name) || t(l.name), st = t(l.status_label), biz = t(l.display_name) || t(l.name);
-    return { client: { name, email: em(c), phone: ph(c) }, projectName: biz || name, type: opt.type || 'Other', stage: st, lost: lostName.includes(st), source: t(custom['Traffic Source'] || custom['Lead Source'] || custom['Source']) || '', created: day(l.date_created), booked: won ? day(won.date_won || won.date_created) : '', value: op && op.value ? Math.round(op.value) / 100 : 0, notes, fields };
+    return { ref: t(l.id), history, tasks, client: { name, email: em(c), phone: ph(c) || (rung ? t(rung.remote_phone_formatted || rung.remote_phone) : ''), address: ad ? [ad.address_1, ad.address_2, ad.city, ad.state, ad.zipcode, ad.country].map(t).filter(Boolean).join(', ') : '' }, projectName: biz || name, type: opt.type || 'Other', stage: st, lost: lostName.includes(st), source: t(custom['Traffic Source'] || custom['Lead Source'] || custom['Source']) || '', created: day(l.date_created), booked: won ? day(won.date_won || won.date_created) : '', value: op && op.value ? Math.round(op.value) / 100 : 0, notes, fields };
   }).filter(x => x.client.name || x.client.email);
   return { format: 'wedding-crm-import', version: 2, source: 'Close', pipeline: { name: opt.pipeline || 'Sales', stages: order.filter(n => !lostName.includes(n)).map(n => ({ name: n, kind: wonKind(n) ? 'booked' : 'lead' })) }, projects };
+}
+
+/* One line of a lead's history in Close (a note, call, meeting, email or custom activity) as one line of history here.
+   Calendar notices that arrive as emails are left out: the meeting itself is already in the list. */
+function impCloseAct(a, opt = {}) {
+  const t = v => String(v == null ? '' : v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), by = t(a.user_name) ? ' (' + t(a.user_name) + ')' : '';
+  const ty = a._type || (a.custom_activity_type_id ? 'CustomActivity' : 'starts_at' in a ? 'Meeting' : 'subject' in a ? 'Email' : 'duration' in a || 'disposition' in a ? 'Call' : 'note' in a ? 'Note' : ''), date = t(a.starts_at || a.activity_at || a.date_created);
+  if (ty === 'Note') return t(a.note) ? { date, kind: 'note', text: t(a.note).slice(0, 560) + by } : null;
+  if (ty === 'Call') { const d = Number(a.duration) || 0, how = { answered: 'answered', 'vm-left': 'left a voicemail', 'vm-answer': 'voicemail', 'no-answer': 'no answer', busy: 'busy' }[a.disposition] || ''; return { date, kind: 'call', text: [a.direction === 'inbound' ? 'Incoming call' : 'Outgoing call', how, d ? Math.max(1, Math.round(d / 60)) + ' min' : '', t(a.note).slice(0, 400)].filter(Boolean).join(', ') + by }; }
+  if (ty === 'Meeting') return t(a.title) ? { date, kind: 'meeting', text: t(a.title).slice(0, 300) + ({ canceled: ' (canceled)', 'declined-by-lead': ' (declined)', 'declined-by-org': ' (declined)', upcoming: ' (upcoming)' }[a.status] || '') + by } : null;
+  if (ty === 'Email') { const sub = t(a.subject); return !sub || /^(new event|accepted|declined|tentative|canceled|cancelled|updated|invitation|reminder|automatic reply|delivery status|invitation from an unknown sender)\b/i.test(sub) || /\bis attending\b/i.test(sub) ? null : { date, kind: 'email', text: (a.direction === 'incoming' ? 'Received: ' : 'Sent: ') + sub.slice(0, 300) }; }
+  if (ty === 'CustomActivity') { const def = (opt.activityTypes || {})[a.custom_activity_type_id] || {}, parts = Object.keys(a).filter(k => k.indexOf('custom.') === 0 && t(Array.isArray(a[k]) ? a[k].join(', ') : a[k])).map(k => { const l = (def.fields || {})[k.slice(7)] || (/^cf_/.test(k.slice(7)) ? '' : k.slice(7)); return (l ? l + ': ' : '') + t(Array.isArray(a[k]) ? a[k].join(', ') : a[k]); }); return parts.length ? { date, kind: t(def.name || 'activity').toLowerCase().slice(0, 16), text: parts.join(' · ').slice(0, 580) + by } : null; }
+  return null;
 }
 
 /* ---------- doing the import ---------- */
 const impStageOk = id => { const st = S.settings.stages.find(x => x.id === id); return st && !st.off ? id : (id === 'delivered' || id === 'editing' ? 'booked' : 'inquiry'); };
 /* What an import would do, without doing it: used for the count on the button and by the import itself. */
 function impPlan(records) {
-  const byEmail = new Map(), byName = new Map(); S.contacts.forEach(c => { if (c.email) byEmail.set(c.email.toLowerCase(), c); byName.set(impKey(c.name), c); });
+  const byEmail = new Map(), byName = new Map(), byId = new Map(), byRef = new Map(), byC = new Map(), used = new Set(), put = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+  S.contacts.forEach(c => { byId.set(c.id, c); if (c.email) byEmail.set(c.email.toLowerCase(), c); put(byName, impKey(c.name), c); });
+  S.projects.forEach(p => { if (p.ref) byRef.set(p.ref, p); put(byC, p.contactId, p); });
+  // A record finds its project by the id it had in the old CRM when that is known, so a second file about the same people adds to
+  // them. Without one it goes by email, or by name when there is no email, and two records never land on the same project.
   return records.map(r => {
-    const c = (r.client.email && byEmail.get(r.client.email)) || (!r.client.email && byName.get(impKey(r.client.name))) || null;
-    const mine = c ? S.projects.filter(p => p.contactId === c.id) : [], same = r.project && mine.find(p => (r.project.eventDate && p.eventDate === r.project.eventDate) || (r.project.name && impKey(p.name) === impKey(r.project.name)) || (!r.project.eventDate && !r.project.name));
-    return { r, contact: c, project: same || null, isNew: r.project ? !same : !c, addsPayments: !!(same && r.payments.length && !S.invoices.some(i => i.projectId === same.id)) };
+    const pr = r.project, known = (pr && pr.ref && byRef.get(pr.ref)) || null;
+    const cands = (known ? [byId.get(known.contactId)] : r.client.email ? [byEmail.get(r.client.email)] : (byName.get(impKey(r.client.name)) || []).slice().sort((x, y) => !!x.email - !!y.email)).filter(Boolean);
+    const fit = c => (byC.get(c.id) || []).find(p => !used.has(p.id) && (!p.ref || !pr.ref) && ((pr.eventDate && p.eventDate === pr.eventDate) || (pr.name && impKey(p.name) === impKey(pr.name)) || (!pr.eventDate && !pr.name)));
+    let c = null, same = known; if (pr && !same) for (const x of cands) { const f = fit(x); if (f) { c = x; same = f; break; } }
+    c = c || cands[0] || null; if (same) used.add(same.id);
+    return { r, contact: c, project: same || null, isNew: pr ? !same : !c, addsPayments: !!(same && r.payments.length && !S.invoices.some(i => i.projectId === same.id)), fills: same ? impFill(same, c, r, null, '', true) : 0 };
   });
+}
+/* A record about a project that is already here fills its blanks and adds what is new: history, tasks, lines of notes.
+   Nothing the project already holds is changed. With `dry` it only counts what it would add. */
+function impFill(p, c, r, own, id, dry) {
+  const pr = r.project || {}, cl = r.client || {}; let n = 0; const set = (o, k, v) => { if (v && !o[k]) { n++; if (!dry) o[k] = v; } };
+  if (c) { set(c, 'phone', cl.phone); set(c, 'address', cl.address); }
+  if (pr.ref && !p.ref && !dry) p.ref = pr.ref;
+  if (pr.value > 0) set(p, 'estValue', pr.value);
+  const fl = own ? [] : (typeof czFields === 'function' ? czFields('project') : []);
+  Object.keys(pr.fields || {}).forEach(l => { const fid = own ? own.ids[l] : (fl.find(f => impKey(f.label) === impKey(l)) || {}).id; if (fid) set(p, fid, pr.fields[l]); else if (dry) n++; });
+  const lines = String(pr.notes || '').split('\n').map(x => x.trim()).filter(x => x && !String(p.notes || '').includes(x));
+  if (lines.length) { n++; if (!dry) p.notes = (p.notes ? p.notes + '\n' : '') + lines.join('\n'); }
+  const key = a => String(a.ts).slice(0, 16) + '|' + a.text, have = new Set((p.activity || []).map(key)), add = (pr.history || []).filter(h => !have.has(key(h)));
+  if (add.length) { n += add.length; if (!dry) p.activity = (p.activity || []).concat(add.map(h => ({ ts: h.ts, type: h.type, text: h.text, imp: id }))).sort((a, b) => new Date(b.ts) - new Date(a.ts)).slice(0, 80); }
+  (pr.tasks || []).forEach(t => { if (S.tasks.some(x => x.projectId === p.id && x.title === t.title && (x.due || '') === (t.due || ''))) return; n++; if (!dry) addTask({ title: t.title, projectId: p.id, due: t.due, notes: t.notes }).imp = id; });
+  return n;
 }
 /* The file's own pipeline, made once: its stages show only in that pipeline, in the file's order. Returns stage ids by name. */
 function impPipeline(pipe, id) {
@@ -187,7 +228,7 @@ function impOwnFields(labels, id) {
   return { ids: out, made };
 }
 function runImport(records, opt = {}) {
-  const id = uid('imp'), src = opt.source || 'another CRM', td = today(), sum = { id, source: src, at: nowISO(), contacts: 0, projects: 0, payments: 0, paid: 0, skipped: 0, templates: 0, fields: 0, pipeline: '' };
+  const id = uid('imp'), src = opt.source || 'another CRM', td = today(), sum = { id, source: src, at: nowISO(), contacts: 0, projects: 0, payments: 0, paid: 0, skipped: 0, updated: 0, tasks: 0, templates: 0, fields: 0, pipeline: '' }, t0 = S.tasks.length;
   const exf = opt.extras || {}, wantsPipe = opt.pipeline && (records.some(r => r.project && r.project.stageName) || (exf.forms || []).some(f => f.toPipeline));
   const pipe = wantsPipe ? impPipeline(opt.pipeline, id) : null, own = impOwnFields(opt.fieldLabels || [], id); sum.fields = own.made; if (pipe) sum.pipeline = pipe.pl.name;
   const bill = (p, r, ts) => {
@@ -200,7 +241,8 @@ function runImport(records, opt = {}) {
     sum.payments += r.payments.length; sum.paid += paid;
   };
   impPlan(records).forEach(({ r, contact, project, isNew, addsPayments }) => {
-    if (!isNew) { if (addsPayments) { bill(project, Object.assign({}, r, { project: r.project }), project.bookedAt || project.created); if (!project.bookedAt && stage(project.stage).kind === 'lead') { project.stage = impStageOk('booked'); project.bookedAt = project.created; } } else sum.skipped++; return; }
+    if (!isNew) { if (addsPayments) { bill(project, Object.assign({}, r, { project: r.project }), project.bookedAt || project.created); if (!project.bookedAt && stage(project.stage).kind === 'lead') { project.stage = impStageOk('booked'); project.bookedAt = project.created; } }
+      const n = project ? impFill(project, contact, r, own, id) : 0; if (n) sum.updated++; else if (!addsPayments) sum.skipped++; return; }
     if (!r.project) { const c = upsertContact(r.client); c.imp = id; if (r.client.address) c.address = r.client.address; if (r.client.tags.length) c.tags = r.client.tags; sum.contacts++; return; }
     const before = S.contacts.length, pr = r.project, ts = (pr.created || (pr.eventDate && pr.eventDate < td ? addDays(pr.eventDate, -180) : td)) + 'T12:00:00';
     const p = createLead({ name: r.client.name, partnerName: r.client.partnerName, email: r.client.email, phone: r.client.phone, projectName: pr.name, type: pr.type || 'Wedding', eventDate: pr.eventDate, venue: pr.venue, source: pr.source || `Imported from ${src}`, services: pr.services || 'photo', notes: pr.notes }, { silent: true, via: 'import from ' + src, ts });
@@ -211,7 +253,7 @@ function runImport(records, opt = {}) {
     const mine = pipe && pr.stageName && pipe.ids[impKey(pr.stageName)]; if (mine) { st = mine; p.pipe = pipe.pl.id; } else if (pipe && pr.lost) { p.pipe = pipe.pl.id; const f1 = S.settings.stages.find(x => x.only === pipe.pl.id); if (f1) st = f1.id; }
     if (pr.value > 0) p.estValue = pr.value; Object.keys(pr.fields || {}).forEach(l => { if (own.ids[l]) p[own.ids[l]] = pr.fields[l]; });
     p.stage = st; if (stage(st).kind !== 'lead') p.bookedAt = (pr.booked || ts.slice(0, 10)) + 'T12:00:00'; if (pr.lost) { p.status = 'lost'; p.lostReason = 'Marked lost in ' + src; }
-    bill(p, r, ts); sum.projects++;
+    bill(p, r, ts); impFill(p, c, r, own, id); sum.projects++;
   });
   const ex = opt.extras || {};
   (ex.emailTpls || []).forEach(t => { if (!S.emailTpls.some(x => x.name === t.name)) { S.emailTpls.push({ id: uid('e'), name: t.name, subject: t.subject, body: t.body, imp: id }); sum.templates++; } });
@@ -223,8 +265,14 @@ function runImport(records, opt = {}) {
       fields: f.questions.map(q => ({ id: uid('fl'), label: q.label, type: q.type, required: q.required, options: q.options, help: q.help, map: SAVE[q.saveTo.toLowerCase()] || (own.ids[q.saveTo] ? 'project.' + own.ids[q.saveTo] : '') })) }); sum.forms = (sum.forms || 0) + 1; });
   (ex.calls || []).forEach(t => { const list = S.settings.sessionTypes = S.settings.sessionTypes || []; if (list.some(x => impKey(x.name) === impKey(t.name))) return; const slug = impKey(t.name).replace(/ /g, '-') || 'call';
     list.push({ id: uid('st'), slug: list.some(x => x.slug === slug) ? slug + '-' + (list.length + 1) : slug, kind: 'one', name: t.name, duration: t.duration, buffer: t.buffer, location: t.location, desc: t.desc, imp: id }); sum.calls = (sum.calls || 0) + 1; });
-  S.settings.meta.lastImport = sum;
+  sum.tasks = S.tasks.length - t0; const m = S.settings.meta; m.imports = [sum].concat(impList().filter(x => x.id !== id)).slice(0, 12); m.lastImport = sum;
   return sum;
+}
+/* Every import still in this CRM, newest first. One made before this list was kept is found by what it left behind. */
+function impList() {
+  const m = S.settings.meta, list = (m.imports || (m.lastImport ? [m.lastImport] : [])).slice(), seen = new Set(list.map(x => x.id)), old = {};
+  S.projects.forEach(p => { if (p.imp && !seen.has(p.imp)) { const o = old[p.imp] || (old[p.imp] = { id: p.imp, source: /^Imported from /.test(p.source || '') ? p.source.slice(14) : 'An earlier import', at: p.created, projects: 0 }); o.projects++; if (p.created < o.at) o.at = p.created; } });
+  return list.concat(Object.values(old));
 }
 function undoImport(id) {
   const gone = new Set(S.projects.filter(p => p.imp === id).map(p => p.id));
@@ -236,6 +284,9 @@ function undoImport(id) {
   // The pipeline, stages and fields that import made go too, unless something else has come to use them.
   (S.settings.pipelines || []).filter(pl => pl.imp === id && !S.projects.some(p => p.pipe === pl.id)).forEach(pl => { S.settings.stages = S.settings.stages.filter(x => x.only !== pl.id); S.forms.forEach(f => { if (f.pipe === pl.id) delete f.pipe; }); S.settings.pipelines = S.settings.pipelines.filter(x => x !== pl); if (S.settings.meta.pipe === pl.id) S.settings.meta.pipe = 'main'; });
   const cz = S.settings.custom || {}; if (cz.fields) { const dead = cz.fields.filter(f => f.imp === id && !S.projects.some(p => p[f.id] != null && p[f.id] !== '')).map(f => f.id); cz.fields = cz.fields.filter(f => !dead.includes(f.id)); if (cz.card && cz.card.fields) cz.card.fields = cz.card.fields.filter(k => !dead.includes(k)); if (cz.leadCols) cz.leadCols = cz.leadCols.filter(k => !dead.includes(k)); }
+  // What it added to projects that were already here goes too. Blanks it filled in stay.
+  S.tasks = S.tasks.filter(t => t.imp !== id); S.projects.forEach(p => { if ((p.activity || []).some(a => a.imp === id)) p.activity = p.activity.filter(a => a.imp !== id); });
+  if (S.settings.meta.imports) S.settings.meta.imports = S.settings.meta.imports.filter(x => x.id !== id);
   if ((S.settings.meta.lastImport || {}).id === id) delete S.settings.meta.lastImport;
   return gone.size;
 }
@@ -258,18 +309,18 @@ function impDraw() {
     <div class="stack tight">${Object.entries(IMP_SOURCES).map(([k, v]) => `<button type="button" class="btn block ${IMP.src === k ? 'primary' : ''}" style="text-align:left" data-act="imp.src" data-src="${k}">${esc(v[0])}</button>`).join('')}</div>
     ${src ? `<div class="note" style="margin-top:14px">${esc(src[1])}</div><label class="field" style="margin-top:14px"><span>Choose the file</span><input type="file" id="imp-file" data-chg="imp.file" accept=".csv,.tsv,.txt,.json,.xlsx"></label>` : ''}`, { noFocus: true });
   if (IMP.step === 2) {
-    const plan = impPlan(IMP.records), fresh = plan.filter(x => x.isNew).length, pays = plan.filter(x => x.addsPayments).length, paid = IMP.records.reduce((s, r) => s + r.payments.reduce((a, x) => a + x.amount, 0), 0), ex = IMP.extras || {}, nEx = (ex.emailTpls || []).length + (ex.contractTpls || []).length + (ex.packages || []).length + (ex.forms || []).filter(f => !S.forms.some(x => impKey(x.name) === impKey(f.name))).length + (ex.calls || []).filter(t => !(S.settings.sessionTypes || []).some(x => impKey(x.name) === impKey(t.name))).length;
+    const plan = impPlan(IMP.records), fresh = plan.filter(x => x.isNew).length, pays = plan.filter(x => x.addsPayments).length, upd = plan.filter(x => !x.isNew && !x.addsPayments && x.fills).length, paid = IMP.records.reduce((s, r) => s + r.payments.reduce((a, x) => a + x.amount, 0), 0), ex = IMP.extras || {}, nEx = (ex.emailTpls || []).length + (ex.contractTpls || []).length + (ex.packages || []).length + (ex.forms || []).filter(f => !S.forms.some(x => impKey(x.name) === impKey(f.name))).length + (ex.calls || []).filter(t => !(S.settings.sessionTypes || []).some(x => impKey(x.name) === impKey(t.name))).length;
     const cols = [['', 'Not in this file']].concat((IMP.headers || []).map((h, i) => [String(i), h || `Column ${i + 1}`])), sample = f => IMP.map[f] != null && IMP.map[f] !== '' && IMP.rows[0] ? IMP.rows[0][IMP.map[f]] || '' : '';
     const fields = impFields().filter(([f]) => IMP.mode === 'payment' ? ['name', 'firstName', 'lastName', 'email', 'projectName', 'eventDate'].concat(IMP_PAY).includes(f) : !IMP_PAY.includes(f));
     return openModal('Check the import', `<form data-form="imp.run">${IMP.json ? '' : `<div class="fgrid" style="margin-bottom:12px">${sel('Each row in this file is', 'mode', [['row', 'A client or a project'], ['payment', 'A payment']], IMP.mode, { attrs: 'data-chg="imp.set" data-k="mode"' })}${IMP.mode === 'row' ? sel('Add them as', 'as', [['auto', IMP.map.stage != null && IMP.map.stage !== '' ? 'Whatever the status column says' : 'Leads, or clients if they have paid'], ['lead', 'Leads'], ['booked', 'Booked clients'], ['past', 'Past clients'], ['contact', 'Contacts only, no project']], IMP.as, { attrs: 'data-chg="imp.set" data-k="as"' }) : ''}</div>
       <details class="small" ${IMP.records.length ? '' : 'open'}><summary>How the columns were matched (${fields.filter(([f]) => IMP.map[f] != null && IMP.map[f] !== '').length} of ${IMP.headers.length} used)</summary><div class="imp-map">${fields.map(([f, l]) => `<label class="imp-row"><span>${esc(l)}</span><select class="inp" data-chg="imp.map" data-f="${f}" id="imp-m-${f}">${opts(cols, IMP.map[f] == null ? '' : String(IMP.map[f]))}</select><em class="small muted">${esc(String(sample(f)).slice(0, 40))}</em></label>`).join('')}</div></details>`}
-      <div class="kvs" style="margin-top:14px">${impKv('In the file', IMP.records.length + (IMP.json ? ' records' : IMP.mode === 'payment' ? ' projects with payments' : ' rows with a name or email'))}${impKv('New to your CRM', '<b id="imp-new">' + fresh + '</b>')}${pays ? impKv('Payments added to projects you already have', String(pays)) : ''}${impKv('Already here, skipped', String(plan.length - fresh - pays))}${paid ? impKv('Payments made', money(paid)) : ''}${nEx ? impKv((ex.forms || []).length || (ex.calls || []).length ? 'Forms, call types, templates and packages' : 'Templates and packages', String(nEx)) : ''}${IMP.pipeline ? impKv('Goes into its own pipeline', esc(IMP.pipeline.name) + ' (' + IMP.pipeline.stages.length + ' stages' + (IMP.records.filter(r => r.project && r.project.lost).length ? ', plus ' + IMP.records.filter(r => r.project && r.project.lost).length + ' marked lost' : '') + ')') : ''}${(IMP.fieldLabels || []).length ? impKv('Your own fields it fills in', esc(IMP.fieldLabels.slice(0, 8).join(', ')) + (IMP.fieldLabels.length > 8 ? ' and ' + (IMP.fieldLabels.length - 8) + ' more' : '')) : ''}</div>
-      <p class="small muted" style="margin-top:12px">Imported projects do not send automatic emails or start workflows. You can turn those on per project afterwards. You can undo the whole import from Settings, Data.</p>
-      <div class="modal-foot"><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Back</button><button class="btn primary" ${fresh + pays + nEx ? '' : 'disabled'}>Import ${fresh + pays || ''}</button></div></form>`, { wide: true, noFocus: true });
+      <div class="kvs" style="margin-top:14px">${impKv('In the file', IMP.records.length + (IMP.json ? ' records' : IMP.mode === 'payment' ? ' projects with payments' : ' rows with a name or email'))}${impKv('New to your CRM', '<b id="imp-new">' + fresh + '</b>')}${pays ? impKv('Payments added to projects you already have', String(pays)) : ''}${upd ? impKv('Already here, gets what is new (history, tasks, blanks)', String(upd)) : ''}${impKv('Already here, nothing new', String(plan.length - fresh - pays - upd))}${paid ? impKv('Payments made', money(paid)) : ''}${nEx ? impKv((ex.forms || []).length || (ex.calls || []).length ? 'Forms, call types, templates and packages' : 'Templates and packages', String(nEx)) : ''}${IMP.pipeline ? impKv('Goes into its own pipeline', esc(IMP.pipeline.name) + ' (' + IMP.pipeline.stages.length + ' stages' + (IMP.records.filter(r => r.project && r.project.lost).length ? ', plus ' + IMP.records.filter(r => r.project && r.project.lost).length + ' marked lost' : '') + ')') : ''}${(IMP.fieldLabels || []).length ? impKv('Your own fields it fills in', esc(IMP.fieldLabels.slice(0, 8).join(', ')) + (IMP.fieldLabels.length > 8 ? ' and ' + (IMP.fieldLabels.length - 8) + ' more' : '')) : ''}</div>
+      <p class="small muted" style="margin-top:12px">Imported projects do not send automatic emails or start workflows. You can turn those on per project afterwards. A project that is already here is never changed, only added to. You can undo any import from Settings, Data.</p>
+      <div class="modal-foot"><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Back</button><button class="btn primary" ${fresh + pays + nEx + upd ? '' : 'disabled'}>${fresh + pays ? 'Import ' + (fresh + pays) : upd ? 'Update ' + upd : 'Import'}</button></div></form>`, { wide: true, noFocus: true });
   }
   const s = IMP.done;
-  openModal('Import finished', `<div class="kvs">${impKv('Projects added', String(s.projects))}${impKv('Contacts added', String(s.contacts))}${s.payments ? impKv('Payments recorded', `${s.payments} (${money(s.paid)})`) : ''}${s.templates ? impKv('Templates and packages added', String(s.templates)) : ''}${s.forms ? impKv('Forms added', String(s.forms)) : ''}${s.calls ? impKv('Call types added', String(s.calls)) : ''}${s.pipeline ? impKv('Pipeline', esc(s.pipeline)) : ''}${s.fields ? impKv('Your own fields added', String(s.fields)) : ''}${impKv('Already here, skipped', String(s.skipped))}</div>
-    <p class="small muted" style="margin-top:12px">Contracts and files do not come across in a spreadsheet. Download them from ${esc(s.source)} and add them to each project under Documents and payments.</p>
+  openModal('Import finished', `<div class="kvs">${impKv('Projects added', String(s.projects))}${s.updated ? impKv('Projects updated', String(s.updated)) : ''}${impKv('Contacts added', String(s.contacts))}${s.tasks ? impKv('Tasks added', String(s.tasks)) : ''}${s.payments ? impKv('Payments recorded', `${s.payments} (${money(s.paid)})`) : ''}${s.templates ? impKv('Templates and packages added', String(s.templates)) : ''}${s.forms ? impKv('Forms added', String(s.forms)) : ''}${s.calls ? impKv('Call types added', String(s.calls)) : ''}${s.pipeline ? impKv('Pipeline', esc(s.pipeline)) : ''}${s.fields ? impKv('Your own fields added', String(s.fields)) : ''}${impKv('Already here, nothing new', String(s.skipped))}</div>
+    <p class="small muted" style="margin-top:12px">${s.source === 'Close' ? 'Not brought across: the text of emails, call recordings, files, and automations. They stay in Close. History shows the last 80 things on each lead.' : `Contracts and files do not come across in a spreadsheet. Download them from ${esc(s.source)} and add them to each project under Documents and payments.`}</p>
     <div class="modal-foot"><button type="button" class="btn danger" data-act="imp.undo" data-id="${s.id}">Undo this import</button><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Import another file</button><button type="button" class="btn primary" data-act="imp.see">See them</button></div>`, { noFocus: true });
 }
 function impBuild() { IMP.records = IMP.json ? IMP.records : impRecords(IMP.headers, IMP.rows, IMP.map, IMP.mode, IMP.as); }
@@ -286,7 +337,7 @@ CHG['imp.file'] = async (v, d, el) => {
 CHG['imp.set'] = (v, d) => { IMP[d.k] = v; impBuild(); impDraw(); };
 CHG['imp.map'] = (v, d) => { if (v === '') delete IMP.map[d.f]; else IMP.map[d.f] = Number(v); impBuild(); impDraw(); const det = document.querySelector('#modal-root details'); if (det) det.open = true; };
 FORM['imp.run'] = () => { IMP.done = runImport(IMP.records, { source: IMP.source, extras: IMP.extras, pipeline: IMP.pipeline, fieldLabels: IMP.fieldLabels }); IMP.step = 3; if (IMP.done.pipeline) { const pl = (S.settings.pipelines || []).find(x => x.name === IMP.done.pipeline); if (pl) S.settings.meta.pipe = pl.id; } commit(); impDraw(); };
-ACT['imp.undo'] = d => confirmModal('Undo this import', 'This removes every project, contact, payment and template that import added. Anything you changed on them since is removed too.', 'imp.undo2', { id: d.id }, 'Undo import');
+ACT['imp.undo'] = d => confirmModal('Undo this import', 'This removes every project, contact, payment, form and template that import added, and the history and tasks it added to projects you already had. Anything you changed on them since is removed too.', 'imp.undo2', { id: d.id }, 'Undo import');
 ACT['imp.undo2'] = d => { const n = undoImport(d.id); closeModal(); toast(`Import undone. ${n} project${n === 1 ? '' : 's'} removed.`); commit(); };
 ACT['imp.see'] = () => { closeModal(); if ((S.settings.meta.lastImport || {}).pipeline) return go('pipeline'); V.lf = Object.assign(V.lf, { show: 'all', q: '', stage: '', src: '', sort: 'created', dir: -1 }); go('leads'); };
 ACT['proj.autoOn'] = d => { const p = proj(d.id); if (p) { delete p.noAuto; toast('Automatic emails and workflows are on for this project'); commit(); } };
