@@ -466,7 +466,7 @@ let dragId = null;
 document.addEventListener('dragstart', e => { const k = e.target.closest?.('.kcard'); if (!k) return; dragId = k.dataset.id; k.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) { } });
 document.addEventListener('dragend', e => { dragId = null; e.target.closest?.('.kcard')?.classList.remove('dragging'); document.querySelectorAll('.kcol.over').forEach(c => c.classList.remove('over')); });
 document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
-document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && p.stage !== c.dataset.stage) { setStage(p, c.dataset.stage); toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); } });
+document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && p.stage !== c.dataset.stage) { const was = stage(p.stage).kind; setStage(p, c.dataset.stage); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && p.status !== 'lost'; if (!won) toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); const k = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (k) k.classList.add('landed'); if (won) win(p); } });
 
 /* new inquiry */
 ACT['lead.new'] = () => openModal('New lead', `<form data-form="lead.new" class="fgrid">
@@ -520,7 +520,7 @@ VIEWS.project = () => {
   <div class="tabs" role="tablist">${tabsNow().map(([k, l]) => `<button role="tab" aria-selected="${V.tab === k}" class="${V.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
   ${body}`;
 };
-CHG['proj.stage'] = (v, d) => { const p = proj(d.id); setStage(p, v); toast('Moved to ' + stage(v).name); commit(); };
+CHG['proj.stage'] = (v, d) => { const p = proj(d.id), was = stage(p.stage).kind; setStage(p, v); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && p.status !== 'lost'; if (!won) toast('Moved to ' + stage(p.stage).name); commit(); if (won) win(p); };
 ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack"><button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this project</button></div>`, { noFocus: true }); };
 ACT['proj.lost'] = d => openModal('Mark as lost', `<form data-form="proj.lost"><input type="hidden" name="id" value="${d.id}">${sel('Reason', 'reason', ['Booked another photographer', 'Over budget', 'Date not available', 'Stopped replying', 'Event cancelled', 'Other'], '')}<p class="small muted" style="margin-top:8px">Running workflows for this project will stop.</p>${foot('Mark lost')}</form>`);
 FORM['proj.lost'] = v => { markLost(proj(v.id), v.reason); closeModal(); commit(); };

@@ -75,10 +75,21 @@ function formVals(f) {
 }
 
 /* ---------- toast + modal ---------- */
+/* A win: a lead just became a client. The best moment in the owner's week gets more than a grey toast: the stage, the name and
+   the amount, which counts up, and the card on the board lights for a moment. With reduced motion it simply appears. */
+function win(p, label, amount) {
+  if (typeof document === 'undefined') return; const amt = Math.round(amount || projMoney(p).total || p.estValue || 0), calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const t = document.createElement('div'); t.className = 'win'; t.setAttribute('role', 'status');
+  const k = document.createElement('span'); k.className = 'win-k'; k.textContent = label || stage(p.stage).name; const n = document.createElement('b'); n.className = 'win-n'; n.textContent = coupleName(contactOf(p)); t.append(k, n);
+  if (amt > 0) { const v = document.createElement('span'); v.className = 'win-v'; v.textContent = money(calm ? amt : 0); t.appendChild(v);
+    if (!calm) { const t0 = performance.now(), run = now => { const f = Math.min(1, (now - t0) / 900), e = 1 - Math.pow(1 - f, 3); v.textContent = money(Math.round(amt * e)); if (f < 1 && t.isConnected) requestAnimationFrame(run); }; requestAnimationFrame(run); } }
+  $('#toasts').appendChild(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 4200);
+  setTimeout(() => { const c = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (c) { c.classList.add('just-won'); setTimeout(() => c.classList.remove('just-won'), 1800); } }, 60);
+}
 function toast(text, tone = '') { const t = document.createElement('div'); t.className = 'toast ' + tone; t.textContent = text; t.setAttribute('role', 'status'); $('#toasts').appendChild(t); setTimeout(() => t.remove(), tone === 'bad' ? 7000 : 3200); }
 function openModal(title, body, o = {}) {
-  const r = $('#modal-root');
-  r.innerHTML = `<div class="modal ${o.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
+  const r = $('#modal-root'), fresh = !r.classList.contains('open');   // a window eases in when it opens, not each time it redraws
+  r.innerHTML = `<div class="modal ${o.wide ? 'wide' : ''}${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
   r.classList.add('open'); r.scrollTop = 0;
   if (typeof applyWords === 'function') applyWords(r);
   const f = r.querySelector('input:not([type=hidden]):not([type=checkbox]),textarea,select'); if (f && !o.noFocus) try { f.focus({ preventScroll: true }); } catch (e) { }
@@ -154,7 +165,7 @@ function navMore(list, sec, counts) {
   return `<a href="#more" class="nav-more ${here ? 'on' : ''}" data-act="nav.more" ${here ? 'aria-current="page"' : ''}>${icon('more')}<span>More</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
 }
 ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(4);
-  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<button class="more-row" data-act="nav.edit"><span>Edit menu</span><span aria-hidden="true">›</span></button>${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
+  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<button class="more-row" data-act="nav.edit"><span>Edit menu</span><span aria-hidden="true">›</span></button>${HOSTED && typeof ACT['biz.menu'] === 'function' ? '<button class="more-row" data-act="biz.menu"><span>Switch business</span><span aria-hidden="true">›</span></button>' : ''}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
 ACT['nav.pick'] = (d, el, e) => { if (e) e.preventDefault(); closeModal(); go(d.to); };
 ACT['nav.fold'] = () => { V.navMore = !V.navMore; const b = document.querySelector('.nav-fold'), x = document.getElementById('nav-extra'); if (b && x) { const on = !x.classList.contains('open'); V.navMore = on; x.classList.toggle('open', on); b.classList.toggle('open', on); b.setAttribute('aria-expanded', on); } };
 ACT['nav.all'] = () => { S.settings.custom = S.settings.custom || {}; S.settings.custom.simple = false; toastUndo('Every section now shows in the menu.', () => { S.settings.custom.simple = true; commit(); }); commit(); };
