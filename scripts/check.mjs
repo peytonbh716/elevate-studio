@@ -55,6 +55,10 @@ try {
   const bk = (await req('GET', '/api/status')).json; ok(bk.version === hz.version && bk.backups.length >= 1 && bk.cronAt, 'the status page reports the version, backups and that automations ran');
   ok((await req('POST', `/api/backup/${bk.backups[0].day}/restore`, {})).status === 200 && (await req('GET', '/api/state')).json.docs.projects.v.length === 2, 'a backup can be restored');
   ok((await fetch(B + '/api/state')).headers.get('cache-control') === 'no-store', 'answers that hold data are never cached');
+  ok((await req('POST', `/api/public/portal/${p.portalToken}/tip`, { amount: 50 })).status === 400, 'a tip is refused until the owner connects Stripe and switches tips on');
+  ok((await req('GET', '/api/public/vendor/' + p.portalToken)).status === 404, 'the day-of page stays closed until the owner switches it on');
+  ok(book.json.state.settings.availability.hoursSet === false && st.docs.packages.v.every(k => k.example === true), 'a new studio gives out no booking times and marks its packages as examples until the owner sets them');
+  ok((await req('GET', '/js/sun.js')).status === 200 && (await fetch(B + '/data/zips.bin')).status === 200, 'the sunset maths and the ZIP table are in place');
   cookie = ''; ok((await req('GET', '/api/state')).status === 401, 'data needs a login');
   ok((await req('POST', '/api/login', { email: 'owner@check.test', password: 'wrong-password-here' })).status === 401, 'a wrong password is refused');
   let locked = 0; for (let i = 0; i < 9; i++) locked = (await req('POST', '/api/login', { email: 'nobody@check.test', password: 'guess-' + i })).status; ok(locked === 429, 'repeated wrong passwords are locked out');
