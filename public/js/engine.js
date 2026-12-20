@@ -338,7 +338,7 @@ function formRuleHit(rule, form, answers) {
 function formAfter(p, form, answers, key) {
   if (!p) return;
   const pl = (S.settings.pipelines || []).find(x => x.id === form.pipe);
-  if (pl && !p.pipe) { p.pipe = pl.id; if ((pl.stages || []).length && !pl.stages.includes(p.stage)) { const st = stagesOn().find(s => pl.stages.includes(s.id) && s.kind === 'lead'); if (st) p.stage = st.id; } }
+  if (pl && !p.pipe) { p.pipe = pl.id; const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.some(s => s.id === p.stage)) { const st = mine.find(s => s.kind === 'lead') || mine[0]; if (st) p.stage = st.id; } }
   // A single question can send an event too ("if the answer is X, send Qualified Lead").
   (form.fields || []).forEach(fl => (fl.logic || []).forEach((r, j) => { const v = String((answers || {})[fl.id] || ''), name = r && r.then === 'meta' ? metaName(r.event) : ''; if (!name || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + fl.id + '.' + j }); log(p, 'form', `Sent "${name}" to Meta`); }));
   (form.metaRules || []).slice(0, 10).forEach(r => { const name = metaName(r.event); if (!name || !formRuleHit(r, form, answers)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + r.id }); log(p, 'form', `Sent "${name}" to Meta`); });
