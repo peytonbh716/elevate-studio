@@ -105,9 +105,9 @@ function impRecords(headers, rows, map, mode, as) {
       rec.payments.push({ amount, date: impDate(get(r, 'payDate')), method: get(r, 'payMethod'), label: 'Payment' }); return;
     }
     const st = impStage(get(r, 'stage')), total = impMoney(get(r, 'total')), paid = impMoney(get(r, 'paid')), bal = impMoney(get(r, 'balance'));
-    const hasProject = as !== 'contact' && (as !== 'auto' || st || get(r, 'eventDate') || get(r, 'projectName') || total || paid);
+    const hasProject = as !== 'contact' && (as !== 'auto' || st || get(r, 'stage') || get(r, 'eventDate') || get(r, 'projectName') || total || paid);
     const stage = as === 'lead' ? { stage: 'inquiry' } : as === 'booked' ? { stage: 'booked' } : as === 'past' ? { stage: 'delivered' } : (st || { stage: total || paid ? 'booked' : 'inquiry' });
-    out.push({ client, project: hasProject ? { name: get(r, 'projectName'), type: get(r, 'type'), eventDate: impDate(get(r, 'eventDate')), venue: get(r, 'venue'), stage: stage.stage, lost: !!stage.lost, source: get(r, 'source'), notes: get(r, 'notes'), created: impDate(get(r, 'created')), total: total || (paid + bal), extra: Object.fromEntries((typeof czFields === 'function' ? czFields('project') : []).map(f => [f.id, get(r, f.id)]).filter(x => x[1] !== '')) } : null,
+    out.push({ client, project: hasProject ? { name: get(r, 'projectName'), type: get(r, 'type'), eventDate: impDate(get(r, 'eventDate')), venue: get(r, 'venue'), stage: stage.stage, stageName: as === 'auto' ? get(r, 'stage') : '', lost: !!stage.lost, source: get(r, 'source'), notes: get(r, 'notes'), created: impDate(get(r, 'created')), total: total || (paid + bal), extra: Object.fromEntries((typeof czFields === 'function' ? czFields('project') : []).map(f => [f.id, get(r, f.id)]).filter(x => x[1] !== '')) } : null,
       payments: paid > 0 ? [{ amount: paid, date: '', method: '', label: 'Paid before import' }] : [], upcoming: [] });
   });
   return out;
@@ -119,7 +119,7 @@ function impFromJSON(j) {
   const recs = [], labels = [];
   const when = v => { const d = s(v); return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d) ? d.slice(0, 25) : impDate(d) ? impDate(d) + 'T12:00:00' : ''; }, hist = a => (Array.isArray(a) ? a : []).slice(0, 200).map(h => ({ ts: when(h && h.date), type: s(h && h.kind).toLowerCase().replace(/[^a-z ]/g, '').slice(0, 16) || 'note', text: s(h && h.text).slice(0, 600) })).filter(h => h.ts && h.text);
   // A file can bring its own pipeline: a name and its stages in order. Projects whose stage is one of those names land in it.
-  const pipe = j.pipeline && s(j.pipeline.name) && Array.isArray(j.pipeline.stages) ? { name: s(j.pipeline.name).slice(0, 30), stages: j.pipeline.stages.slice(0, 20).map(x => ({ name: s(x && x.name != null ? x.name : x).slice(0, 40), kind: x && (x.kind === 'booked' || x.kind === 'done') ? 'booked' : 'lead', role: x && x.kind === 'lost' ? 'lost' : '' })).filter(x => x.name) } : null;
+  const pipe = j.pipeline && s(j.pipeline.name) && Array.isArray(j.pipeline.stages) ? { name: s(j.pipeline.name).slice(0, 30), stages: j.pipeline.stages.slice(0, 20).map(x => ({ name: s(x && x.name != null ? x.name : x).slice(0, 40), kind: x && (x.kind === 'booked' || x.kind === 'done') ? 'booked' : 'lead', role: x && x.kind === 'lost' ? 'lost' : '' })).filter(x => x.name).map(x => Object.assign(x, { role: x.role || (typeof roleGuess === 'function' ? roleGuess(x.name, x.kind) : '') })) } : null;
   (Array.isArray(j.projects) ? j.projects : []).slice(0, 5000).forEach(p => {
     const client = cl(p.client || p), own = pipe && pipe.stages.find(x => impKey(x.name) === impKey(p.stage)), st = own ? { stage: 'inquiry' } : impStage(p.stage) || { stage: 'inquiry' }; if (!client.name && !client.email) return;
     const fields = {}; if (p.fields && typeof p.fields === 'object') Object.keys(p.fields).slice(0, 30).forEach(k => { const v = s(p.fields[k]).slice(0, 500), l = s(k).slice(0, 40); if (l && v) { fields[l] = v; if (!labels.includes(l) && labels.length < 30) labels.push(l); } });
@@ -217,8 +217,8 @@ function impPipeline(pipe, id) {
   let pl = S.settings.pipelines.find(x => impKey(x.name) === impKey(pipe.name)), made = false;
   if (!pl) { pl = { id: uid('pl'), name: pipe.name, own: true, stages: ['none'], names: {}, types: [], team: '', imp: id }; S.settings.pipelines.push(pl); made = true; }
   const ids = {}; st.filter(x => x.only === pl.id).forEach(x => { ids[impKey(x.name)] = x.id; });
-  pipe.stages.forEach(x => { if (ids[impKey(x.name)] || st.length >= 40) return; const bk = st.findIndex(y => y.id === 'booked'), mine = st.map((y, i) => (y.only === pl.id && y.kind === x.kind ? i : -1)).filter(i => i >= 0).pop();
-    const last = st.map((y, i) => (y.only === pl.id ? i : -1)).filter(i => i >= 0).pop(), at = x.role === 'lost' && last != null ? last + 1 : mine != null ? mine + 1 : x.kind === 'booked' ? (bk < 0 ? st.length : bk + 1) : (bk < 0 ? st.length : bk), n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: pl.id, imp: id, role: x.role || roleGuess(x.name, x.kind) }; st.splice(at, 0, n); ids[impKey(x.name)] = n.id; });
+  pipe.stages.forEach(x => { if (ids[impKey(x.name)] || st.length >= 40) return; if (x.role) x.kind = roleKind(x.role); const bk = st.findIndex(y => y.id === 'booked'), mine = st.map((y, i) => (y.only === pl.id && y.kind === x.kind ? i : -1)).filter(i => i >= 0).pop();
+    const last = st.map((y, i) => (y.only === pl.id ? i : -1)).filter(i => i >= 0).pop(), at = last != null && pipe.ordered ? last + 1 : x.role === 'lost' && last != null ? last + 1 : mine != null ? mine + 1 : x.kind === 'booked' ? (bk < 0 ? st.length : bk + 1) : (bk < 0 ? st.length : bk), n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: pl.id, imp: id, role: x.role || roleGuess(x.name, x.kind) }; st.splice(at, 0, n); ids[impKey(x.name)] = n.id; });
   return { pl, ids, made };
 }
 /* Your own fields the file names, made if they are missing. Returns field ids by label. */
@@ -252,7 +252,7 @@ function runImport(records, opt = {}) {
     let st = impStageOk(pr.stage || 'inquiry'); if (st === 'booked' && pr.eventDate && pr.eventDate < td) st = impStageOk('delivered');
     const mine = pipe && pr.stageName && pipe.ids[impKey(pr.stageName)]; if (mine) { st = mine; p.pipe = pipe.pl.id; } else if (pipe && pr.lost) { p.pipe = pipe.pl.id; const f1 = S.settings.stages.find(x => x.only === pipe.pl.id); if (f1) st = f1.id; }
     if (pr.value > 0) p.estValue = pr.value; Object.keys(pr.fields || {}).forEach(l => { if (own.ids[l]) p[own.ids[l]] = pr.fields[l]; });
-    p.stage = st; if (stage(st).kind !== 'lead') p.bookedAt = (pr.booked || ts.slice(0, 10)) + 'T12:00:00'; if (pr.lost) { p.status = 'lost'; p.lostReason = 'Marked lost in ' + src; }
+    p.stage = st; if (stage(st).kind !== 'lead') p.bookedAt = (pr.booked || ts.slice(0, 10)) + 'T12:00:00'; if (pr.lost || stage(st).role === 'lost') { p.status = 'lost'; p.lostReason = 'Marked lost in ' + src; }
     bill(p, r, ts); impFill(p, c, r, own, id); sum.projects++;
   });
   const ex = opt.extras || {};
@@ -315,6 +315,7 @@ function impDraw() {
     return openModal('Check the import', `<form data-form="imp.run">${IMP.json ? '' : `<div class="fgrid" style="margin-bottom:12px">${sel('Each row in this file is', 'mode', [['row', 'A client or a project'], ['payment', 'A payment']], IMP.mode, { attrs: 'data-chg="imp.set" data-k="mode"' })}${IMP.mode === 'row' ? sel('Add them as', 'as', [['auto', IMP.map.stage != null && IMP.map.stage !== '' ? 'Whatever the status column says' : 'Leads, or clients if they have paid'], ['lead', 'Leads'], ['booked', 'Booked clients'], ['past', 'Past clients'], ['contact', 'Contacts only, no project']], IMP.as, { attrs: 'data-chg="imp.set" data-k="as"' }) : ''}</div>
       <details class="small" ${IMP.records.length ? '' : 'open'}><summary>How the columns were matched (${fields.filter(([f]) => IMP.map[f] != null && IMP.map[f] !== '').length} of ${IMP.headers.length} used)</summary><div class="imp-map">${fields.map(([f, l]) => `<label class="imp-row"><span>${esc(l)}</span><select class="inp" data-chg="imp.map" data-f="${f}" id="imp-m-${f}">${opts(cols, IMP.map[f] == null ? '' : String(IMP.map[f]))}</select><em class="small muted">${esc(String(sample(f)).slice(0, 40))}</em></label>`).join('')}</div></details>`}
       <div class="kvs" style="margin-top:14px">${impKv('In the file', IMP.records.length + (IMP.json ? ' records' : IMP.mode === 'payment' ? ' projects with payments' : ' rows with a name or email'))}${impKv('New to your CRM', '<b id="imp-new">' + fresh + '</b>')}${pays ? impKv('Payments added to projects you already have', String(pays)) : ''}${upd ? impKv('Already here, gets what is new (history, tasks, blanks)', String(upd)) : ''}${impKv('Already here, nothing new', String(plan.length - fresh - pays - upd))}${paid ? impKv('Payments made', money(paid)) : ''}${nEx ? impKv((ex.forms || []).length || (ex.calls || []).length ? 'Forms, call types, templates and packages' : 'Templates and packages', String(nEx)) : ''}${IMP.pipeline ? impKv('Goes into its own pipeline', esc(IMP.pipeline.name) + ' (' + IMP.pipeline.stages.length + ' stages' + (IMP.records.filter(r => r.project && r.project.lost).length ? ', plus ' + IMP.records.filter(r => r.project && r.project.lost).length + ' marked lost' : '') + ')') : ''}${(IMP.fieldLabels || []).length ? impKv('Your own fields it fills in', esc(IMP.fieldLabels.slice(0, 8).join(', ')) + (IMP.fieldLabels.length > 8 ? ' and ' + (IMP.fieldLabels.length - 8) + ' more' : '')) : ''}</div>
+      ${IMP.pipeline ? `<div class="imp-stages"><h4>The stages it brings</h4><p class="small muted">Check what each one means. You can rename, reorder or remove them afterwards in Edit pipeline.</p><div class="imp-map">${IMP.pipeline.stages.map((x, i) => `<label class="imp-row"><span>${esc(x.name)}</span><select class="inp" data-chg="imp.role" data-i="${i}" aria-label="What ${esc(x.name)} means">${opts(STAGE_ROLES, x.role || 'lead')}</select><em class="small muted">${IMP.records.filter(r => r.project && impKey(r.project.stageName) === impKey(x.name)).length || ''}</em></label>`).join('')}</div></div>` : ''}
       <p class="small muted" style="margin-top:12px">Imported projects do not send automatic emails or start workflows. You can turn those on per project afterwards. A project that is already here is never changed, only added to. You can undo any import from Settings, Data.</p>
       <div class="modal-foot"><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Back</button><button class="btn primary" ${fresh + pays + nEx + upd ? '' : 'disabled'}>${fresh + pays ? 'Import ' + (fresh + pays) : upd ? 'Update ' + upd : 'Import'}</button></div></form>`, { wide: true, noFocus: true });
   }
@@ -323,7 +324,17 @@ function impDraw() {
     <p class="small muted" style="margin-top:12px">${s.source === 'Close' ? 'Not brought across: the text of emails, call recordings, files, and automations. They stay in Close. History shows the last 80 things on each lead.' : `Contracts and files do not come across in a spreadsheet. Download them from ${esc(s.source)} and add them to each project under Documents and payments.`}</p>
     <div class="modal-foot"><button type="button" class="btn danger" data-act="imp.undo" data-id="${s.id}">Undo this import</button><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Import another file</button><button type="button" class="btn primary" data-act="imp.see">See them</button></div>`, { noFocus: true });
 }
-function impBuild() { IMP.records = IMP.json ? IMP.records : impRecords(IMP.headers, IMP.rows, IMP.map, IMP.mode, IMP.as); }
+function impBuild() { IMP.records = IMP.json ? IMP.records : impRecords(IMP.headers, IMP.rows, IMP.map, IMP.mode, IMP.as); impCsvPipe(); }
+/* A spreadsheet with a status column brings its own stages when they are not the standard ones (or the business already runs on a
+   pipeline of its own): each status becomes a stage, in an order that makes sense, with a first guess at what it means. */
+function impCsvPipe() {
+  if (IMP.json) return; IMP.pipeline = null; if (IMP.mode !== 'row' || IMP.as !== 'auto' || IMP.map.stage == null || IMP.map.stage === '') return;
+  const names = []; IMP.records.forEach(r => { const n = r.project && r.project.stageName; if (n && !names.some(x => impKey(x) === impKey(n))) names.push(n); });
+  const hp = typeof homePipe === 'function' ? homePipe() : null; if (names.length < 2 || names.length > 20 || (!hp && names.filter(n => !impStage(n)).length * 2 <= names.length)) return;
+  const order = STAGE_ROLES.map(x => x[0]), kept = IMP.roles || {};
+  IMP.pipeline = { ordered: true, name: hp ? hp.name : 'Pipeline', stages: names.map(n => { const st = impStage(n), role = kept[impKey(n)] || (st && st.lost ? 'lost' : roleGuess(n, st && ['booked', 'editing', 'delivered'].includes(st.stage) ? (st.stage === 'delivered' ? 'done' : 'booked') : 'lead')); return { name: n.slice(0, 40), role, kind: roleKind(role) }; }).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role)) };
+}
+CHG['imp.role'] = (v, d) => { const x = IMP.pipeline && IMP.pipeline.stages[Number(d.i)]; if (!x) return; x.role = v; x.kind = roleKind(v); (IMP.roles = IMP.roles || {})[impKey(x.name)] = v; };
 CHG['imp.file'] = async (v, d, el) => {
   const file = el.files && el.files[0]; if (!file) return; if (file.size > (/\.json$/i.test(file.name) ? 150e6 : 12e6)) return toast('That file is too large. Split it into smaller files.', 'bad');
   try {

@@ -188,7 +188,7 @@ const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; if (!o.paged
 /* The whole form: logo, title, intro, fields and button. */
 function cfHTML(form, opt) {
   const o = opt || {}, st = cfStyle(form, o.look), logo = cfUrl(st.logo);
-  const label = st.btnLabel || (form.kind === 'questionnaire' ? 'Submit' : 'Send inquiry'), steps = cfIsSteps(form, o), many = o.paged && (cfPages(form).length > 1 || (steps && cfSteps(form)[0].length > 1));
+  const label = st.btnLabel || (form.kind === 'questionnaire' ? 'Submit' : 'Send'), steps = cfIsSteps(form, o), many = o.paged && (cfPages(form).length > 1 || (steps && cfSteps(form)[0].length > 1));
   return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box${steps ? ' cf-steps' : ''}">${steps ? '<div class="cf-prog" aria-hidden="true"><i></i></div>' : ''}
     ${logo ? `<img class="cf-logo" src="${cfEsc(logo)}" alt="">` : ''}${st.titleOn === true && form.name ? `<h1 class="cf-title">${cfEsc(form.name)}</h1>` : ''}${st.showIntro !== false && form.intro ? `<p class="cf-intro">${cfEsc(form.intro)}</p>` : ''}
     <form class="cf-form" data-form="${cfEsc(o.formAttr || 'pub.form')}" novalidate><div class="cf-grid">${cfFieldsHTML(form, o.answers, o) || (o.pick ? '<div class="cf-empty">Add a field to get started.</div>' : '')}

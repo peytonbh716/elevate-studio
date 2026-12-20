@@ -278,7 +278,7 @@ const DO_LIST = [
   ['Connect my email', 'set.open', 'data-s="email"', 'gmail email connect outlook send sending delivered deliver', 'Opens Settings, Email'],
   ['Set up card payments', 'set.open', 'data-s="payments"', 'stripe card cards payments payment paypal square pay paid tips autopay', 'Opens Settings, Payments'],
   ['Change my logo, colors or menu', 'go', 'data-to="customize"', 'logo color colors colour colours brand branding look font fonts theme menu rename hide dark light', 'Opens Customize'],
-  ['Put my inquiry form on my website', 'start.form', '', 'form forms website embed inquiry enquiry questionnaire contact', 'Opens Forms'],
+  ['Put a form on my website', 'start.form', '', 'form forms website embed inquiry enquiry questionnaire contact', 'Opens Forms'],
   ['Turn automatic emails on or off', 'go', 'data-to="workflows"', 'workflow workflows automation automations automatic auto follow-up followup follow sequence', 'Opens Workflows'],
   ['Deliver a gallery or film', 'go', 'data-to="delivery"', 'gallery galleries photos photo pictures deliver delivery film films video proof proofs download', 'Opens Galleries'],
   ['See what I earned', 'go', 'data-to="reports"', 'report reports revenue income earned earnings sales tax taxes profit numbers', 'Opens Reports'],

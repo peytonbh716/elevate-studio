@@ -44,9 +44,13 @@ function upsertContact(d) {
   return c;
 }
 /* What a stage means, whatever it is called. Reports, automatic moves and the Lost column go by this, not by the name. */
-const STAGE_ROLES = [['lead', 'Lead'], ['call', 'Call booked'], ['taken', 'Call taken'], ['noshow', 'No-show'], ['cancelled', 'Cancelled'], ['resched', 'Rescheduled'], ['followup', 'Follow up'], ['won', 'Closed'], ['lost', 'Lost']];
+const STAGE_ROLES = [['lead', 'Lead'], ['call', 'Call booked'], ['taken', 'Call taken'], ['noshow', 'No-show'], ['cancelled', 'Cancelled'], ['resched', 'Rescheduled'], ['followup', 'Follow up'], ['proposal', 'Proposal or offer sent'], ['signed', 'Agreement signed'], ['won', 'Closed or booked'], ['active', 'In progress'], ['done', 'Completed'], ['lost', 'Lost'], ['none', 'Not reported']];
+// A stage that is not reported is out of the lead numbers and never counts as a new booking: it only shows where someone is.
+const roleKind = r => (r === 'won' || r === 'active' || r === 'none' ? 'booked' : r === 'done' ? 'done' : 'lead');
+// What each of the standard stages means, so a workflow or an automatic move written for one finds its match in any pipeline.
+const STD_ROLE = { inquiry: 'lead', responded: 'followup', consult: 'call', noshow: 'noshow', showed: 'taken', proposal: 'proposal', signed: 'signed', booked: 'won', editing: 'active', delivered: 'done' };
 // Each lead remembers the kinds of stage it has been through (p.reached), so a report can say "had a call" after the lead has moved on.
-function reachNote(p, id) { const r = (S.settings.stages.find(s => s.id === id) || {}).role; if (r && r !== 'lead' && r !== 'lost' && !(p.reached || []).includes(r)) p.reached = (p.reached || []).concat(r); }
+function reachNote(p, id) { const r = (S.settings.stages.find(s => s.id === id) || {}).role; if (r && r !== 'lead' && r !== 'lost' && r !== 'none' && !(p.reached || []).includes(r)) p.reached = (p.reached || []).concat(r); }
 /* The numbers for one set of leads, by what their stages mean. For history from before leads kept track, it reads what is there:
    the stage they sit in now, and calls or meetings on their record. */
 function pipeNumbers(list) {
@@ -54,14 +58,14 @@ function pipeNumbers(list) {
   const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled').map(a => a.projectId)), talked = p => met.has(p.id) || (p.activity || []).some(a => a.type === 'meeting' || a.type === 'call notes');
   const out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
   list.forEach(p => {
-    const won = p.status !== 'lost' && (S.settings.stages.find(s => s.id === p.stage) || {}).kind !== 'lead', call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(r => has(p, r)) || talked(p);
+    const st = S.settings.stages.find(s => s.id === p.stage) || {}, won = p.status !== 'lost' && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead')), call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(r => has(p, r)) || talked(p);
     const took = has(p, 'taken') || (call && (won || has(p, 'followup'))) || (p.activity || []).some(a => a.type === 'call notes'), miss = !took && (has(p, 'noshow') || has(p, 'cancelled'));
     if (call) out.booked++; if (took) out.taken++; if (miss) out.missed++; if (won && took) out.wonCall++; if (won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++;
   });
   return out;
 }
 // A first guess at what a stage means from its name, for stages made before types existed and for imports. The owner can change it.
-function roleGuess(name, kind) { const k = String(name || '').toLowerCase(); return kind && kind !== 'lead' ? 'won' : /lost|dead|not a fit|unqualified/.test(k) ? 'lost' : /no.?show/.test(k) ? 'noshow' : /cancel/.test(k) ? 'cancelled' : /resched/.test(k) ? 'resched' : /follow/.test(k) ? 'followup' : /taken|showed|attended|held|completed call/.test(k) ? 'taken' : /call|meeting|consult|demo|appointment|booked/.test(k) ? 'call' : /won|closed|client|customer|signed up/.test(k) ? 'won' : 'lead'; }
+function roleGuess(name, kind) { const k = String(name || '').toLowerCase(); return kind === 'done' ? 'done' : kind && kind !== 'lead' ? (/edit|progress|production|onboard|fulfil/.test(k) ? 'active' : 'won') : /lost|dead|not a fit|unqualified/.test(k) ? 'lost' : /no.?show/.test(k) ? 'noshow' : /cancel/.test(k) ? 'cancelled' : /resched/.test(k) ? 'resched' : /follow/.test(k) ? 'followup' : /taken|showed|attended|held|completed call/.test(k) ? 'taken' : /call|meeting|consult|demo|appointment/.test(k) ? 'call' : /proposal|offer|quote/.test(k) ? 'proposal' : /sign|contract|agreement/.test(k) ? 'signed' : /deliver|complete|finished|archiv/.test(k) ? 'done' : /edit|in progress|production|onboard/.test(k) ? 'active' : /won|closed|client|customer|booked|paid|retainer|enrol|purchas|bought|member/.test(k) ? 'won' : 'lead'; }
 /* Where a new lead starts. A business that runs on one pipeline of its own, with nobody left in the standard one, starts leads there,
    and the standard pipelines drop out of sight. The owner can also say so outright (meta.homePipe). */
 function homePipe() {
@@ -79,7 +83,7 @@ function createLead(d, opt = {}) {
   };
   if (!opt.silent) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
   S.projects.push(p);
-  log(p, 'lead', `New inquiry via ${opt.via || p.source}`, opt.ts);
+  log(p, 'lead', `New lead via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
   return p;
 }
@@ -89,11 +93,12 @@ function pipeStageFor(p, id) {
   const pl = (S.settings.pipelines || []).find(x => x.id === p.pipe); if (!pl) return id;
   const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.length || mine.some(s => s.id === id)) return id;
   // The standard moves find the pipeline's own stage by what its name says: a booked call, a missed one, a proposal, a signature.
-  const ROLE = { consult: ['call'], noshow: ['noshow', 'cancelled'], showed: ['taken'], responded: ['followup'] }[id];
-  if (mine.some(s => s.role)) { for (const r of ROLE || []) { const hit = mine.find(s => s.role === r); if (hit) return hit.id; } if (ROLE) return p.stage; }   // the owner said what each stage means: go by that
-  const NAME = { consult: /call|meeting|consult|demo|appointment/, noshow: /no.?show|cancel/, responded: /contact|replied|respond|engaged|follow/, proposal: /proposal|offer|quote/, signed: /sign|contract|agreement/ }, re = NAME[id];
+  const ROLE = { consult: ['call'], noshow: ['noshow', 'cancelled'], showed: ['taken'], responded: ['followup'], proposal: ['proposal'], signed: ['signed'], booked: ['won'], editing: ['active'], delivered: ['done'] }[id], typed = mine.some(s => s.role);
+  if (typed && ROLE) { for (const r of ROLE) { const hit = mine.find(s => s.role === r); if (hit) return hit.id; } if (!['booked', 'editing', 'delivered'].includes(id)) return p.stage; }   // the owner said what each stage means: go by that
+  const NAME = typed ? {} : { consult: /call|meeting|consult|demo|appointment/, noshow: /no.?show|cancel/, responded: /contact|replied|respond|engaged|follow/, proposal: /proposal|offer|quote/, signed: /sign|contract|agreement/ }, re = NAME[id];
   if (re) { const hit = mine.find(s => s.kind === 'lead' && re.test(String(s.name).toLowerCase()) && !(id === 'consult' && NAME.noshow.test(String(s.name).toLowerCase()))); return hit ? hit.id : p.stage; }
-  const want = (S.settings.stages.find(s => s.id === id) || {}).kind, alt = want && want !== 'lead' ? mine.find(s => s.kind === want) || mine.find(s => s.kind !== 'lead') : null;
+  const want = (S.settings.stages.find(s => s.id === id) || {}).kind; if (want && want !== 'lead' && (S.settings.stages.find(s => s.id === p.stage) || {}).kind === want) return p.stage;   // already there in this pipeline's terms
+  const alt = want && want !== 'lead' ? mine.find(s => s.kind === want) || mine.find(s => s.kind !== 'lead') : null;
   return alt ? alt.id : p.stage;
 }
 function setStage(p, id, opt = {}) {
@@ -104,8 +109,8 @@ function setStage(p, id, opt = {}) {
   const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id); reachNote(p, id);
   const st = stage(id);
   log(p, 'stage', `Moved to ${st.name}${opt.auto ? ' automatically' : ''}`, opt.ts);
-  if (st.kind !== 'lead' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }
-  if (!opt.silent) { emit('stage.changed', p, { stage: id, stage_name: st.name }); trigger('stage_entered', p, { stageId: id }); }
+  if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }
+  if (!opt.silent) { emit('stage.changed', p, { stage: id, stage_name: st.name }); trigger('stage_entered', p, { stageId: id, from }); }
 }
 /* The pipeline tells us how a call went: moving someone to "No-show or canceled" marks their call as missed, and
    moving them on from "Call booked" to a later stage means the call happened. */
@@ -477,7 +482,7 @@ function setTaskDone(t, on) {
 
 /* ---------- smart reminders: to-dos the CRM adds by itself ---------- */
 const TASK_RULES = [
-  { id: 'lead_reply', label: 'A new lead has had no reply', unit: 'days after the inquiry', days: 1 },
+  { id: 'lead_reply', label: 'A new lead has had no reply', unit: 'days after they came in', days: 1 },
   { id: 'proposal_wait', label: 'A proposal has not been accepted', unit: 'days after it was sent', days: 3 },
   { id: 'contract_unsigned', label: 'A contract has not been signed', unit: 'days after it was sent', days: 3 },
   { id: 'countersign', label: 'A signed contract needs your signature' },
@@ -539,7 +544,7 @@ function taskReminders() {
 
 /* ---------- workflows ---------- */
 const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
-const TRIGGERS = { lead_created: 'A new inquiry arrives', stage_entered: 'A project enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', manual: 'Started by hand' };
+const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', manual: 'Started by hand' };
 const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
 const STEP_MORE = { if: 'If / else', wait: 'Wait', note: 'Add a note', untag: 'Remove a tag', start: 'Start another workflow', stop: 'End this workflow' };
@@ -570,11 +575,17 @@ function wfOffPath(run, s) { let cur = s; for (let n = 0; n < 30 && cur.in; n++)
 const META_EVENTS = [['Lead', 'Lead'], ['Schedule', 'Schedule (call booked)'], ['Purchase', 'Purchase (with the booking value)']];
 function trigger(type, p, ctx = {}) {
   if (p && p.noAuto) return;   // an imported project stays quiet until the studio turns automation on for it
-  S.workflows.filter(w => w.active && w.trigger.type === type && (type !== 'stage_entered' || w.trigger.stageId === ctx.stageId) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)).forEach(w => startRun(w, p));
+  S.workflows.filter(w => w.active && w.trigger.type === type && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)).forEach(w => startRun(w, p, type === 'stage_entered' ? { stageId: ctx.stageId } : {}));
+}
+/* A workflow that starts on a standard stage also starts when a lead enters a stage of its own pipeline that means the same thing
+   (once, not again when it moves between two stages of that meaning). */
+function stageHit(want, got, from) {
+  if (want === got) return true; const st = S.settings.stages.find(s => s.id === got), r = STD_ROLE[want]; if (!st || !st.only || !r || st.role !== r) return false;
+  return ((S.settings.stages.find(s => s.id === from) || {}).role || '') !== r;
 }
 function startRun(w, p, opt = {}) {
   if (!opt.force && S.runs.some(r => r.wfId === w.id && r.projectId === p.id && (!w.again || r.status === 'active'))) return null;   // once per client, unless the workflow is set to run again
-  const run = { id: uid('r'), wfId: w.id, name: w.name, stopWhenBooked: !!w.stopWhenBooked, stopOnLeave: !!w.stopOnLeave && w.trigger.type === 'stage_entered', stageId: w.trigger.stageId || '', projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
+  const run = { id: uid('r'), wfId: w.id, name: w.name, stopWhenBooked: !!w.stopWhenBooked, stopOnLeave: !!w.stopOnLeave && w.trigger.type === 'stage_entered', stageId: opt.stageId || w.trigger.stageId || '', projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
   S.runs.push(run); log(p, 'workflow', `Workflow started: ${w.name}`, opt.ts); return run;
 }
 function stepDue(step, run, p) {

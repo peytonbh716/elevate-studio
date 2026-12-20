@@ -18,7 +18,7 @@ const quiet = r => !!QUIET[r] && simpleOn() && !QUIET[r][1]() && !(czGet().shown
 const quietList = () => Object.keys(QUIET).filter(quiet);
 const NAV_LOCK = ['dashboard', 'setup-home', 'customize', 'studio-settings', 'status', 's:setup', 's:home'];   // always shown, so nobody can lock themselves out
 const DASH_CARDS = [['ok', 'Ready for your OK'], ['today', 'Today'], ['tasks', 'Tasks'], ['attention', 'Needs attention'], ['rate', 'Leads who book'], ['money', 'Money in (chart)'], ['funnel', 'Pipeline (bars)'], ['setup', 'Setup checklist'], ['numbers', 'Key numbers'], ['weddings', 'Upcoming events'], ['calls', 'Upcoming calls'], ['sources', 'Where leads come from'], ['ads', 'Ads: spend and return (with a Meta ad account)']];
-const CARD_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['value', 'Value'], ['source', 'Lead source'], ['alerts', 'Flags: no reply yet, date taken'], ['type', 'Project type'], ['package', 'Package'], ['budget', 'Budget'], ['ad', 'Ad it came from'], ['email', 'Email'], ['phone', 'Phone'], ['inquired', 'Date they inquired'], ['instage', 'Time in this stage'], ['last', 'Last contact'], ['task', 'Next task']];
+const CARD_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['value', 'Value'], ['source', 'Lead source'], ['alerts', 'Flags: no reply yet, date taken'], ['type', 'Project type'], ['package', 'Package'], ['budget', 'Budget'], ['ad', 'Ad it came from'], ['email', 'Email'], ['phone', 'Phone'], ['inquired', 'Date they came in'], ['instage', 'Time in this stage'], ['last', 'Last contact'], ['task', 'Next task']];
 const CARD_STD = ['date', 'venue', 'value', 'source', 'alerts'];
 // What a pipeline card shows. A choice saved before the date and the flags could be switched off keeps both.
 function cardWant() { const c = czGet().card || {}; if (!c.fields) return CARD_STD.slice(); return c.v2 ? c.fields.slice() : c.fields.concat(['date', 'alerts'].filter(k => !c.fields.includes(k))); }
@@ -44,7 +44,8 @@ function navNow(all) {
     .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
 }
 const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section === 'tools' ? 'setup' : section)); };   // Tools follows Setup: the server guards them as one
-function tabsNow(all) { const c = czGet().tabs || {}, hid = c.hidden || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!hid[t[0]] && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
+const tabHid = k => { const h = (czGet().tabs || {}).hidden || {}; return h[k] != null ? !!h[k] : S.settings.studio.kind === 'other' && (k === 'day' || k === 'deliverables'); };
+function tabsNow(all) { const c = czGet().tabs || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!tabHid(t[0]) && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
 function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
 function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
 const cfVal = (p, k) => { const v = p[k] != null && p[k] !== '' ? p[k] : (contactOf(p) || {})[k]; return v == null ? '' : v; };
@@ -55,7 +56,7 @@ function cardExtra(p, want) {
   if (w('budget') && p.budget) bits.push('Budget ' + esc(p.budget));
   if (w('ad') && typeof adOf === 'function' && adOf(p)) bits.push('Ad: ' + esc(String(adOf(p)).slice(0, 60)));
   if (w('email') && c.email) bits.push(`<button type="button" class="card-copy" data-act="copy" data-text="${esc(c.email)}" title="Copy email" aria-label="Copy email ${esc(c.email)}">${esc(c.email)}</button>`); if (w('phone') && c.phone) bits.push(`<button type="button" class="card-copy" data-act="copy" data-text="${esc(c.phone)}" title="Copy phone number">${esc(c.phone)}</button>`);
-  if (w('inquired') && p.created) bits.push('Inquired ' + esc(day(p.created)));
+  if (w('inquired') && p.created) bits.push('Came in ' + esc(day(p.created)));
   if (w('instage') && p.stageAt) bits.push('In stage ' + esc(ago(p.stageAt).replace(' ago', '')));
   if (w('last')) { const m = S.messages.filter(x => x.projectId === p.id).map(x => x.ts || x.at || x.created || '').sort().pop(); bits.push(m ? 'Last contact ' + esc(day(m)) : 'No contact yet'); }
   if (w('task')) { const t = (S.tasks || []).filter(x => x.projectId === p.id && !x.done).sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9')))[0]; if (t) bits.push('Next: ' + esc(t.title) + (t.due ? ' (' + esc(day(t.due)) + ')' : '')); }
@@ -220,7 +221,7 @@ ACT['nav.edit'] = () => { const secs = navNow(true), hid = (czGet().nav || {}).h
     <div class="stack tight nav-ed">${secs.map(([k, l, items]) => `<div class="cz-sec"><label class="check nav-ed-sec"><input type="checkbox" data-chg="cz.show" data-g="nav" data-k="s:${k}" ${!hid['s:' + k] ? 'checked' : ''} ${NAV_LOCK.includes('s:' + k) ? 'disabled' : ''}><span><b>${esc(l)}</b>${NAV_LOCK.includes('s:' + k) ? ' <span class="muted small">always shown</span>' : ''}</span></label>
       ${items.length > 1 || hid['s:' + k] ? `<div class="nav-ed-pages"><span class="small muted">Quick links:</span>${items.map(([r, pl]) => `<label class="check small"><input type="checkbox" data-chg="nav.pin" data-k="${r}" ${pins.includes(r) ? 'checked' : ''}><span>${esc(pl)}</span></label>`).join('')}</div>` : ''}</div>`).join('')}</div>
     <div class="modal-foot"><button type="button" class="btn ghost" data-act="go" data-to="customize">More menu options</button><span class="grow"></span><button type="button" class="btn primary" data-act="modal.close">Done</button></div>`, { noFocus: true }); };
-CHG['cz.show'] = (on, d) => { const g = czGroup(d.g); g.hidden = g.hidden || {}; if (on) delete g.hidden[d.k]; else g.hidden[d.k] = true; commit(); };
+CHG['cz.show'] = (on, d) => { const g = czGroup(d.g); g.hidden = g.hidden || {}; if (on && d.g === 'tabs') g.hidden[d.k] = false; else if (on) delete g.hidden[d.k]; else g.hidden[d.k] = true; commit(); };
 CHG['cz.label'] = (v, d) => { const g = czGroup(d.g); g.labels = g.labels || {}; v = String(v).trim().slice(0, 40); if (v) g.labels[d.k] = v; else delete g.labels[d.k]; commit(); };
 ACT['cz.move'] = d => {
   const g = czGroup(d.g), list = d.g === 'nav' ? navNow(true) : d.g === 'tabs' ? tabsNow(true) : d.g === 'portal' ? portalOrder(g).map(k => [k]) : czOrder(DASH_CARDS, g.order), ids = list.map(x => x[0]), i = ids.indexOf(d.k), j = i + Number(d.dir);
