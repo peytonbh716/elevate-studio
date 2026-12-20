@@ -15,7 +15,7 @@ Use plain words, say what you are about to do, and go one step at a time.
    "A migration file from Claude".
 3. **Contracts and other files** are downloaded from the old CRM and uploaded on each project under
    Documents and payments, Files.
-4. **Workflows and forms** are rebuilt by hand in this CRM (Setup, Workflows and Setup, Forms). Offer to help.
+4. **Workflows and forms** are rebuilt by hand in this CRM (Tools, Workflows and Tools, Forms). Offer to help.
 
 ## Rules while you work in the old CRM
 
@@ -135,5 +135,5 @@ Lead Owner comes across as a name, and `activityTypes` (id to name and field lab
 ## After the import
 
 Walk the owner through: a spot check of five projects against the old CRM, uploading signed contracts for upcoming
-weddings, rebuilding their inquiry form (Setup, Forms) and pointing their website at it, then turning automation on for
+weddings, rebuilding their inquiry form (Tools, Forms) and pointing their website at it, then turning automation on for
 active projects.

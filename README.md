@@ -60,7 +60,7 @@ The Dashboard has a **Setup checklist**. It walks you through:
 3. **Set up payments.** Paste a Stripe key (PayPal and Square also work). Until then, you record payments yourself.
 4. **Turn on email.** Connect Gmail (see "Email" below). Until then, emails are saved in the CRM but not sent.
 5. **Set your packages and prices.** They appear in proposals and on invoices.
-6. **Put your inquiry form on your website.** Setup, then Forms, gives you a link and a one-line snippet.
+6. **Put your inquiry form on your website.** Tools, then Forms, gives you a link and a one-line snippet.
 7. **Turn on 2-step sign-in.** Signing in then needs your password and a code from your phone.
 
 ## Finding your way around
@@ -90,7 +90,7 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
   On an iPhone or iPad, first open the CRM in Safari, tap Share, then Add to Home Screen, and open it from the new
   icon. Notifications are locked before they leave your CRM, so the service that delivers them (Apple, Google,
   Mozilla or Microsoft) cannot read them. Signing out on a device stops its notifications.
-- **Email sequences.** Setup, then Workflows, then New email sequence. Pick the stage that starts it, write as many
+- **Email sequences.** Tools, then Workflows, then New email sequence. Pick the stage that starts it, write as many
   emails as you like, and set how long to wait before each one. It stops if the project moves to another stage.
 - **Away auto-replies.** On the Workflows page. A different first reply goes out if an inquiry arrives while you
   are asleep, at a wedding, or traveling.
@@ -101,7 +101,7 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
   lead with no reply) and clear them when the reason goes away. You choose which are on and how many days to wait.
   A reminder emails you at its time. To see tasks in Google, Apple or Outlook Calendar, turn on "Tasks" under Setup,
   Settings, Calendar.
-- **Form builder.** Setup, then Forms, then Edit form. Add, drag and edit fields with a live preview. The Design tab
+- **Form builder.** Tools, then Forms, then Edit form. Add, drag and edit fields with a live preview. The Design tab
   changes every color, the fonts, spacing, logo, background and the submit button; Custom CSS covers anything else.
   "After submit" sets the thank-you message or sends people to another page, adds hidden fields that save utm_source
   and other ad tracking with each lead, and holds custom code. The Share tab has the link and the code to paste into
