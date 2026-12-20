@@ -17,6 +17,30 @@ let VARS = {};                                     // settings and bindings Clou
 const als = new AsyncLocalStorage();               // lets background work outlive the response that started it
 const bg = p => { const s = als.getStore(); if (s && s.ctx) s.ctx.waitUntil(Promise.resolve(p).catch(() => { })); return p; };
 const STRIPE_URL = () => VARS.STRIPE_API_URL || 'https://api.stripe.com';
+const NWS_URL = () => VARS.NWS_API_URL || 'https://api.weather.gov';
+/* The forecast for one day at one place, from the US National Weather Service (public data, no account, United States only).
+   What leaves: a latitude and longitude rounded to the middle of a ZIP code area. No names, no dates, nothing about the client. */
+async function nwsDay(w) {
+  const H = { 'User-Agent': 'Elevate CRM (https://peytonbh716.github.io/elevate-studio/)', Accept: 'application/geo+json' };
+  const get = async u => { const r = await fetch(u, { headers: H, signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('weather ' + r.status); return r.json(); };
+  const pt = await get(`${NWS_URL()}/points/${Number(w.lat).toFixed(4)},${Number(w.lon).toFixed(4)}`), pp = pt.properties || {}, url = String(pp.forecast || ''), out = { tz: String(pp.timeZone || ''), day: null };
+  if (!w.fc) return out;
+  if (!url.startsWith(NWS_URL() + '/')) return out;
+  try {
+    const per = (((await get(url)).properties || {}).periods || []).filter(x => String(x.startTime || '').slice(0, 10) === w.ymd), day = per.find(x => x.isDaytime), night = per.find(x => !x.isDaytime), main = day || night;
+    if (main) out.day = { hi: day ? day.temperature : null, lo: night ? night.temperature : null, unit: main.temperatureUnit === 'C' ? 'C' : 'F', rain: Math.max(0, ...per.map(x => Number((x.probabilityOfPrecipitation || {}).value) || 0)), text: String(main.shortForecast || '').slice(0, 80) };
+  } catch (e) { console.error('forecast', e.message); }
+  return out;
+}
+// Bring a project's time zone and forecast up to date when they are due. Never throws: a page still opens when the weather service is down.
+async function wxRefresh(sid, base, who) {
+  try {
+    const w = (await withStudio(sid, base, api => api.call('wxWanted(a)', who))).out; if (!w) return false;
+    const f = await nwsDay(w).catch(e => { console.error('forecast', e.message); return { tz: '', day: null }; });
+    await withStudio(sid, base, api => api.call('wxSave(a)', { id: w.id, want: w, tz: f.tz, day: f.day })); return true;
+  } catch (e) { console.error('forecast', e.message); return false; }
+}
+
 const RESEND_URL = () => VARS.RESEND_API_URL || 'https://api.resend.com';
 const paypalUrl = sandbox => VARS.PAYPAL_API_URL || (sandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com');
 const squareUrl = sandbox => VARS.SQUARE_API_URL || (sandbox ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com');
@@ -82,7 +106,9 @@ const MIGRATIONS = [
   // Which assistant a connection belongs to, and whether it may change things or only read.
   { v: 13, sql: ['select 1'], columns: [['oauth_codes', 'mode', "text not null default 'full'"], ['oauth_codes', 'app', "text not null default 'Claude'"], ['oauth_tokens', 'mode', "text not null default 'full'"], ['oauth_tokens', 'app', "text not null default 'Claude'"]] },
   // Audio, video and pictures attached to a text. Kept in pieces small enough for one database row each.
-  { v: 14, sql: [`create table if not exists text_media(id text primary key, studio_id text not null, type text not null, size integer not null default 0, created_at text not null default (${NOW}))`, 'create table if not exists text_media_chunks(media_id text not null, n integer not null, data blob not null, primary key (media_id, n))', 'create index if not exists text_media_studio on text_media(studio_id)'] }
+  { v: 14, sql: [`create table if not exists text_media(id text primary key, studio_id text not null, type text not null, size integer not null default 0, created_at text not null default (${NOW}))`, 'create table if not exists text_media_chunks(media_id text not null, n integer not null, data blob not null, primary key (media_id, n))', 'create index if not exists text_media_studio on text_media(studio_id)'] },
+  // 2.46.0: a comment on a film remembers the moment it was written at (seconds into the film; -1 for a note that has none).
+  { v: 15, sql: ['select 1'], columns: [['gallery_notes', 't', 'integer not null default -1']] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -593,6 +619,10 @@ async function settleOrder(studioId, session, base) {
 }
 async function settleSession(studioId, session, base) {
   const md = session.metadata || {};
+  if (session.payment_status === 'paid' && md.studio_id === studioId && md.tip === '1' && md.project_id) {
+    // A tip: the amount written down is what Stripe collected.
+    return (await withStudio(studioId, base, api => api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: session.amount_total, ref: session.payment_intent || session.id }))).out;
+  }
   if (session.payment_status !== 'paid' || md.studio_id !== studioId || !md.invoice_id || !md.part_id) return 'ignored';
   const r = await withStudio(studioId, base, api => api.call('markPaid(a.inv, a.part, a.amount, "Card (Stripe)", a.ref)', { inv: md.invoice_id, part: md.part_id, amount: session.amount_total, ref: session.payment_intent || session.id }));
   await q('insert into paid_sessions(id, studio_id) values($1,$2) on conflict do nothing', [String(session.id).slice(0, 200), studioId]).catch(() => { });
@@ -940,6 +970,8 @@ app.post('/api/sync', auth, staff, sameSite, wrap(async (req, res) => {
 }));
 
 /* settings that hold secrets: write-only from the browser */
+/* The owner's Day tab asks for this after a place is saved, and when the forecast shown is old. */
+app.post('/api/wx/:id', auth, sameSite, limit('wx', 60, 36e5), wrap(async (req, res) => res.json({ changed: await wxRefresh(req.user.studio_id, baseUrl(req), { id: String(req.params.id || '').slice(0, 40) }) })));
 app.post('/api/secrets', auth, owner, sameSite, wrap(async (req, res) => {
   const b = req.body || {}, sid = req.user.studio_id, put = (k, v) => putSecret(sid, k, v);
   if (typeof b.stripe_key === 'string') {
@@ -1262,7 +1294,7 @@ app.post('/api/hub/logins', auth, staff, sameSite, wrap(async (req, res) => {
 }));
 /* ---------- the email list's sign-up page and the unsubscribe link ---------- */
 app.get('/subscribe/:slug', page('subscribe.html')); app.get('/unsubscribe/:token', page('subscribe.html'));
-app.get('/api/public/subscribe/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => { const s = await studioBySlug(req.params.slug); res.json({ studio: s.name }); }));
+app.get('/api/public/subscribe/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => { const s = await studioBySlug(req.params.slug), r = await withStudio(s.id, baseUrl(req), api => api.call('lookInfo()')).catch(() => null); res.json({ studio: s.name, look: (r && r.out) || null }); }));
 app.post('/api/public/subscribe/:slug', limit('subscribe', 20, 36e5), wrap(async (req, res) => {
   const s = await studioBySlug(req.params.slug), b = req.body || {}; if (b.website) return res.json({ ok: true });   // a box people cannot see; only a robot fills it
   const r = await withStudio(s.id, baseUrl(req), api => api.call('subscribeOp(a)', { email: b.email, name: b.name, source: 'Sign-up form' })); if (r.out.error) throw new HttpError(400, r.out.error); res.json({ ok: true });
@@ -1290,7 +1322,7 @@ app.post('/api/agreements/:id/send', auth, staff, sameSite, limit('agsend', 40, 
 
 /* ---------- the vendor page ---------- */
 app.get('/v/:token', page('vendor.html'));
-app.get('/api/public/vendor/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''), r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('vendorSlice(a)', tok)).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
+app.get('/api/public/vendor/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''); await wxRefresh(studioOfToken(tok), baseUrl(req), { t: tok }); const r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('vendorSlice(a)', tok)).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
 app.post('/api/public/vendor/:token/note', limit('vnote', 30, 36e5), wrap(async (req, res) => {
   const tok = String(req.params.token || ''), b = req.body || {}, r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('vendorNote(a)', { t: tok, name: b.name, text: b.text })).catch(() => null);
   if (!r) throw new HttpError(404, 'This link is not valid.'); if (r.out.error) throw new HttpError(400, r.out.error); res.json({ ok: true });
@@ -1433,6 +1465,19 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
     success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back, 'metadata[studio_id]': sid, 'metadata[invoice_id]': pay.invoiceId, 'metadata[part_id]': pay.partId, 'metadata[project_id]': pay.projectId, 'payment_intent_data[description]': pay.label.slice(0, 240) };
   if (b.save === true && !pay.payer) Object.assign(params, { customer_creation: 'always', 'payment_intent_data[setup_future_usage]': 'off_session', 'metadata[save]': '1' });
   if (isEmail(pay.email) && !/@example\./i.test(pay.email)) params.customer_email = pay.email;
+  const s = await stripeReq(cfg.stripeKey, 'POST', '/v1/checkout/sessions', params);
+  if (!/^https:\/\//.test(String(s.url || '')) && !VARS.STRIPE_API_URL) throw new HttpError(502, 'The payment service did not return a checkout page.');
+  res.json({ url: s.url });
+}));
+/* A tip from the client's page, through the studio's own Stripe. Nothing here touches an invoice. */
+app.post('/api/public/portal/:token/tip', limit('pay', 20, 6e5), wrap(async (req, res) => {
+  const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
+  const sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req); if (!cfg.stripe) throw new HttpError(400, 'Tips are not set up for this studio.');
+  const cents = Math.round(Number((req.body || {}).amount) * 100);
+  const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c)', { t: token, c: cents }))).out; if (!tip) throw new HttpError(400, 'Enter a tip between $1 and $5,000.');
+  const back = `${base}/p/${token}`, params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': tip.currency, 'line_items[0][price_data][unit_amount]': String(tip.amount), 'line_items[0][price_data][product_data][name]': tip.label.slice(0, 240),
+    success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back, 'metadata[studio_id]': sid, 'metadata[project_id]': tip.projectId, 'metadata[tip]': '1', 'payment_intent_data[description]': tip.label.slice(0, 240), submit_type: 'pay' };
+  if (isEmail(tip.email) && !/@example\./i.test(tip.email)) params.customer_email = tip.email;
   const s = await stripeReq(cfg.stripeKey, 'POST', '/v1/checkout/sessions', params);
   if (!/^https:\/\//.test(String(s.url || '')) && !VARS.STRIPE_API_URL) throw new HttpError(502, 'The payment service did not return a checkout page.');
   res.json({ url: s.url });
@@ -1883,7 +1928,9 @@ mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl,
   sendLink: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryEmail(a)', d))).out,
   selection: async (sid, base, d) => (await withStudio(sid, base, api => api.call('gallerySelection(a)', d))).out,
   proofed: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryProof(a)', d))).out });
-app.use((req, res) => (req.path.startsWith('/api/') ? res.status(404).json({ error: 'Not found.' }) : res.status(404).type('text').send('Page not found.')));
+// A wrong or old link gets a plain, readable page instead of one line of raw text. No scripts and nothing about the studio.
+const NOT_FOUND = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/css/app.css"><title>Page not found</title></head><body class="public"><main class="vendor"><div class="card"><h1 class="nf-h">This page was not found</h1><p class="muted">The link may be old or mistyped. Check it and try again, or ask the studio for a new one.</p></div></main></body></html>';
+app.use((req, res) => (req.path.startsWith('/api/') ? res.status(404).json({ error: 'Not found.' }) : res.status(404).type('html').send(NOT_FOUND)));
 app.use((err, req, res, next) => {
   const status = err.status || (err.type === 'entity.too.large' ? 413 : err.type === 'entity.parse.failed' ? 400 : 500);
   if (status >= 500) console.error(req.method, req.path, err);

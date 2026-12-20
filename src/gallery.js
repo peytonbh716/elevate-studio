@@ -162,7 +162,7 @@ export function mountGalleries(app, d) {
   app.get('/api/galleries/:id/people', auth, staff, wrap(async (req, res) => {
     const g = await mine(req, req.params.id), vs = await q('select email, name, created_at from gallery_visitors where gallery_id=$1 order by created_at desc limit 2000', [g.id]), names = Object.fromEntries(vs.map(v => [v.email, v.name]));
     res.json({ visitors: vs.map(v => ({ email: v.email, name: v.name, at: v.created_at })), lists: (await q('select * from gallery_lists where gallery_id=$1 order by sent_at desc, created_at', [g.id])).map(l => ({ id: l.id, email: l.email, who: names[l.email] || '', name: l.name, items: ids(l.items), sent: l.sent_at, note: l.note })).filter(l => l.items.length || l.sent),
-      notes: (await q('select * from gallery_notes where gallery_id=$1 order by created_at', [g.id])).map(n => ({ item: n.item_id, who: names[n.email] || n.email, text: n.text, at: n.created_at })) });
+      notes: (await q('select * from gallery_notes where gallery_id=$1 order by created_at', [g.id])).map(n => ({ item: n.item_id, who: names[n.email] || n.email, text: n.text, at: n.created_at, t: Number(n.t) >= 0 ? Number(n.t) : -1 })) });
   }));
   // Email the client their link, through the same queue as every other client email.
   app.post('/api/galleries/:id/send', auth, staff, sameSite, limit('gsend', 30, 36e5), wrap(async (req, res) => {
@@ -197,7 +197,7 @@ export function mountGalleries(app, d) {
     const rows = await q('select * from gallery_items where gallery_id=$1 and ready=1 order by pos, created_at', [g.id]); await syncPaid(g, rows);
     const items = rows.map(r => Object.assign({ id: r.id, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.kind === 'photo' ? 0 : r.size }, r.title ? { title: r.title } : {}, lockedFilm(r) ? { locked: true, cents: r.price, size: 0 } : {}));
     const names = g.proof ? Object.fromEntries((await q('select email, name from gallery_visitors where gallery_id=$1', [g.id])).map(v => [v.email, v.name])) : {};
-    const notes = g.proof ? (await q('select * from gallery_notes where gallery_id=$1 order by created_at', [g.id])).map(n => ({ item: n.item_id, who: names[n.email] || 'A guest', text: n.text, at: n.created_at })) : [];   // names only; never an email address
+    const notes = g.proof ? (await q('select * from gallery_notes where gallery_id=$1 order by created_at', [g.id])).map(n => ({ item: n.item_id, who: names[n.email] || 'A guest', text: n.text, at: n.created_at, t: Number(n.t) >= 0 ? Number(n.t) : -1 })) : [];   // names only; never an email address
     const store = design(g.design).sell && !g.proof ? st.store || null : null; delete st.store;
     res.json({ studio: st, store, name: g.name, cover: g.cover, sections: sections(g), downloads: DL[g.downloads] || 'off', design: design(g.design), askEmail: !!g.ask_email, pin: !!g.pin_hash, music: !!g.music, proof: !!g.proof, approved: approval(g.approved), notes, expires: g.expires, items });
   }));
@@ -231,7 +231,8 @@ export function mountGalleries(app, d) {
   app.post('/api/public/gallery/:token/note', limit('gnote', 120, 6e5), wrap(async (req, res) => {
     const { g, email } = await proofOf(req), b = req.body || {}, text = cut(b.text, 600); if (!idOk(b.item) || !text) throw new HttpError(400, 'Write your note first.'); if (!(await q('select id from gallery_items where id=$1 and gallery_id=$2', [b.item, g.id]))[0]) throw new HttpError(404, 'That page was not found.');
     if ((Number(((await q('select count(*) as n from gallery_notes where gallery_id=$1', [g.id]))[0] || {}).n) || 0) >= 500) throw new HttpError(400, 'This album has reached its limit of notes.');
-    await q('insert into gallery_notes(id, gallery_id, studio_id, item_id, email, text, created_at) values($1,$2,$3,$4,$5,$6,$7)', ['n' + rid(12).replace(/[^a-z0-9]/gi, '').toLowerCase().padEnd(10, '0'), g.id, g.studio_id, b.item, email, text, now()]); res.json({ ok: true });
+    const t = Number.isInteger(b.t) && b.t >= 0 && b.t <= 86400 ? b.t : -1;   // on a film: the second the comment is about
+    await q('insert into gallery_notes(id, gallery_id, studio_id, item_id, email, text, created_at, t) values($1,$2,$3,$4,$5,$6,$7,$8)', ['n' + rid(12).replace(/[^a-z0-9]/gi, '').toLowerCase().padEnd(10, '0'), g.id, g.studio_id, b.item, email, text, now(), t]); res.json({ ok: true });
   }));
   app.post('/api/public/gallery/:token/proof', limit('gsel', 10, 6e5), wrap(async (req, res) => {
     const { g, email, name } = await proofOf(req), ok = (req.body || {}).approve === true, n = Number(((await q('select count(*) as n from gallery_notes where gallery_id=$1 and email=$2', [g.id, email]))[0] || {}).n) || 0;
