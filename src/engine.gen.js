@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.52.0";
+export const VERSION = "2.53.0";
 // The email markup from core.js, on its own, for sendOne in worker.js.
 
 /* Email text carries a little markup, so one string works as plain text and as a designed email:
@@ -363,6 +363,9 @@ function createLead(d, opt = {}) {
 function pipeStageFor(p, id) {
   const pl = (S.settings.pipelines || []).find(x => x.id === p.pipe); if (!pl) return id;
   const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.length || mine.some(s => s.id === id)) return id;
+  // The standard moves find the pipeline's own stage by what its name says: a booked call, a missed one, a proposal, a signature.
+  const NAME = { consult: /call|meeting|consult|demo|appointment/, noshow: /no.?show|cancel/, responded: /contact|replied|respond|engaged|follow/, proposal: /proposal|offer|quote/, signed: /sign|contract|agreement/ }, re = NAME[id];
+  if (re) { const hit = mine.find(s => s.kind === 'lead' && re.test(String(s.name).toLowerCase()) && !(id === 'consult' && NAME.noshow.test(String(s.name).toLowerCase()))); return hit ? hit.id : p.stage; }
   const want = (S.settings.stages.find(s => s.id === id) || {}).kind, alt = want && want !== 'lead' ? mine.find(s => s.kind === want) || mine.find(s => s.kind !== 'lead') : null;
   return alt ? alt.id : p.stage;
 }
