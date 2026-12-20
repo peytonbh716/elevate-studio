@@ -244,7 +244,7 @@ function leadCard(p) {
   const c = contactOf(p), mm = projMoney(p), conflict = stage(p.stage).kind === 'lead' && conflictsFor(p).length;
   const fresh = p.stage === 'inquiry' && !p.firstResponseAt, want = typeof cardWant === 'function' ? cardWant() : ['date', 'venue', 'value', 'source', 'alerts'], w = k => want.includes(k), small = typeof cardSize === 'function' && cardSize();
   const foot = [w('value') && mm.total ? `<span class="small num k-value">${money(mm.total)}</span>` : '', w('source') && p.source ? `<span class="tag k-source">${esc(p.source)}</span>` : '', w('alerts') && fresh ? pill('No reply ' + ago(p.created).replace(' ago', ''), (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn') : '', w('alerts') && conflict ? pill('Date taken', 'warn') : ''].join('');
-  return `<div class="kcard${small ? ' small' : ''}" draggable="true" data-id="${p.id}" data-act="go" data-to="project-${p.id}">${w('date') ? dateBlock(p.eventDate) : ''}<div class="grow"><b>${esc(coupleName(c))}</b>${w('venue') ? `<div class="meta k-venue">${esc(p.venue || 'Location not set')}</div>` : ''}${typeof cardExtra === 'function' ? cardExtra(p, want) : ''}
+  return `<div class="kcard${small ? ' small' : ''}" draggable="true" data-id="${p.id}" data-act="go" data-to="project-${p.id}">${w('date') && (p.eventDate || S.settings.studio.kind !== 'other') ? dateBlock(p.eventDate) : ''}<div class="grow"><b>${esc(coupleName(c))}</b>${w('venue') ? `<div class="meta k-venue">${esc(p.venue || 'Location not set')}</div>` : ''}${typeof cardExtra === 'function' ? cardExtra(p, want) : ''}
     ${foot ? `<div class="foot">${foot}</div>` : ''}</div></div>`;
 }
 const PIPE_VIEWS = [['board', 'Board'], ['list', 'List'], ['funnel', 'Funnel'], ['journey', 'Journey'], ['months', 'By month']];
@@ -269,8 +269,8 @@ CHG['pipe.set'] = (v, d) => { S.settings.meta[d.k] = v; save(); render(); };
 const PIPE = {
   board: (list, sts) => `<div class="kanban">${sts.map(st => {
     let ps = pipeSort(st, list.filter(p => p.stage === st.id));
-    const total = ps.reduce((s, p) => s + projMoney(p).total, 0), more = st.kind === 'done' && ps.length > 4 ? ps.length - 4 : 0; if (more) ps = ps.slice(0, 4);
-    return `<div class="kcol" data-stage="${st.id}"><div class="kcol-head"><button type="button" class="kcol-name" data-act="${pipeNow().fixed ? 'pipe.stageAt' : 'pipe.edit'}" data-id="${pipeNow().fixed ? st.id : pipeNow().id}" title="Rename or change this stage"><b>${esc(st.name)}</b></button><span>${ps.length + more} · ${money(total)}</span></div>${ps.map(leadCard).join('') || '<div class="small muted" style="padding:6px 2px">None</div>'}${more ? `<button class="btn sm ghost block" data-act="pipe.view" data-v="clients">${more} more in the table</button>` : ''}</div>`;
+    const total = ps.reduce((s, p) => s + projMoney(p).total, 0), lim = st.kind === 'done' ? 4 : 40, more = ps.length > lim ? ps.length - lim : 0; if (more) ps = ps.slice(0, lim);
+    return `<div class="kcol" data-stage="${st.id}"><div class="kcol-head"><button type="button" class="kcol-name" data-act="${pipeNow().fixed ? 'pipe.stageAt' : 'pipe.edit'}" data-id="${pipeNow().fixed ? st.id : pipeNow().id}" title="Rename or change this stage"><b>${esc(st.name)}</b></button><span>${ps.length + more} · ${money(total)}</span></div>${ps.map(leadCard).join('') || '<div class="small muted" style="padding:6px 2px">None</div>'}${more ? (st.kind === 'done' ? `<button class="btn sm ghost block" data-act="pipe.view" data-v="clients">${more} more in the table</button>` : `<button class="btn sm ghost block" data-act="pipe.stageAll" data-id="${st.id}">See all ${ps.length + more} in a list</button>`) : ''}</div>`;
   }).join('')}${pipeNow().booked ? '' : pipeNow().fixed ? '<button type="button" class="kcol kcol-add" data-act="stg.add" data-open="1"><b>+ Add a stage</b><span class="small muted">Rename, reorder or remove stages</span></button>' : `<button type="button" class="kcol kcol-add" data-act="pipe.edit" data-id="${pipeNow().id}"><b>+ Add a stage</b><span class="small muted">Rename or remove this pipeline's stages</span></button>`}</div>`,
   /* Every stage as a short list, one under the other. */
   list: (list, sts) => sts.map(st => { const ps = pvSort(st, list.filter(p => p.stage === st.id)); return `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>${esc(st.name)}</h2><span class="small muted">${ps.length} · ${money(ps.reduce((s, p) => s + projMoney(p).total, 0))}</span></div>${ps.length ? `<div class="list">${ps.map(p => { const mm = projMoney(p); return `<div class="item click" data-act="go" data-to="project-${p.id}"><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}${p.venue ? ' · ' + esc(p.venue) : ''}</div></div><span class="num small">${mm.total ? money(mm.total) : ''}</span></div>`; }).join('')}</div>` : '<p class="small muted">None</p>'}</div>`; }).join(''),
@@ -399,7 +399,7 @@ FORM['pipe.save'] = () => {
   });
   stgKinds();
   const all = stagesOn().filter(x => !x.only).map(x => x.id);
-  Object.assign(pl, { name, stages: shown.length === all.length ? [] : shown, names, own: !!PLD.own, types: PLD.own ? [] : PLD.types, team: PLD.own ? '' : PLD.team || '' });
+  Object.assign(pl, { name, stages: shown.length === all.length ? [] : shown.length ? shown : ['none'], names, own: !!PLD.own, types: PLD.own ? [] : PLD.types, team: PLD.own ? '' : PLD.team || '' });
   const ok = new Set(stagesIn(pl).map(x => x.id)), first = pipeFirst(pl); S.projects.forEach(p => { if (p.pipe === pl.id && !ok.has(p.stage) && first) p.stage = first.id; });
   S.settings.meta.pipe = pl.id; PLD = null; closeModal(); toast('Pipeline saved'); commit();
 };
@@ -411,6 +411,7 @@ ACT['pipe.del'] = d => {
 };
 CHG['pipe.look'] = v => { if (v === 'table') { V.lf.show = 'all'; V.lf.stage = ''; return go('leads'); } S.settings.meta.pipeView = v; save(); render(); };
 ACT['pipe.funnel'] = d => { V.f.funnel = V.f.funnel === d.id ? '' : d.id; render(); };
+ACT['pipe.stageAll'] = d => { V.lf = Object.assign(V.lf || {}, { show: 'all', q: '', stage: d.id, src: '' }); go('leads'); };
 ACT['pipe.view'] = d => { if (d.v === 'board' || d.v === 'list') { S.settings.meta.pipeView = d.v; save(); return go('pipeline'); } V.lf.show = d.v === 'lost' ? 'lost' : d.v === 'clients' ? 'clients' : 'all'; V.lf.stage = ''; go('leads'); };
 
 /* ---------- leads: the same records as the pipeline, as one sortable table ---------- */
@@ -489,6 +490,7 @@ function nextStep(p) {
   if (k === 'signed') return ['Contract is signed. The date is held once the retainer is paid.', btn('See payments', 'tab', 'data-tab="files"')];
   if (k === 'booked') { const d = p.eventDate ? dayDiff(p.eventDate, td) : null; return [d == null ? 'Booked. Add the event date to schedule payments and reminders.' : `${d} days until the event. ${p.timeline.length ? 'Timeline is drafted.' : 'No timeline yet.'}`, btn('Event day timeline', 'tab', 'data-tab="day"')]; }
   if (k === 'editing') { const d = p.deliverables.filter(x => !x.done).sort((a, b) => a.due.localeCompare(b.due))[0]; return [d ? `Next up: ${d.name}, due ${fmtD(d.due)}.` : 'Everything is delivered.', btn('View deliverables', 'tab', 'data-tab="deliverables"')]; }
+  if (stage(k).custom) { const nm = (stagesIn(pipeOf(p)).find(x => x.id === k) || stage(k)).name; return [stage(k).kind === 'lead' ? `In ${nm}. Send a message, or move them on when they are ready.` : `${nm}. Keep in touch, or mark the work finished when it is.`, btn('Write email', 'tab', 'data-tab="emails"')]; }
   return ['Delivered. Ask for a review.', btn('Write email', 'tab', 'data-tab="emails"')];
 }
 function tracker(p) {
@@ -507,7 +509,7 @@ VIEWS.project = () => {
     : V.tab === 'tasks' ? PT.tasks(p, c, mm) + gap + '<h2 style="margin-bottom:12px">Activity</h2>' + PT.activity(p, c, mm)
       : PT[V.tab](p, c, mm);
   return `<a href="#pipeline" data-act="go" data-to="pipeline" class="back">‹ Pipeline</a>
-  <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${dateBlock(p.eventDate)}<div style="min-width:0"><h1>${esc(p.name)}</h1>
+  <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${p.eventDate || S.settings.studio.kind !== 'other' ? dateBlock(p.eventDate) : ''}<div style="min-width:0"><h1>${esc(p.name)}</h1>
     <div class="row small muted" style="margin-top:4px"><span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
     <div class="row proj-acts"><button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy link</button>` : ''}
       <button class="btn" data-act="proj.more" data-id="${p.id}">More</button></div></div>

@@ -56,7 +56,16 @@ function createLead(d, opt = {}) {
   if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
   return p;
 }
+// A lead in a pipeline of its own stays on that pipeline's stages. An automatic move to a stage the pipeline does not use
+// (a signed contract, a first payment) lands on the pipeline's own stage of the same kind, or stays put.
+function pipeStageFor(p, id) {
+  const pl = (S.settings.pipelines || []).find(x => x.id === p.pipe); if (!pl) return id;
+  const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.length || mine.some(s => s.id === id)) return id;
+  const want = (S.settings.stages.find(s => s.id === id) || {}).kind, alt = want && want !== 'lead' ? mine.find(s => s.kind === want) || mine.find(s => s.kind !== 'lead') : null;
+  return alt ? alt.id : p.stage;
+}
 function setStage(p, id, opt = {}) {
+  id = pipeStageFor(p, id);
   if (p.stage === id || stageIdx(id) < 0 || stage(id).off) return;   // a step the studio switched off is skipped
   const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id);
   const st = stage(id);
