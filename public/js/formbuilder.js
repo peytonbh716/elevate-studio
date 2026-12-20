@@ -55,6 +55,29 @@ ACT['fb.ruleAdd'] = d => { const fl = FB.fields[Number(d.i)]; (fl.logic = fl.log
 ACT['fb.ruleRm'] = d => { const fl = FB.fields[Number(d.i)]; fl.logic.splice(Number(d.j), 1); fbTouch(); render(); };
 // What a question's answer is saved to, in plain words ("their email").
 const fbMapName = m => { const x = fieldMapsNow().find(y => y[0] === m); return x && m ? x[1].replace(/^Your field: /, '').replace(/^Contact /, 'their ').replace(/^Partner's name$/, "their partner's name").toLowerCase() : ''; };
+// Where an answer is kept on the lead: a standard field, one of the owner's own fields, or a new one named right here.
+function fbSaveTo(fl, i) {
+  const own = fl.map && fl.map.indexOf('project.cf_') === 0 ? czFields('project').find(f => 'project.' + f.id === fl.map) : null, making = FBX.newField === fl.id;
+  const list = [['', 'Only keep it with their form answers']].concat(fieldMapsNow().slice(1).map(([k, l]) => [k, l.replace(/^Your field: /, '')]), [['__new', '+ New field of your own']]);
+  return `<div class="fb-saveto"><label class="field full"><span>Save the answer to</span><select data-chg="fb.saveTo" data-i="${i}" id="fb-saveto-${i}">${opts(list, making ? '__new' : (fl.map || ''))}</select></label>
+    ${making ? `<div class="fb-newfield"><label class="field full"><span>Name of the new field</span><input id="fb-nf-name" maxlength="40" value="${esc(String(fl.label || '').replace(/[?:]\s*$/, '').slice(0, 40))}"></label>
+      <label class="check"><input type="checkbox" id="fb-nf-card" checked><span>Show it on pipeline cards</span></label>
+      <p class="small muted">It also shows on each lead's page. Rename or remove it later in Setup, Customize, Your own fields.</p>
+      <div class="row" style="gap:8px"><button type="button" class="btn sm primary" data-act="fb.fieldNew" data-i="${i}">Create field</button><button type="button" class="btn sm ghost" data-act="fb.fieldCancel">Cancel</button></div></div>`
+    : own ? `<label class="check"><input type="checkbox" data-chg="cz.pick" data-g="card" data-k="${own.id}" ${cardWant().includes(own.id) ? 'checked' : ''}><span>Show "${esc(own.label)}" on pipeline cards</span></label><p class="small muted">It shows on each lead's page.</p>`
+    : fl.map ? '' : '<p class="small muted">Pick a field to see this answer on the lead\'s page and pipeline card.</p>'}</div>`;
+}
+CHG['fb.saveTo'] = (v, d) => { const fl = FB.fields[Number(d.i)]; if (!fl) return; if (v === '__new') { FBX.newField = fl.id; render(); const el = document.getElementById('fb-nf-name'); if (el) { el.focus(); el.select(); } return; } FBX.newField = null; fl.map = v; fbTouch(); render(); };
+ACT['fb.fieldCancel'] = () => { FBX.newField = null; render(); };
+ACT['fb.fieldNew'] = d => {
+  const fl = FB.fields[Number(d.i)], el = document.getElementById('fb-nf-name'), card = document.getElementById('fb-nf-card'); if (!fl || !el) return;
+  const label = el.value.trim().slice(0, 40); if (!label) return toast('Give the field a name.', 'bad');
+  const c = czEdit(); c.fields = c.fields || [];
+  let f = c.fields.find(x => x.on === 'project' && x.label.toLowerCase() === label.toLowerCase());
+  if (!f) { if (c.fields.length >= 30) return toast('That is the most fields you can add.', 'bad'); f = { id: 'cf_' + uid('').replace(/\W/g, ''), label, type: fl.type === 'date' ? 'date' : fl.type === 'number' ? 'number' : 'text', on: 'project', options: [] }; c.fields.push(f); }
+  if (card && card.checked && !cardWant().includes(f.id)) c.card = { fields: cardWant().concat([f.id]), v2: true, size: (c.card || {}).size || '' };
+  fl.map = 'project.' + f.id; FBX.newField = null; fbTouch(); commit(); toast('"' + label + '" is now a field on every lead');
+};
 // One question: what most people change is shown, and the rest waits under "More options".
 function fbFieldSettings(fl, i) {
   const p = `fields.${i}.`, t = fl.type, q = !CF_LAYOUT.includes(t) && t !== 'hidden', choice = CF_CHOICE.includes(t);
@@ -68,10 +91,9 @@ function fbFieldSettings(fl, i) {
     ${choice ? fbArea('Choices, one per line', p + 'options', (fl.options || []).join('\n'), { h: 96 }) : ''}</div>
     ${choice ? `<div class="stack tight" style="margin-top:10px">${sw('Let them pick more than one', 'multi', t === 'checks')}${t === 'checks' ? '' : sw('Show the choices as a dropdown list', 'drop', t === 'select', 'Good for long lists.')}</div>` : ''}
     ${q ? `<div style="margin-top:10px">${fbChk(t === 'checkbox' ? 'They must tick this to send the form' : 'Required', p + 'required', fl.required)}</div>` : ''}
-    ${q && fl.map ? `<p class="small muted fb-saves">Saves to ${esc(fbMapName(fl.map))}.</p>` : ''}`;
+    ${q ? fbSaveTo(fl, i) : ''}`;
   const more = q ? `<div class="fgrid">${fbIn('Help text under the question', p + 'help', fl.help, { full: 1 })}
     ${!['radio', 'checks', 'checkbox', 'date'].includes(t) ? fbIn(t === 'select' ? 'Text for the empty choice' : 'Example shown inside the box', p + 'placeholder', fl.placeholder, { full: 1 }) : ''}
-    ${fbSel('Save the answer to', p + 'map', fieldMapsNow(), fl.map || '', { full: 1 })}
     ${fbSel('Width', p + 'width', [['full', 'Full width'], ['half', 'Half width']], fl.width || 'full')}${fbSel('Kind of question', p + 'type', CF_TYPES.filter(x => x[2] === 'q').map(x => [x[0], x[1]]), t)}</div>${fbLogic(fl, i)}` : '';
   return `<div class="fb-set">${main}${more ? fbSec('More options', more, false, { key: 'More options' }) : ''}
     <div class="row fb-set-foot"><button type="button" class="btn sm" data-act="fb.addHere">Add a question below</button><button type="button" class="btn sm" data-act="fb.dup" data-i="${i}">Duplicate</button><button type="button" class="btn sm danger" data-act="fb.rm" data-i="${i}">Delete</button></div></div>`;
@@ -264,14 +286,12 @@ VIEWS['form-edit'] = () => {
   if (!FB) { setTimeout(() => go('forms'), 0); return ''; }
   const lead = FB.kind === 'lead', map = lead && FBX.view === 'map', steps = FB.flow === 'steps', trying = FBX.mode === 'try';
   const seg = (act, list, cur) => `<div class="seg">${list.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
-  return `<a href="#forms" data-act="fb.back" class="back">‹ Forms</a>
-  <div class="page-head"><div class="grow" style="min-width:240px"><label class="field"><span>Form name</span><input data-fb="name" id="fb-name" value="${esc(FB.name)}" style="font-size:20px;font-weight:650"></label></div>
-    <div class="row"><span class="small muted" id="fb-dirty">${FBX.dirty ? 'Unsaved changes' : 'Saved'}</span><button class="btn primary" data-act="fb.save">Save form</button></div></div>
+  return `<div class="fb-top"><a href="#forms" data-act="fb.back" class="back">‹ Forms</a><input data-fb="name" id="fb-name" class="inp" aria-label="Form name" title="Form name" value="${esc(FB.name)}">
+    <span class="small muted" id="fb-dirty">${FBX.dirty ? 'Unsaved changes' : 'Saved'}</span><button class="btn primary" data-act="fb.save">Save form</button></div>
   <div class="fb fbx"><div class="fb-side">${fbSideHTML()}</div>
-    <div class="fb-main"><div class="fb-pv-head">${map ? '<button type="button" class="btn sm" data-act="fb.view" data-v="build">‹ Back to the form</button><span class="small muted">Where people go, based on their answers</span>' : `<span class="small muted">${trying ? 'Preview: this is what a visitor sees' : 'Your form'}</span>
-      <div class="row fbx-tools">${steps && !trying ? `<div class="fbx-stepnav"><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="-1" aria-label="Previous question">‹</button><span class="small" id="fb-step-n"></span><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="1" aria-label="Next question">›</button></div>` : ''}${trying ? seg('fb.size', [['', 'Desktop'], ['1', 'Phone']], FBX.phone ? '1' : '') : ''}${lead && !trying && fbHasPath() ? '<button type="button" class="btn sm ghost" data-act="fb.view" data-v="map">See the path</button>' : ''}<button type="button" class="btn sm${trying ? ' primary' : ''}" data-act="fb.mode" data-v="${trying ? 'edit' : 'try'}">${trying ? 'Back to editing' : 'Preview'}</button></div>`}</div>
-      ${map ? `<div class="fb-pv fbx-canvas fbm-wrap">${fbMapHTML()}</div>` : `<div class="fb-pv fbx-canvas ${trying && FBX.phone ? 'phone' : ''}"><div id="fb-preview"></div></div>
-      <p class="small muted fbx-hint">${trying ? 'Nothing is sent or saved here. <button type="button" class="btn sm ghost" data-act="fb.mode" data-v="try">Start over</button>' : 'Click a question to change it. Click any words to retype them. Drag the dots beside a question to move it.'}</p>`}</div></div>`;
+    <div class="fb-main"><div class="fb-pv-head">${map ? '<button type="button" class="btn sm" data-act="fb.view" data-v="build">‹ Back to the form</button><span class="small muted">Where people go, based on their answers</span>' : `<span class="small muted">${trying ? 'Preview. Nothing is sent or saved here.' : 'Click a question to change it. Drag its dots to move it.'}</span>
+      <div class="row fbx-tools">${steps && !trying ? `<div class="fbx-stepnav"><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="-1" aria-label="Previous question">‹</button><span class="small" id="fb-step-n"></span><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="1" aria-label="Next question">›</button></div>` : ''}${trying ? seg('fb.size', [['', 'Desktop'], ['1', 'Phone']], FBX.phone ? '1' : '') : ''}${trying ? '<button type="button" class="btn sm ghost" data-act="fb.mode" data-v="try">Start over</button>' : ''}${lead && !trying && fbHasPath() ? '<button type="button" class="btn sm ghost" data-act="fb.view" data-v="map">See the path</button>' : ''}<button type="button" class="btn sm${trying ? ' primary' : ''}" data-act="fb.mode" data-v="${trying ? 'edit' : 'try'}">${trying ? 'Back to editing' : 'Preview'}</button></div>`}</div>
+      ${map ? `<div class="fb-pv fbx-canvas fbm-wrap">${fbMapHTML()}</div>` : `<div class="fb-pv fbx-canvas ${trying && FBX.phone ? 'phone' : ''}"><div id="fb-preview"></div></div>`}</div></div>`;
 };
 /* ---------- the live preview: click text to edit it, drag fields to move them ---------- */
 const FBX_CSS = `.cf-pick{position:relative}
@@ -368,7 +388,7 @@ function fbWire(root) {
   });
 }
 // The preview is as tall as the space left on the screen, so its own scrollbar reaches the end of the form.
-function fbFit() { const box = document.querySelector('.fbx-canvas'); if (!box) return; if (window.innerWidth <= 980) { box.style.maxHeight = ''; return; } const hint = document.querySelector('.fbx-hint'); box.style.maxHeight = Math.max(300, window.innerHeight - Math.max(0, box.getBoundingClientRect().top) - (hint ? hint.offsetHeight + 20 : 14)) + 'px'; }
+function fbFit() { const box = document.querySelector('.fbx-canvas'), side = document.querySelector('.fbx .fb-side'); if (!box) return; if (window.innerWidth <= 980) { box.style.maxHeight = box.style.height = ''; if (side) side.style.maxHeight = ''; return; } const room = el => Math.max(420, window.innerHeight - Math.max(0, el.getBoundingClientRect().top) - 12) + 'px'; box.style.maxHeight = 'none'; box.style.height = room(box); if (side) side.style.maxHeight = room(side); }
 function fbPreview() {
   if (!FB) return; const box = document.querySelector('.fbx-canvas'), key = FBX.view === 'map' ? 'map' : 'pv'; fbFit();
   if (FBX.view === 'map' && document.getElementById('fb-map')) { if (box && FBX.top) box.scrollTop = FBX.top[key] || 0; return fbMapLines(); }

@@ -154,7 +154,7 @@ function navMore(list, sec, counts) {
   return `<a href="#more" class="nav-more ${here ? 'on' : ''}" data-act="nav.more" ${here ? 'aria-current="page"' : ''}>${icon('more')}<span>More</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
 }
 ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(4);
-  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
+  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<button class="more-row" data-act="nav.edit"><span>Edit menu</span><span aria-hidden="true">›</span></button>${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
 ACT['nav.pick'] = (d, el, e) => { if (e) e.preventDefault(); closeModal(); go(d.to); };
 ACT['nav.fold'] = () => { V.navMore = !V.navMore; const b = document.querySelector('.nav-fold'), x = document.getElementById('nav-extra'); if (b && x) { const on = !x.classList.contains('open'); V.navMore = on; x.classList.toggle('open', on); b.classList.toggle('open', on); b.setAttribute('aria-expanded', on); } };
 ACT['nav.all'] = () => { S.settings.custom = S.settings.custom || {}; S.settings.custom.simple = false; toastUndo('Every section now shows in the menu.', () => { S.settings.custom.simple = true; commit(); }); commit(); };
@@ -192,7 +192,10 @@ function render() {
   if (simple) {
     const core = navList.filter(s => NAV_CORE.includes(s[0])), setup = navList.find(s => s[0] === 'setup'), extra = navList.filter(s => !NAV_CORE.includes(s[0]) && s[0] !== 'setup'), open = !!V.navMore || extra.some(s => s[0] === sec[0]);
     navHtml = core.map(s => navA(s)).join('') + (extra.length ? `<button type="button" class="nav-fold${open ? ' open' : ''}" data-act="nav.fold" aria-expanded="${open}" aria-controls="nav-extra">${icon('more')}<span>More</span><svg class="nav-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div class="nav-extra${open ? ' open' : ''}" id="nav-extra"><div>${extra.map(s => navA(s)).join('')}<button type="button" class="nav-all" data-act="nav.all">Always show these</button></div></div>` : '') + (setup ? navA(setup, ' nav-set') : '');
-  } else navHtml = navList.map(s => navA(s)).join('');
+  } else { // The full menu: every section that is switched on, each followed by any of its pages pinned as a quick link.
+    const pins = typeof navPins === 'function' ? navPins() : [], all = typeof navNow === 'function' ? navNow(true) : NAV, shown = new Set(navList.map(s => s[0]));
+    const pinA = (k, [r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="nav-pin${V.route === r ? ' on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${icon(k)}<span>${esc(l)}</span>${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`;
+    navHtml = all.map(s => (shown.has(s[0]) ? navA(navList.find(x => x[0] === s[0])) : '') + s[2].filter(x => pins.includes(x[0])).map(x => pinA(s[0], x)).join('')).join('') + '<button type="button" class="nav-edit" data-act="nav.edit">Edit menu</button>'; }
   $('#nav').innerHTML = navHtml + navMore(navList, sec, counts);
   $('#nav').classList.toggle('short', simple);
   // Tabs across a section work the same way: the ones used every day, then "More" for the rest.

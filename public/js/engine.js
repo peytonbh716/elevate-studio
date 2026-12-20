@@ -725,7 +725,7 @@ const hostById = id => hostList().find(h => h.id === id) || null;
 const hostName = id => { const h = hostById(id || HOST_ME); return h ? h.name : ''; };
 const hostsOf = type => { if (!type || (type.kind && type.kind !== 'one')) return [HOST_ME]; const ok = (type.hosts || []).filter(id => hostById(id)); return ok.length ? ok : [HOST_ME]; };
 const hostWins = (hid, dow) => { const av = S.settings.availability, h = hid === HOST_ME ? null : hostById(hid); return ((h && h.own && h.days ? h.days : av.days)[dow]) || []; };
-const hostExt = hid => (hid === HOST_ME ? S.settings.availability.external : (hostById(hid) || {}).external) || [];
+const hostExt = hid => (hid === HOST_ME ? (S.settings.availability.external || []).concat((S.settings.availability.own || []).filter(e => e.busy !== false)) : (hostById(hid) || {}).external) || [];   // your own calendar entries marked busy count like busy times from a connected calendar
 const apptHost = a => a.hostId || HOST_ME;
 /* Open start times (minutes after midnight) for one event type on one day.
    One client at a time: the hosts' weekly hours, minus anything a host already has. Group: a time stays open until it is full.

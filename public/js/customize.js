@@ -7,7 +7,7 @@ const czEdit = () => (S.settings.custom = S.settings.custom || {});
 const czFields = on => (czGet().fields || []).filter(f => !on || f.on === on);
 // The short menu: these sections show first and the rest fold under "More". Off, every section shows.
 const NAV_CORE = ['home', 'pipeline', 'calendar', 'messages', 'money'], TAB_MORE = { pipeline: ['contacts', 'documents', 'client-view'], messages: ['texts', 'instagram', 'list'], money: ['cashflow', 'ads', 'store'] };
-const simpleOn = () => czGet().simple !== false;
+const simpleOn = () => czGet().simple === true;   // the full menu is the standard; the short menu is a choice on the Customize page
 // Pages that only do something once a tool is connected stay out of the way until it is.
 const linked = k => typeof ME !== 'undefined' && ME && ME.config && !!ME.config[k];
 const textingOn = () => linked('twilio') || linked('sendblue') || linked('manychat');
@@ -118,7 +118,7 @@ const CZ = {
     ${czImg('logo', 'Your logo', 'Shown at the top of your client pages: the portal, forms and booking page.', b.logo)}
     ${czImg('icon', 'Browser tab icon', 'The small picture on the browser tab. A square image works best.', b.icon)}</div>`; },
   menu: () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, lab = (czGet().nav || {}).labels || {};
-    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p><label class="check" style="margin-bottom:14px"><input type="checkbox" data-chg="cz.simple" ${simpleOn() ? 'checked' : ''}><span><b>Short menu.</b> The pages everyone uses show first. The rest sit under "More". Untick to show everything.</span></label>
+    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p><label class="check" style="margin-bottom:14px"><input type="checkbox" data-chg="cz.simple" ${simpleOn() ? 'checked' : ''}><span><b>Short menu.</b> Off as standard: every page shows. Tick it to keep the five pages used most and fold the rest under "More".</span></label>
     <div class="stack tight">${secs.map(([k, , items], i) => { const std = NAV.find(s => s[0] === k); return `<div class="cz-sec"><div class="cz-row">${czMove('nav', k, i, secs.length)}${czName('nav', 's:' + k, lab['s:' + k] || '', std[1])}${czShow('nav', 's:' + k, !hid['s:' + k], NAV_LOCK.includes('s:' + k))}</div>
       ${items.map(([r]) => `<div class="cz-row sub">${czName('nav', r, lab[r] || '', std[2].find(x => x[0] === r)[1])}${czShow('nav', r, !hid[r], NAV_LOCK.includes(r))}</div>`).join('')}</div>`; }).join('')}</div></div>`; },
   words: () => { const w = czGet().words || {};
@@ -211,6 +211,15 @@ ACT['cz.tab'] = d => { V.cz = d.t; render(); };
 const czGroup = g => { const c = czEdit(); return (c[g] = c[g] || {}); };
 CHG['cz.credit'] = on => { S.settings.studio.credit = !!on; commit(); };
 CHG['cz.simple'] = on => { czEdit().simple = !!on; commit(); };
+/* The side menu is yours: switch whole sections on or off, and pin any single page (Scheduler, Forms) as its own quick link.
+   "Edit menu" at the foot of the side menu opens this without leaving the page. */
+const navPins = () => ((czGet().nav || {}).pins || []).filter(r => ROUTES.includes(r));
+CHG['nav.pin'] = (on, d) => { const g = czGroup('nav'), list = (g.pins || []).filter(r => r !== d.k); if (on) { if (list.length >= 12) return toast('That is the most quick links the menu holds.', 'bad'); list.push(d.k); } g.pins = list; commit(); };
+ACT['nav.edit'] = () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, pins = navPins();
+  openModal('Edit menu', `<p class="small muted" style="margin-bottom:12px">Tick the sections you want in the side menu. Tick a page to give it its own quick link there. Nothing is removed from Elevate: a page you take off the menu is still found from search.</p>
+    <div class="stack tight nav-ed">${secs.map(([k, l, items]) => `<div class="cz-sec"><label class="check nav-ed-sec"><input type="checkbox" data-chg="cz.show" data-g="nav" data-k="s:${k}" ${!hid['s:' + k] ? 'checked' : ''} ${NAV_LOCK.includes('s:' + k) ? 'disabled' : ''}><span><b>${esc(l)}</b>${NAV_LOCK.includes('s:' + k) ? ' <span class="muted small">always shown</span>' : ''}</span></label>
+      ${items.length > 1 || hid['s:' + k] ? `<div class="nav-ed-pages"><span class="small muted">Quick links:</span>${items.map(([r, pl]) => `<label class="check small"><input type="checkbox" data-chg="nav.pin" data-k="${r}" ${pins.includes(r) ? 'checked' : ''}><span>${esc(pl)}</span></label>`).join('')}</div>` : ''}</div>`).join('')}</div>
+    <div class="modal-foot"><button type="button" class="btn ghost" data-act="go" data-to="customize">More menu options</button><span class="grow"></span><button type="button" class="btn primary" data-act="modal.close">Done</button></div>`, { noFocus: true }); };
 CHG['cz.show'] = (on, d) => { const g = czGroup(d.g); g.hidden = g.hidden || {}; if (on) delete g.hidden[d.k]; else g.hidden[d.k] = true; commit(); };
 CHG['cz.label'] = (v, d) => { const g = czGroup(d.g); g.labels = g.labels || {}; v = String(v).trim().slice(0, 40); if (v) g.labels[d.k] = v; else delete g.labels[d.k]; commit(); };
 ACT['cz.move'] = d => {

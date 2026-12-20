@@ -136,7 +136,7 @@ function startSteps() {
   ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : []);
 }
 ACT['proj.nextOff'] = d => { const p = proj(d.id); p.nextOff = nextStep(p)[0]; commit(); };
-ACT['pipe.stages'] = () => { V.set = 'studio'; go('studio-settings'); setTimeout(() => { const f = document.querySelector('form[data-form="set.stages"]'); if (f) f.closest('.card').scrollIntoView({ block: 'start' }); }, 60); };
+ACT['pipe.stagesOld'] = () => { V.set = 'studio'; go('studio-settings'); setTimeout(() => { const f = document.querySelector('form[data-form="set.stages"]'); if (f) f.closest('.card').scrollIntoView({ block: 'start' }); }, 60); };
 ACT['set.open'] = d => { V.set = d.s || 'studio'; go('studio-settings'); };
 ACT['start.pkg'] = () => { S.settings.meta.pkgSeen = true; save(); V.f.tpl = 'packages'; go('templates'); };
 ACT['start.imp'] = () => { S.settings.meta.impSeen = true; save(); ACT['imp.open']({}); };
@@ -270,8 +270,8 @@ const PIPE = {
   board: (list, sts) => `<div class="kanban">${sts.map(st => {
     let ps = pipeSort(st, list.filter(p => p.stage === st.id));
     const total = ps.reduce((s, p) => s + projMoney(p).total, 0), more = st.kind === 'done' && ps.length > 4 ? ps.length - 4 : 0; if (more) ps = ps.slice(0, 4);
-    return `<div class="kcol" data-stage="${st.id}"><div class="kcol-head"><b>${esc(st.name)}</b><span>${ps.length + more} · ${money(total)}</span></div>${ps.map(leadCard).join('') || '<div class="small muted" style="padding:6px 2px">None</div>'}${more ? `<button class="btn sm ghost block" data-act="pipe.view" data-v="clients">${more} more in the table</button>` : ''}</div>`;
-  }).join('')}</div>`,
+    return `<div class="kcol" data-stage="${st.id}"><div class="kcol-head"><button type="button" class="kcol-name" data-act="pipe.stageAt" data-id="${st.id}" title="Rename or change this stage"><b>${esc(st.name)}</b></button><span>${ps.length + more} · ${money(total)}</span></div>${ps.map(leadCard).join('') || '<div class="small muted" style="padding:6px 2px">None</div>'}${more ? `<button class="btn sm ghost block" data-act="pipe.view" data-v="clients">${more} more in the table</button>` : ''}</div>`;
+  }).join('')}<button type="button" class="kcol kcol-add" data-act="stg.add" data-open="1"><b>+ Add a stage</b><span class="small muted">Rename, reorder or remove stages</span></button></div>`,
   /* Every stage as a short list, one under the other. */
   list: (list, sts) => sts.map(st => { const ps = pvSort(st, list.filter(p => p.stage === st.id)); return `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>${esc(st.name)}</h2><span class="small muted">${ps.length} · ${money(ps.reduce((s, p) => s + projMoney(p).total, 0))}</span></div>${ps.length ? `<div class="list">${ps.map(p => { const mm = projMoney(p); return `<div class="item click" data-act="go" data-to="project-${p.id}"><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}${p.venue ? ' · ' + esc(p.venue) : ''}</div></div><span class="num small">${mm.total ? money(mm.total) : ''}</span></div>`; }).join('')}</div>` : '<p class="small muted">None</p>'}</div>`; }).join(''),
   /* How many made it at least this far, stage by stage, so the drop-off is easy to see. */
@@ -314,16 +314,36 @@ VIEWS.pipeline = () => {
   const filt = `<button class="btn sm${on ? ' has-on' : ''}" data-act="ui.tools" data-label="Filters${on ? ' · ' + on : ''}" id="pipe-tools">${open ? 'Hide filters' : 'Filters' + (on ? ' · ' + on : '')}</button>`;
   // Top row: the title, with the section's pages on the right. Second row: the pipelines, a way to add one, and Filters beside them.
   return `<div class="page-head pipe-head"><h1>Pipeline</h1><!--subnav--></div>
-  <div class="row pipe-tabs"><div class="seg" role="tablist" aria-label="Pipelines">${pipesNow().map(x => `<button role="tab" aria-selected="${x.id === pl.id}" class="${x.id === pl.id ? 'on' : ''}" data-act="pipe.pick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><button class="btn sm ghost" data-act="pipe.edit" data-id="" id="pipe-new">+ New pipeline</button><span class="pipe-sep" aria-hidden="true"></span>${filt}${on && !open ? '<button class="btn sm ghost" data-act="pipe.clear">Clear filters</button>' : ''}${count}</div>
+  <div class="row pipe-tabs"><div class="seg" role="tablist" aria-label="Pipelines">${pipesNow().map(x => `<button role="tab" aria-selected="${x.id === pl.id}" class="${x.id === pl.id ? 'on' : ''}" data-act="pipe.pick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><button class="btn sm ghost" data-act="pipe.edit" data-id="" id="pipe-new">+ New pipeline</button><span class="pipe-sep" aria-hidden="true"></span><button class="btn sm" data-act="pipe.stages" id="pipe-stages">Edit stages</button>${pl.fixed ? '' : `<button class="btn sm" data-act="pipe.edit" data-id="${pl.id}">Edit this pipeline</button>`}${typeof cardPicker === 'function' ? '<button class="btn sm" data-act="pipe.cards" id="pipe-cards">Card details</button>' : ''}${filt}${on && !open ? '<button class="btn sm ghost" data-act="pipe.clear">Clear filters</button>' : ''}${count}</div>
   <div class="card pipe-tools"><div class="row pipe-filters"><label class="row nowrap"><span class="small muted">Show</span><select class="inp" data-chg="pipe.set" data-k="pipePeriod" id="pipe-period" aria-label="Time frame">${opts(PERIODS, per)}</select></label>
     <label class="row nowrap"><span class="small muted">by</span><select class="inp" data-chg="pipe.set" data-k="pipeDate" id="pipe-date" aria-label="Which date">${opts(PIPE_DATES, dk)}</select></label>
     <label class="row nowrap"><span class="small muted">Sort</span><select class="inp" data-chg="pipe.set" data-k="pipeSort" id="pipe-sort" aria-label="Sort each stage">${opts(PIPE_SORTS, sort)}</select></label>
     <label class="row nowrap"><span class="small muted">Source</span><select class="inp" style="width:auto" data-chg="pipe.filter" data-k="src" aria-label="Filter by source"><option value="">All sources</option>${opts(S.settings.sources, f.src)}</select></label>
     ${on ? '<button class="btn sm ghost" data-act="pipe.clear">Clear filters</button>' : ''}</div>
-    <div class="row pipe-actions"><label class="row nowrap" style="gap:8px"><span class="small muted">View</span><select class="inp" style="width:auto" data-chg="pipe.look" id="pipe-view" aria-label="Pipeline view">${opts(PIPE_VIEWS.concat([['table', 'Table']]), view)}</select></label><button class="btn sm" data-act="pipe.stages" id="pipe-stages">Edit stages</button>${typeof cardPicker === 'function' ? '<button class="btn sm" data-act="pipe.cards" id="pipe-cards">What each card shows</button>' : ''}${pl.fixed ? '' : `<button class="btn sm" data-act="pipe.edit" data-id="${pl.id}">Edit this pipeline</button>`}${lost ? `<button class="btn sm" data-act="pipe.view" data-v="lost">Lost (${lost})</button>` : ''}</div></div>
+    <div class="row pipe-actions"><label class="row nowrap" style="gap:8px"><span class="small muted">View</span><select class="inp" style="width:auto" data-chg="pipe.look" id="pipe-view" aria-label="Pipeline view">${opts(PIPE_VIEWS.concat([['table', 'Table']]), view)}</select></label>${lost ? `<button class="btn sm" data-act="pipe.view" data-v="lost">Lost (${lost})</button>` : ''}</div></div>
   ${PIPE[view](list, sts)}`;
 };
 ACT['pipe.pick'] = d => { S.settings.meta.pipe = d.id; save(); render(); };
+/* Stages are edited right here on the Pipeline page: rename, add, reorder, switch off or remove, without a trip to Settings.
+   The rules are the ones Settings uses (stgRead, stgKinds, stgVacate in views-c.js): the first stage and "booked" stay, a
+   stage that comes with Elevate can be switched off but not deleted, and clients in a stage that goes away move back one. */
+const STG_KIND = { lead: 'Lead', booked: 'Booked client', done: 'Finished' };
+ACT['pipe.stages'] = d => {
+  const st = S.settings.stages, n = id => S.projects.filter(p => p.stage === id && p.status !== 'lost').length, canMove = (i, by) => stgCanMove(i, by);
+  const row = (x, i) => `<div class="stg-row${x.off ? ' off' : ''}" data-i="${i}"><div class="stg-move"><button type="button" class="btn sm ghost" data-act="stg.move" data-i="${i}" data-by="-1" ${canMove(i, -1) ? '' : 'disabled'} aria-label="Move ${esc(x.name)} earlier">▲</button><button type="button" class="btn sm ghost" data-act="stg.move" data-i="${i}" data-by="1" ${canMove(i, 1) ? '' : 'disabled'} aria-label="Move ${esc(x.name)} later">▼</button></div>
+      <input class="inp" name="sname[]" id="stg-${i}" value="${esc(x.name)}" required maxlength="40" aria-label="Stage ${i + 1} name">
+      <span class="small muted stg-n">${STG_KIND[x.kind] || 'Lead'}${n(x.id) ? ' · ' + n(x.id) + ' in it' : ''}</span>
+      ${x.custom ? `<button type="button" class="btn sm ghost danger" data-act="stg.rm" data-i="${i}">Delete</button>` : STAGE_LOCK[x.id] ? `<span class="small muted stg-lock">${STAGE_LOCK[x.id]}</span>` : `<label class="check small"><input type="checkbox" data-chg="stg.on" data-i="${i}" ${x.off ? '' : 'checked'} aria-label="Use ${esc(x.name)}"><span>${x.off ? 'Off' : 'In use'}</span></label>`}</div>
+    <button type="button" class="stg-add" data-act="stg.add" data-at="${i + 1}" aria-label="Add a stage after ${esc(x.name)}"><span>+ Add a stage here</span></button>`;
+  openModal('Pipeline stages', `<form data-form="set.stages" class="stack tight" id="stg-form"><p class="small muted">Type over a name to rename it. Use the arrows to reorder. Your changes show on the board as soon as you save.</p>
+    <div class="stg-list">${st.map(row).join('')}</div>
+    <p class="small muted">A stage you add can be deleted. A stage that came with Elevate can be switched off, because automatic steps such as "contract signed" move clients into it. Clients in a stage you remove move back to the stage before it.</p>
+    <div class="modal-foot"><span class="grow"></span><button class="btn primary">Save and close</button></div></form>`, { wide: true, noFocus: true });
+  if (d && d.focus != null) setTimeout(() => { const el = document.getElementById('stg-' + d.focus); if (el) { el.focus(); el.select(); } }, 60);
+};
+// The stage editor is open: redraw it after a change, keeping the place.
+function stgAgain(focus) { if (typeof document === 'undefined') return; const f = document.getElementById('stg-form'); if (!f) return; const top = (f.closest('.modal') || f).scrollTop; ACT['pipe.stages'](focus == null ? {} : { focus }); const g = document.getElementById('stg-form'); if (g) (g.closest('.modal') || g).scrollTop = top; }
+ACT['pipe.stageAt'] = d => { const i = S.settings.stages.findIndex(x => x.id === d.id); ACT['pipe.stages']({ focus: i < 0 ? null : i }); };
 ACT['pipe.edit'] = d => {
   const pl = (S.settings.pipelines || []).find(x => x.id === d.id) || { id: '', name: '', stages: [], types: [], team: '' }, types = Array.from(new Set(PROJECT_TYPES.concat(S.projects.map(p => p.type).filter(Boolean))));
   openModal(pl.id ? 'Edit pipeline' : 'New pipeline', `<form data-form="pipe.save"><input type="hidden" name="id" value="${pl.id}"><div class="fgrid">${fld('Name', 'name', pl.name, { req: 1, full: 1, attrs: 'placeholder="For example: Elopements"' })}</div>

@@ -226,8 +226,22 @@ function welcomeKind() {
   openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Pipeline, emails, workflows, forms, contracts and payment plans are set up for weddings.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Another kind of business</b><span>Coaching, an agency or any service people apply for. Set up around applications, calls and closing.</span></button></div><p class="small muted" style="margin-top:12px">Everything it sets up can be changed later.</p>`);
 }
 // Taking the wedding wording out of a new studio. A studio with real clients in it is never rewritten.
+/* The kind of business changes words, never features. Switching it (Settings, Business details) renames the stages that still
+   carry a standard name, swaps "Event date / Venue" for "Start date / Location", and hides or shows the few pages that only a
+   wedding business uses (galleries, the event-day tab and timeline). Those stay one tick away on the Customize page. Stages,
+   templates, workflows, packages and clients are left exactly as they are. */
+const KIND_STAGE = { wedding: { inquiry: 'New', responded: 'Replied', consult: 'Call booked', showed: 'Showed up', proposal: 'Proposal sent', signed: 'Contract signed', booked: 'Booked', editing: 'Editing', delivered: 'Delivered' }, other: { inquiry: 'Applied', responded: 'Contacted', consult: 'Call booked', showed: 'Showed up', proposal: 'Offer sent', signed: 'Agreement signed', booked: 'Closed', editing: 'In progress', delivered: 'Completed' } };
+const KIND_WORDS = { 'Event date': 'Start date', Venue: 'Location' }, KIND_PAGES = { nav: ['delivery', 'production'], tabs: ['day'], portal: ['timeline', 'delivery'] };
+function kindWording(k) {
+  const to = k === 'other' ? 'other' : 'wedding', from = to === 'other' ? 'wedding' : 'other', c = (S.settings.custom = S.settings.custom || {});
+  S.settings.studio.kind = to;
+  S.settings.stages.forEach(st => { if (KIND_STAGE[from][st.id] && st.name === KIND_STAGE[from][st.id]) st.name = KIND_STAGE[to][st.id]; });
+  c.words = Object.assign({}, c.words); Object.keys(KIND_WORDS).forEach(t => { if (to === 'other') { if (!c.words[t]) c.words[t] = KIND_WORDS[t]; } else if (c.words[t] === KIND_WORDS[t]) delete c.words[t]; });
+  Object.keys(KIND_PAGES).forEach(g => { c[g] = Object.assign({}, c[g]); const hid = (c[g].hidden = Object.assign({}, c[g].hidden)), auto = (c.kindHid = Object.assign({}, c.kindHid)); KIND_PAGES[g].forEach(r => { const key = g + ':' + r; if (to === 'other') { if (!hid[r]) { hid[r] = true; auto[key] = true; } } else if (auto[key]) { delete hid[r]; delete auto[key]; } }); });
+}
+ACT['set.kind'] = d => { if ((S.settings.studio.kind || 'wedding') === d.k) return; kindWording(d.k); toast('Wording changed. Your stages, templates and clients are as they were.'); commit(); };
 function applyKind(k) {
-  S.settings.studio.kind = k === 'other' ? 'other' : 'wedding'; if (k !== 'other' || S.projects.some(p => !p.sample)) return;
+  S.settings.studio.kind = k === 'other' ? 'other' : 'wedding'; if (k === 'other') kindWording('other'); if (k !== 'other' || S.projects.some(p => !p.sample)) return;
   // Nothing of theirs exists yet, so the whole starting setup is swapped: pipeline, emails, workflows, forms, contract, offers and payment plans.
   if (S.settings.meta.sample) { ['contacts', 'projects', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time'].forEach(k => { S[k] = []; }); S.settings.team = S.settings.team.filter(t => !/@example\.com$/.test(t.email)); S.settings.meta.sample = false; }
   otherSetup(S);
