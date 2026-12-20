@@ -15,11 +15,11 @@ const icon = k => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" s
 const NAV = [
   ['home', 'Home', [['dashboard', 'Dashboard'], ['tasks', 'Tasks']]],
   ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
-  ['calendar', 'Calendar', [['calendar', 'Calendar'], ['scheduler', 'Scheduler']]],
+  ['calendar', 'Calendar', [['calendar', 'Calendar']]],
   ['messages', 'Messages', [['inbox', 'Emails']]],
   ['money', 'Money', [['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
   // What you build and reuse is its own section, so the builders are one click away and Setup is only what you set once.
-  ['tools', 'Tools', [['forms', 'Forms'], ['workflows', 'Workflows'], ['templates', 'Templates']]],
+  ['tools', 'Tools', [['forms', 'Forms'], ['scheduler', 'Scheduler'], ['workflows', 'Workflows'], ['templates', 'Templates']]],
   ['setup', 'Setup', [['setup-home', 'All setup'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
