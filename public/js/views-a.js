@@ -62,7 +62,7 @@ function statsBlock(link) {
     ${tile('close', 'Booked after a call', pc(s.closeRate), s.showed ? `${s.closed} of ${s.showed} calls that happened` : '')}
     ${tile('won', 'Leads who booked', pc(s.leadRate), s.oneIn ? `1 in ${s.oneIn} leads` : s.leads ? 'None yet' : '')}
     ${tile('owed', 'Outstanding now', money(m.outstanding), '')}
-    <div class="kpi" data-kpi="late"><span>Overdue now</span><b style="color:var(--${m.overdue ? 'bad' : 'ink'})">${money(m.overdue)}</b><em class="muted">${m.overdue ? '' : 'None overdue'}</em></div>
+    ${m.overdue ? `<div class="kpi kpi-wide" data-kpi="late"><span>Overdue now</span><b style="color:var(--bad)">${money(m.overdue)}</b><em class="muted">Open Invoices to see who owes it.</em></div>` : ''}
   </div>`;
 }
 CHG['stats.period'] = v => { S.settings.meta.period = v; save(); render(); };
@@ -71,10 +71,7 @@ function attention() {
   const td = today(), out = [];
   activeProjects().filter(p => p.stage === 'inquiry' && !p.firstResponseAt).forEach(p => out.push({ tone: (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn', text: `${coupleName(contactOf(p))} inquired ${ago(p.created)} and has no personal reply yet`, to: 'project-' + p.id, tab: 'emails', btn: 'Reply' }));
   S.messages.filter(m => m.dir === 'in' && !m.read).forEach(m => out.push({ tone: 'accent', text: `New message from ${coupleName(contactOf(proj(m.projectId)))}`, to: 'inbox', btn: 'Read' }));
-  const q = S.messages.filter(m => m.status === 'queued').length; if (q) out.push({ tone: 'warn', text: `${q} automated email${q > 1 ? 's are' : ' is'} waiting for your approval`, to: 'inbox', btn: 'Review' });
-  S.runs.filter(r => r.status === 'active').forEach(r => r.steps.filter(s => s.status === 'approval').forEach(s => out.push({ tone: 'warn', text: `${r.name}: "${stepText(s)}" for ${coupleName(contactOf(proj(r.projectId)))} needs your approval`, to: 'workflows', btn: 'Review' })));
   openParts().filter(x => x.part.due < td).forEach(x => out.push({ tone: 'bad', text: `${coupleName(contactOf(x.p))}: ${x.part.label} of ${money(x.part.amount)} is ${dayDiff(td, x.part.due)} days overdue`, to: 'project-' + x.p.id, tab: 'payments', btn: 'Open' }));
-  S.contracts.filter(c => c.status === 'signed' && proj(c.projectId)?.status === 'active').forEach(c => out.push({ tone: 'warn', text: `${coupleName(contactOf(proj(c.projectId)))} signed. Countersign to finish the contract`, to: 'project-' + c.projectId, tab: 'files', btn: 'Open' }));
   S.proposals.filter(pr => ['sent', 'viewed'].includes(pr.status) && proj(pr.projectId)?.status === 'active' && dayDiff(td, dayOf(pr.sentAt)) >= 3).forEach(pr => out.push({ tone: '', text: `${coupleName(contactOf(proj(pr.projectId)))}: proposal sent ${ago(pr.sentAt)}, ${pr.viewedAt ? 'viewed but not accepted' : 'not opened yet'}`, to: 'project-' + pr.projectId, tab: 'emails', btn: 'Follow up' }));
   S.appts.filter(x => x.status === 'confirmed' && !x.outcome && x.start.slice(0, 10) < td && dayDiff(td, x.start.slice(0, 10)) <= 21).forEach(x => out.push({ tone: '', text: `Did ${x.name} show up for ${x.title} on ${fmtD(x.start.slice(0, 10))}?`, to: 'scheduler', btn: 'Mark it' }));
   S.tasks.filter(t => !t.done && !t.hidden && t.reminded).forEach(t => out.unshift({ tone: 'accent', text: `Reminder: ${t.title}`, to: 'tasks', btn: 'Open' }));
@@ -82,6 +79,33 @@ function attention() {
   activeProjects().forEach(p => (p.deliverables || []).filter(d => !d.done && d.due && dayDiff(d.due, td) <= 7 && p.eventDate < td).forEach(d => out.push({ tone: d.due < td ? 'bad' : '', text: `${d.name} for ${coupleName(contactOf(p))} ${d.due < td ? 'was due ' + fmtD(d.due) : 'is due ' + fmtD(d.due)}`, to: 'project-' + p.id, tab: 'deliverables', btn: 'Open' })));
   return out;
 }
+/* Ready for your OK: everything Elevate has prepared and is holding until the owner says yes.
+   Emails a workflow wrote, emails held before sending, and contracts the client has signed. */
+function okCard() {
+  const list = okItems(); if (!list.length) return '';
+  const mails = list.filter(x => x.mail).length;
+  const row = x => `<div class="item ok-row"><div class="grow"><b>${esc(x.who)}</b><div class="small muted">${esc(x.what)}</div></div>${x.k === 'sign' ? `<button class="btn sm" data-act="go" data-to="project-${x.pid}" data-tab="files">Read it</button><button class="btn sm primary" data-act="ok.yes" data-k="sign" data-id="${x.id}">Sign</button>` : `<button class="btn sm ghost" data-act="ok.see" data-k="${x.k}" data-id="${x.id}">Read it</button><button class="btn sm" data-act="ok.no" data-k="${x.k}" data-id="${x.id}">Skip</button><button class="btn sm primary" data-act="ok.yes" data-k="${x.k}" data-id="${x.id}">Send</button>`}</div>`;
+  return `<div class="card home-ok" data-dash="ok"><div class="card-head"><div><h2>Ready for your OK</h2><p class="small muted">Elevate got ${list.length === 1 ? 'this' : 'these'} ready. Nothing goes out until you say so.</p></div>${mails > 1 ? `<button class="btn sm primary" data-act="ok.all">Send all ${mails}</button>` : ''}</div><div class="list">${list.map(row).join('')}</div></div>`;
+}
+// What an email will say once it is sent, with the client's own details filled in.
+function okText(d) {
+  if (d.k === 'msg') { const m = S.messages.find(x => x.id === d.id); return m ? { to: m.to, subject: m.subject, body: m.body } : null; }
+  const r = S.runs.find(x => x.id === d.id), st = r && r.steps.find(x => x.status === 'approval'), p = r && proj(r.projectId); if (!st || !p) return null;
+  if (st.type === 'text') return { to: contactOf(p).phone || '', subject: '', body: fill(st.title || '', p) };
+  const t = S.emailTpls.find(x => x.id === st.tplId), m = t || { subject: st.subject || '', body: st.body || '' };
+  return { to: contactOf(p).email, subject: fill(m.subject, p), body: fill(m.body, p) };
+}
+async function okSend(d, el) {
+  if (d.k === 'sign') { const c = S.contracts.find(x => x.id === d.id); if (!c || c.status !== 'signed') return; countersign(c); log(proj(c.projectId), 'contract', 'Contract countersigned'); return; }
+  if (d.k === 'run') { const r = S.runs.find(x => x.id === d.id), i = r ? r.steps.findIndex(x => x.status === 'approval') : -1; if (i >= 0) approveStep(r.id, i, false); return; }
+  const m = S.messages.find(x => x.id === d.id); if (!m) return;
+  if (S.settings.email.mode !== 'log') { if (S.settings.email.mode === 'live') m.status = 'sending'; await deliverGmail(m); if (m.status !== 'sent') toast(m.error || 'The email did not send.', 'bad'); } else { m.status = 'logged'; m.error = ''; }
+}
+ACT['home.rest'] = () => { V.homeAll = !V.homeAll; };
+ACT['ok.yes'] = async (d, el) => { if (el) { el.disabled = true; } await okSend(d, el); try { closeModal(); } catch (e) { } toast(d.k === 'sign' ? 'Contract fully signed' : 'Sent'); commit(); };
+ACT['ok.no'] = d => { if (d.k === 'run') { const r = S.runs.find(x => x.id === d.id), i = r ? r.steps.findIndex(x => x.status === 'approval') : -1; if (i >= 0) approveStep(r.id, i, true); } else S.messages = S.messages.filter(x => x.id !== d.id); try { closeModal(); } catch (e) { } toast('Skipped. It will not be sent.'); commit(); };
+ACT['ok.see'] = d => { const t = okText(d); if (!t) return; openModal(t.subject || 'Text message', `<p class="small muted" style="margin-bottom:10px">To ${esc(t.to || 'no address on file')}</p><div class="ok-body">${esc(t.body).replace(/\n/g, '<br>')}</div><div class="modal-foot"><button type="button" class="btn" data-act="ok.no" data-k="${d.k}" data-id="${d.id}">Skip it</button><button type="button" class="btn primary" data-act="ok.yes" data-k="${d.k}" data-id="${d.id}">Send</button></div>`); };
+ACT['ok.all'] = async (d, el) => { const list = okItems().filter(x => x.mail); if (el) { el.disabled = true; el.innerHTML = '<span class="spin"></span> Sending'; } for (const x of list) await okSend(x); toast(list.length + ' sent'); commit(); };
 function monthSeries(n, fn) {
   const out = [], d = new Date(); d.setDate(1);
   for (let i = n - 1; i >= 0; i--) { const m = new Date(d.getFullYear(), d.getMonth() - i, 1); const key = `${m.getFullYear()}-${pad(m.getMonth() + 1)}`; out.push({ key, label: m.toLocaleDateString('en-US', { month: 'short' }), value: fn(key) }); }
@@ -100,13 +124,14 @@ function hbars(rows, fmt = v => v) {
 /* First-run helper: three or four plain steps, each with one button. */
 function startSteps() {
   const s = S.settings, cfg = HOSTED && typeof ME !== 'undefined' && ME.config ? ME.config : {};
+  // In the order a new studio needs them: prices first (proposals use them), then the two connections, then where leads come from.
   return [
-    { text: 'Bring your clients over from your old CRM', note: 'Your Claude or ChatGPT can do this for you.', done: !!s.meta.impSeen, btn: 'Import', act: 'start.imp' },
-    { text: 'Add your first lead', done: !s.meta.sample && S.projects.length > 0, btn: 'New lead', act: 'lead.new' },
-    { text: 'Set up payments', note: 'You paste one key. Your Claude or ChatGPT can walk you through it.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
-    { text: 'Connect email', note: 'You paste one password from Google. Your Claude or ChatGPT can walk you through it.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
-    { text: 'Set your packages and prices', note: 'Your Claude or ChatGPT can add them for you.', done: !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
-    { text: 'Add the inquiry form to your website', done: !!s.meta.formSeen, btn: 'Open', act: 'start.form' },
+    { text: 'Set your packages and prices', note: 'About 5 minutes. The ones in here now are examples.', done: !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
+    { text: 'Connect your email', note: 'About 5 minutes. Until then nothing is emailed to clients.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
+    { text: 'Set up card payments', note: 'About 10 minutes. Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
+    { text: 'Add the inquiry form to your website', note: 'New inquiries then land in your pipeline by themselves.', done: !!s.meta.formSeen, btn: 'Open', act: 'start.form' },
+    { text: 'Add your first lead', note: 'Or try it with yourself as the client.', done: !s.meta.sample && S.projects.length > 0, btn: 'New lead', act: 'lead.new' },
+    { text: 'Bring your clients over from your old CRM', note: 'Skip this if you are starting fresh.', done: !!s.meta.impSeen, btn: 'Import', act: 'start.imp' },
     { text: 'Choose your look', note: 'You start on Neon, light. Change it whenever you like.', done: !!s.meta.lookPicked, btn: 'Choose', act: 'set.theme' }
   ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : []);
 }
@@ -125,9 +150,9 @@ VIEWS.dashboard = () => {
   const steps = startSteps(), left = steps.filter(x => !x.done).length;
   const mine = !HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner';
   const start = mine && !S.settings.meta.startHide && left ? `<div class="card start" data-dash="setup" data-more><div class="card-head"><h2>Setup checklist</h2><button class="btn sm ghost" data-act="start.hide">Hide</button></div>
-    ${HOSTED && !S.projects.length ? `<p style="margin-bottom:6px">To explore first, <button class="btn sm" data-act="data.loadSample">Load sample data</button> You can remove it at any time.</p>` : ''}
-    <p style="margin-bottom:6px">Your Claude or ChatGPT can do most of this with you. <button class="btn sm" data-act="go" data-to="connections">Connect one</button></p>
-    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button></div>` : '';
+    <p class="small muted" style="margin-bottom:8px">${left} step${left === 1 ? '' : 's'} left. Do them in any order.</p>
+    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button>
+    <p class="small muted start-foot">${HOSTED && !S.projects.length ? 'Want to look around first? <button class="linkish" data-act="data.loadSample">Load sample clients</button>. You can remove them at any time. ' : ''}Stuck on a step? Your Claude or ChatGPT can do most of these with you. <a href="#connections" data-act="go" data-to="connections">Connect one</a>.</p></div>` : '';
   // The top of Home: a greeting with one plain line about today, the last six months of bookings, and four numbers.
   const enter = V.homeIn !== false && typeof document !== 'undefined'; V.homeIn = false; if (enter) setTimeout(homeCount, 0); if (V.dashEdit && mine && typeof document !== 'undefined') setTimeout(dashEditWire, 0);
   const nx = next[0], nd = nx ? dayDiff(nx.eventDate, td) : 0, line0 = (att.length ? `${att.length} ${att.length === 1 ? 'thing needs' : 'things need'} you.` : 'Nothing needs you right now.') + (nx ? ` Next event: ${coupleName(contactOf(nx))}, ${nd === 0 ? 'today' : nd === 1 ? 'tomorrow' : 'in ' + nd + ' days'}.` : '');
@@ -178,19 +203,23 @@ VIEWS.dashboard = () => {
   const todayLine = chips.length ? `<div class="home-today">${chips.map(c => `<a class="home-chip${c[2] ? ' ' + c[2] : ''}" href="#${c[0]}" data-act="go" data-to="${c[0]}">${c[1]}</a>`).join('')}</div>` : '';
   const nextLine = nx ? `Next event: ${coupleName(contactOf(nx))}, ${nd === 0 ? 'today' : nd === 1 ? 'tomorrow' : 'in ' + nd + ' days'}.` : chips.length ? '' : 'Nothing needs you right now.';
   // Today: the calls and events on today's calendar, and the people waiting on a reply.
+  const lean = typeof simpleOn === 'function' && simpleOn(), needs = lean ? att : toReply, needFew = V.f.attAll ? needs : needs.slice(0, lean ? 5 : 4);
   const todayCard = `<div class="card" data-dash="today"><div class="card-head"><h2>Today</h2><a href="#calendar" data-act="go" data-to="calendar" class="small">Calendar</a></div>
-    ${callsToday.length || evToday.length || toReply.length ? `<div class="list">${evToday.map(p => `<div class="item click" data-act="go" data-to="project-${p.id}"><span class="tag">Event</span><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${esc(p.venue || 'Location not set')}</div></div></div>`).join('')}${callsToday.map(a => `<div class="item"><span class="tag">${hm12(hm(a.start.slice(11)))}</span><div class="grow"><b>${esc(a.title)}</b> with ${esc(a.name)}<div class="small muted">${esc(a.location || '')}</div></div>${a.projectId && proj(a.projectId) ? `<button class="btn sm" data-act="go" data-to="project-${a.projectId}" data-tab="emails">Follow up</button>` : ''}</div>`).join('')}${toReply.slice(0, 4).map(a => `<div class="item"><span class="dot ${a.tone}" aria-hidden="true"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-act="go" data-to="${a.to}" ${a.tab ? `data-tab="${a.tab}"` : ''}>${a.btn}</button></div>`).join('')}</div>` : '<p class="small muted">No calls or events today, and nobody is waiting on a reply.</p>'}</div>`;
+    ${callsToday.length || evToday.length || needs.length ? `<div class="list">${evToday.map(p => `<div class="item click" data-act="go" data-to="project-${p.id}"><span class="tag">Event</span><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${esc(p.venue || 'Location not set')}</div></div></div>`).join('')}${callsToday.map(a => `<div class="item"><span class="tag">${hm12(hm(a.start.slice(11)))}</span><div class="grow"><b>${esc(a.title)}</b> with ${esc(a.name)}<div class="small muted">${esc(a.location || '')}</div></div>${a.projectId && proj(a.projectId) ? `<button class="btn sm" data-act="go" data-to="project-${a.projectId}" data-tab="emails">Follow up</button>` : ''}</div>`).join('')}${needFew.map(a => `<div class="item"><span class="dot ${a.tone}" aria-hidden="true"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-act="go" data-to="${a.to}" ${a.tab ? `data-tab="${a.tab}"` : ''}>${a.btn}</button></div>`).join('')}</div>${needs.length > needFew.length || V.f.attAll ? `<button class="btn sm ghost block" style="margin-top:6px" data-act="home.all">${V.f.attAll ? 'Show fewer' : 'Show all ' + needs.length}</button>` : ''}` : '<p class="small muted">Nothing needs you today.</p>'}</div>`;
   // Tasks: the next few, checked off right here.
   const tasksCard = `<div class="card" data-dash="tasks"><div class="card-head"><h2>Tasks</h2><a href="#tasks" data-act="go" data-to="tasks" class="small">All tasks${openTasks.length > 6 ? ' (' + openTasks.length + ')' : ''}</a></div>
     ${openTasks.length ? `<div class="list">${openTasks.slice(0, 6).map(t => { const p = t.projectId && proj(t.projectId); return `<div class="item task-row"><label class="check"><input type="checkbox" data-chg="task.toggle" data-id="${t.id}" aria-label="Done: ${esc(t.title)}"><span></span></label><div class="grow"><span class="task-t">${esc(t.title)}</span><div class="small muted">${p ? esc(p.name) : ''}${p && t.due ? ' · ' : ''}${t.due ? `<span${t.due < td ? ' style="color:var(--bad)"' : ''}>${t.due < td ? 'Overdue, ' : t.due === td ? 'Today' : ''}${t.due === td ? '' : esc(fmtD(t.due))}</span>` : ''}</div></div></div>`; }).join('')}</div>` : '<p class="small muted">Nothing to do. Tasks you add, and reminders the CRM makes for you, show here.</p>'}
     <form data-form="task.quick" class="row task-quick"><input class="inp" name="title" placeholder="Add a task" aria-label="Add a task" autocomplete="off"><button class="btn sm">Add</button></form></div>`;
+  // The first days: nothing to count yet, so Home is a welcome, the setup steps, and today. The numbers arrive with the first booking or payment.
+  if (start && !V.dashEdit && !pays.length && !S.projects.some(p => p.bookedAt) && S.projects.length <= 3) return `<div class="home first-day${enter ? ' enter' : ''}"><div class="home-hero"><div class="home-hello"><p class="home-date">${esc(fmtLong(td))}</p><h1>Welcome, ${esc(who || 'there')}</h1><p class="home-line">A few short steps and you are ready for your first inquiry. Your numbers show here once there is something to count.</p></div></div>
+  <div class="dash">${okCard()}${start}<div class="home-row">${todayCard}${tasksCard}</div></div></div>`;
   return `<div class="home${enter ? ' enter' : ''}"><div class="home-hero"><div class="home-hello"><p class="home-date">${esc(fmtLong(td))}</p><h1>${esc(hello())}</h1>${nextLine ? `<p class="home-line">${esc(nextLine)}</p>` : ''}${todayLine}</div>${heroStats}</div>
   ${V.dashEdit && mine ? heroPick + dashEditBar() : ''}<div class="dash${V.dashEdit && mine ? ' dash-edit' : ''}">
+  ${okCard()}
   <div class="home-row">${todayCard}${tasksCard}</div>
-  <div class="home-row">${attCard}${rateCard}</div>
-  ${start}
+  ${lean ? `<div class="home-row">${moneyCard}${rateCard}</div>${start}<details class="home-rest" ${V.dashEdit || V.homeAll ? 'open' : ''}><summary data-act="home.rest">More numbers</summary>` : `<div class="home-row">${attCard}${rateCard}</div>${start}`}
   <div data-dash="numbers" data-more>${statsBlock()}<button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all numbers">Show all numbers</button></div>
-  <div class="home-row">${moneyCard}${funnel}</div>
+  ${lean ? `<div class="home-row">${funnel}</div>` : `<div class="home-row">${moneyCard}${funnel}</div>`}
   <div class="home-row thirds">
       <div class="card" data-dash="weddings"><div class="card-head"><h2>Upcoming events</h2><a href="#calendar" data-act="go" data-to="calendar" class="small">Calendar</a></div>
         ${next.length ? `<div class="list">${next.map(p => { const mm = projMoney(p); return `<div class="item click" data-act="go" data-to="project-${p.id}">${dateBlock(p.eventDate)}<div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${esc(p.venue || 'Location not set')} · in ${dayDiff(p.eventDate, td)} days</div></div>${mm.balance > 0 ? `<span class="small num muted">${money(mm.balance)} due</span>` : pill('Paid', 'good')}</div>`; }).join('')}</div>` : empty('No upcoming events', 'Booked clients appear here.', 'cal')}</div>
@@ -199,6 +228,7 @@ VIEWS.dashboard = () => {
       ${(() => { const by = {}; S.projects.forEach(p => { const k = p.source || 'Not set', r = by[k] || (by[k] = { n: 0, b: 0 }); r.n++; if (p.bookedAt) r.b++; }); const rows = Object.entries(by).sort((x, y) => y[1].n - x[1].n), top = rows[0], topB = rows.slice().sort((x, y) => y[1].b - x[1].b)[0];
         return `<div class="card" data-dash="sources"><div class="card-head"><h2>Where leads come from</h2></div>${rows.length ? `<p class="small muted" style="margin-bottom:8px">Most inquiries: <b>${esc(top[0])}</b>${topB && topB[1].b ? `. Most bookings: <b>${esc(topB[0])}</b>` : ''}.</p><div class="list">${rows.slice(0, 6).map(([k, r]) => `<div class="item"><div class="grow"><b>${esc(k)}</b></div><span class="small muted">${r.n} inquir${r.n === 1 ? 'y' : 'ies'} · ${r.b} booked</span></div>`).join('')}</div>` : '<p class="small muted">Nothing yet. Sources fill in as leads arrive.</p>'}</div>`; })()}
       ${typeof adsCard === 'function' ? adsCard() : ''}
+  ${lean ? '</details>' : ''}
   </div></div></div>`;
 };
 // The four numbers count up once when Home opens. With "reduce motion" on, they are simply shown.
@@ -333,7 +363,7 @@ function leadRows() {
 }
 const leadCount = n => `${n} ${n === 1 ? 'record' : 'records'}`;
 const LEAD_CELL = {
-  name: r => `<td class="nowrap"><b>${esc(r.name)}</b></td>`, email: r => `<td>${esc(r.email || '—')}</td>`, phone: r => `<td class="nowrap">${esc(r.phone || '—')}</td>`, date: r => `<td class="nowrap">${r.date ? esc(fmtD(r.date)) : '—'}</td>`, venue: r => `<td>${esc(r.venue || '—')}</td>`,
+  name: r => `<td class="nowrap"><b>${esc(r.name)}</b></td>`, email: r => `<td>${esc(r.email || '—')}</td>`, phone: r => `<td class="nowrap">${esc(r.phone || '—')}</td>`, date: r => `<td class="nowrap">${r.date ? esc(fmtD(r.date)) : '—'}</td>`, venue: r => `<td class="wrap-less" title="${esc(r.venue || '')}">${esc(r.venue || '—')}</td>`,
   stage: r => `<td>${pill(r.stage, r.p.status === 'lost' ? 'bad' : stage(r.p.stage).kind === 'lead' ? '' : 'good')}</td>`, source: r => `<td>${esc(r.source || '—')}</td>`, value: r => `<td class="num">${r.value ? money(r.value) + (r.est ? ' <span class="muted xs">est.</span>' : '') : '—'}</td>`,
   created: r => `<td class="nowrap">${r.created ? esc(fmtD(r.created)) : '—'}</td>`, last: r => `<td class="nowrap">${r.last ? esc(fmtD(r.last)) : '—'}</td>`
 };
@@ -370,9 +400,11 @@ document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); 
 ACT['lead.new'] = () => openModal('New lead', `<form data-form="lead.new" class="fgrid">
   ${fld('Name', 'name', '', { req: 1 })}${(S.settings.studio || {}).kind === 'other' ? '' : fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
   ${fld('Event date', 'eventDate', '', { type: 'date' })}${fld('Location', 'venue')}
-  ${sel('Type', 'type', PROJECT_TYPES, 'Event')}${sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo')}
+  <details class="full more-fields"><summary>More details</summary><div class="fgrid">
+  ${sel('Type', 'type', PROJECT_TYPES, (S.settings.studio || {}).kind !== 'other' && PROJECT_TYPES.includes('Wedding') ? 'Wedding' : 'Event')}${sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo')}
   ${sel('Source', 'source', S.settings.sources, 'Instagram')}${sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
-  ${area('Notes', 'notes', '', { h: 70 })}<div class="full">${chk('Send the automatic reply and follow-up emails', 'auto', true)}</div><div class="full">${foot('Add lead')}</div></form>`);
+  ${area('Notes', 'notes', '', { h: 70 })}</div></details>
+  <div class="full">${chk('Also send them the automatic reply and follow-up emails', 'auto', false)}</div><div class="full">${foot('Add lead')}</div></form>`);
 FORM['lead.new'] = v => { const p = createLead(v, { silent: !v.auto, via: 'manual entry' }); closeModal(); toast('Lead added'); go('project-' + p.id); commit(); };
 
 /* ---------- project workspace ---------- */
@@ -383,7 +415,7 @@ function nextStep(p) {
   if (k === 'inquiry' && !p.firstResponseAt) return [`${first(c.name)} has not had a personal reply yet.`, btn('Write reply', 'tab', 'data-tab="emails"')];
   if (k === 'inquiry' || k === 'responded') return ['Offer a call or send a proposal.', btn('Create proposal', 'proposal.new')];
   if (k === 'consult') { const a = S.appts.find(x => x.projectId === p.id && x.status === 'confirmed' && x.start.slice(0, 10) >= td); return [a ? `${a.title} on ${fmtD(a.start.slice(0, 10))} at ${hm12(hm(a.start.slice(11)))}. Send the proposal right after the call.` : 'The call is done. Send the proposal.', btn('Create proposal', 'proposal.new')]; }
-  if (k === 'proposal') { const pr = S.proposals.filter(x => x.projectId === p.id).pop(); return [pr ? `Proposal sent ${ago(pr.sentAt || pr.created)}. ${pr.viewedAt ? 'They opened it ' + ago(pr.viewedAt) + '.' : 'They have not opened it yet.'}` : 'Proposal stage.', btn('Follow up', 'tab', 'data-tab="emails"')]; }
+  if (k === 'proposal') { const pr = S.proposals.filter(x => x.projectId === p.id).pop(); return [pr ? `Proposal ${pr.via === 'link' ? 'link shared' : pr.via === 'none' ? 'marked as sent' : 'sent'} ${ago(pr.sentAt || pr.created)}. ${pr.viewedAt ? 'They opened it ' + ago(pr.viewedAt) + '.' : 'They have not opened it yet.'}` : 'Proposal stage.', btn('Follow up', 'tab', 'data-tab="emails"')]; }
   if (k === 'signed') return ['Contract is signed. The date is held once the retainer is paid.', btn('See payments', 'tab', 'data-tab="files"')];
   if (k === 'booked') { const d = p.eventDate ? dayDiff(p.eventDate, td) : null; return [d == null ? 'Booked. Add the event date to schedule payments and reminders.' : `${d} days until the event. ${p.timeline.length ? 'Timeline is drafted.' : 'No timeline yet.'}`, btn('Event day timeline', 'tab', 'data-tab="day"')]; }
   if (k === 'editing') { const d = p.deliverables.filter(x => !x.done).sort((a, b) => a.due.localeCompare(b.due))[0]; return [d ? `Next up: ${d.name}, due ${fmtD(d.due)}.` : 'Everything is delivered.', btn('View deliverables', 'tab', 'data-tab="deliverables"')]; }
@@ -406,7 +438,7 @@ VIEWS.project = () => {
   return `<a href="#pipeline" data-act="go" data-to="pipeline" class="back">‹ Pipeline</a>
   <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${dateBlock(p.eventDate)}<div style="min-width:0"><h1>${esc(p.name)}</h1>
     <div class="row small muted" style="margin-top:4px"><span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
-    <div class="row"><button class="btn" data-act="portal.open" data-id="${p.id}">Open client portal</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy portal link</button><button class="btn ghost" data-act="portal.relink" data-id="${p.id}">Replace link</button>` : ''}
+    <div class="row"><button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy link</button>` : ''}
       <button class="btn" data-act="proj.more" data-id="${p.id}">More</button></div></div>
   ${tracker(p)}
   ${p.noAuto ? `<div class="note" style="margin-bottom:12px"><b>Imported project.</b> Automatic emails, workflows and payment reminders are off for it. <button class="btn sm" data-act="proj.autoOn" data-id="${p.id}">Turn them on</button></div>` : ''}
@@ -415,7 +447,7 @@ VIEWS.project = () => {
   ${body}`;
 };
 CHG['proj.stage'] = (v, d) => { const p = proj(d.id); setStage(p, v); toast('Moved to ' + stage(v).name); commit(); };
-ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack"><button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button><button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this project</button></div>`, { noFocus: true }); };
+ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack"><button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this project</button></div>`, { noFocus: true }); };
 ACT['proj.lost'] = d => openModal('Mark as lost', `<form data-form="proj.lost"><input type="hidden" name="id" value="${d.id}">${sel('Reason', 'reason', ['Booked another photographer', 'Over budget', 'Date not available', 'Stopped replying', 'Event cancelled', 'Other'], '')}<p class="small muted" style="margin-top:8px">Running workflows for this project will stop.</p>${foot('Mark lost')}</form>`);
 FORM['proj.lost'] = v => { markLost(proj(v.id), v.reason); closeModal(); commit(); };
 ACT['proj.reopen'] = d => { const p = proj(d.id); p.status = 'active'; log(p, 'stage', 'Reopened'); commit(); };
@@ -486,14 +518,14 @@ PT.emails = p => {
     <form data-form="email.send" class="stack"><input type="hidden" name="id" value="${p.id}">
       <label class="field"><span>Start from a template</span><select id="f-tpl" data-chg="email.tpl" data-id="${p.id}"><option value="">Blank email</option>${opts(S.emailTpls.filter(t => !t.key || EVERYDAY_EMAILS.includes(t.key)).map(t => [t.id, t.name]), '')}<optgroup label="Automatic emails">${opts(S.emailTpls.filter(t => t.key && !EVERYDAY_EMAILS.includes(t.key)).map(t => [t.id, t.name]), '')}</optgroup></select></label>
       ${fld('To', 'to', c.email, { type: 'email', id: 'em-to' })}${fld('Subject', 'subject', '', { req: 1, id: 'em-subject' })}${rich('Message', 'body', '', { h: 200, req: 1, id: 'em-body' })}
-      <div class="row">${aiReady() ? `<button type="button" class="btn" data-act="email.ai" data-id="${p.id}">Draft with AI</button>` : ''}<button type="button" class="btn" data-act="copy" data-from="f-em-body">Copy text</button><button type="button" class="btn ghost" data-act="sig.open" id="sig-open">${S.settings.email.signature ? 'Edit signature' : 'Add a signature'}</button><span class="grow"></span><button class="btn primary">${mode === 'live' ? 'Send email' : gmail ? 'Send with Gmail' : 'Log email'}</button></div>
-      <p class="small muted">${mode === 'live' ? 'This sends a real email to the client. Replies go to your studio email.' : gmail ? 'This sends a real email from your connected Gmail account.' : 'Email delivery is off, so this records the email on the timeline without sending it. Turn it on in Settings to send for real.'}</p></form></div></div>`;
+      <div class="row">${aiReady() ? `<button type="button" class="btn" data-act="email.ai" data-id="${p.id}">Draft with AI</button>` : ''}<button type="button" class="btn" data-act="copy" data-from="f-em-body">Copy text</button><button type="button" class="btn ghost" data-act="sig.open" id="sig-open">${S.settings.email.signature ? 'Edit signature' : 'Add a signature'}</button><span class="grow"></span>${mode === 'live' || gmail ? '' : '<button type="button" class="btn" data-act="set.open" data-s="email">Connect email</button>'}<button class="btn primary">${mode === 'live' ? 'Send email' : gmail ? 'Send with Gmail' : 'Save as a note'}</button></div>
+      <p class="small muted">${mode === 'live' ? 'This sends a real email to the client. Replies go to your studio email.' : gmail ? 'This sends a real email from your connected Gmail account.' : '<b>Your email is not connected, so this is not sent to the client.</b> It is saved on the timeline as a note of what you wrote.'}</p></form></div></div>`;
 };
 CHG['email.tpl'] = (v, d) => { const t = S.emailTpls.find(x => x.id === v), p = proj(d.id); $('#f-em-subject').value = t ? fill(t.subject, p) : ''; $('#f-em-body').value = t ? fill(t.body, p) : ''; rtPull('f-em-body'); };
 FORM['email.send'] = async (v, f) => {
   const p = proj(v.id), msg = sendEmail(p, { to: v.to, subject: v.subject, body: v.body });
   if (msg.status === 'sending') { const b = f.querySelector('button.primary'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Sending'; await deliverGmail(msg); toast(msg.status === 'sent' ? 'Email sent' : (msg.error || 'The email did not send.'), msg.status === 'sent' ? '' : 'bad'); }
-  else toast('Email logged on the timeline');
+  else toast('Saved on the timeline. It was not emailed.');
   commit();
 };
 ACT['msg.deliver'] = async (d, el) => {

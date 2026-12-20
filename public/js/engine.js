@@ -12,7 +12,7 @@ function log(p, type, text, ts) { p.activity = p.activity || []; p.activity.unsh
 /* A studio that books through Calendly: its Calendly link stands in for the Scheduler link everywhere. Only a calendly.com address is ever used. */
 const calLinkOk = u => /^https:\/\/calendly\.com\/[\w\-.\/?=&%]{1,200}$/.test(u || '');
 const calBooking = () => { const k = (S.settings || {}).calendly || {}; return k.on && calLinkOk(k.url) ? k.url : ''; };
-const SMART_FIELDS = ['client.firstName', 'client.name', 'partner.firstName', 'partner.name', 'client.names', 'event.date', 'event.venue', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'today'];
+const SMART_FIELDS = ['client.firstName', 'client.name', 'partner.firstName', 'partner.name', 'client.names', 'event.date', 'event.venue', 'date.check', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'today'];
 function fieldMap(p, extra) {
   const c = contactOf(p), st = S.settings.studio, pk = pkg(p.packageId);
   const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft');
@@ -20,13 +20,19 @@ function fieldMap(p, extra) {
   const next = invs.flatMap(i => i.schedule).filter(x => !x.paidAt).sort((a, b) => (a.due || '').localeCompare(b.due || ''))[0];
   return Object.assign({
     'client.firstName': first(c.name), 'client.name': c.name, 'partner.firstName': first(c.partnerName), 'partner.name': c.partnerName || '', 'client.names': coupleName(c), 'couple': coupleName(c),
-    'event.date': fmtLong(p.eventDate), 'event.venue': p.venue || 'your venue',
+    'event.date': fmtLong(p.eventDate), 'event.venue': p.venue || 'your venue', 'date.check': dateCheck(p),
     'studio.name': st.name, 'studio.owner': st.owner, 'studio.email': st.email, 'studio.phone': st.phone,
     'package.name': pk ? pk.name : 'your package', 'package.price': pk ? money(pk.price) : '', 'package.details': pk ? pk.desc : '',
     'invoice.total': money(tot.total), 'invoice.balance': money(tot.balance), 'invoice.nextDue': next ? fmtD(next.due) : 'no payments due', 'invoice.nextAmount': next ? money(next.amount) : money(0),
     'payment.schedule': invs.flatMap(i => i.schedule).map(x => `${x.label}: ${money(x.amount)} due ${fmtD(x.due)}`).join('\n') || 'See invoice',
     'portal.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : '[your client portal link]', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'today': fmtD(today())
   }, extra || {});
+}
+// One sentence for a first reply: whether the date they asked about is free. It checks the events already booked.
+// Empty when they gave no date, or the date has passed, so the sentence simply drops out of the email.
+function dateCheck(p) {
+  if (!p.eventDate || p.eventDate < today()) return '';
+  return conflictsFor(p).length ? `I already have an event on ${fmtLong(p.eventDate)}, so let me look at what I can do and get back to you. ` : `Good news: ${fmtLong(p.eventDate)} is open on my calendar right now. `;
 }
 function fill(text, p, extra) { const m = fieldMap(p, extra); return String(text || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (x, k) => (k in m ? m[k] : x)); }
 
@@ -82,6 +88,37 @@ function ensureDeliverables(p) {
   if (p.deliverables && p.deliverables.length) return;
   p.deliverables = S.settings.deliverables.filter(r => r.svc === 'any' || p.services === 'both' || r.svc === p.services)
     .map(r => ({ id: uid('d'), name: r.name, days: r.days, due: p.eventDate ? addDays(p.eventDate, r.days) : '', done: false, link: '' }));
+}
+function okItems() {
+  const out = [], who = pid => coupleName(contactOf(proj(pid)));
+  S.runs.filter(r => r.status === 'active' && proj(r.projectId)).forEach(r => { const st = r.steps.find(x => x.status === 'approval'); if (st) out.push({ k: 'run', id: r.id, pid: r.projectId, who: who(r.projectId), what: stepText(st).replace(/^Send email( · asks you first)?: /, 'Email: ').replace(/^Send text message: /, 'Text: '), mail: st.type === 'email' || st.type === 'text' }); });
+  S.messages.filter(m => m.status === 'queued' && proj(m.projectId)).forEach(m => out.push({ k: 'msg', id: m.id, pid: m.projectId, who: who(m.projectId), what: 'Email: ' + (m.subject || 'No subject'), mail: true }));
+  S.contracts.filter(c => c.status === 'signed' && proj(c.projectId) && proj(c.projectId).status === 'active').forEach(c => out.push({ k: 'sign', id: c.id, pid: c.projectId, who: who(c.projectId), what: 'Signed the contract. It needs your signature' }));
+  return out;
+}
+/* The morning briefing: one short note a day. What is new, who is waiting, what is due, and what Elevate handled overnight.
+   Returns nothing on a day with nothing to say, so a quiet studio is not sent an empty note. */
+function briefing() {
+  const td = today(), since = Date.now() - 864e5, act = activeProjects(), n = (k, one, many) => k + ' ' + (k === 1 ? one : many);
+  const fresh = act.filter(p => new Date(p.created).getTime() > since).length;
+  const wait = act.filter(p => p.stage === 'inquiry' && !p.firstResponseAt).length + S.messages.filter(m => m.dir === 'in' && !m.read).length;
+  const ok = okItems().length, calls = S.appts.filter(a => a.status === 'confirmed' && a.start.slice(0, 10) === td).sort((a, b) => a.start.localeCompare(b.start));
+  const events = act.filter(p => p.bookedAt && p.eventDate === td), tasks = S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due <= td).length;
+  const parts = S.invoices.filter(i => i.status !== 'draft' && proj(i.projectId) && proj(i.projectId).status === 'active').flatMap(i => i.schedule.filter(x => !x.paidAt && x.due && x.due <= td)), owed = parts.reduce((t, x) => t + (Number(x.amount) || 0), 0);
+  const handled = S.messages.filter(m => m.dir === 'out' && m.auto && new Date(m.ts).getTime() > since && ['sent', 'logged', 'sending'].includes(m.status)).length;
+  const head = [fresh && n(fresh, 'new lead', 'new leads'), wait && n(wait, 'person waiting on a reply', 'people waiting on a reply'), ok && n(ok, 'thing ready for your OK', 'things ready for your OK')].filter(Boolean);
+  const lines = [];
+  events.forEach(p => lines.push('Event today: ' + coupleName(contactOf(p)) + (p.venue ? ' at ' + p.venue : '')));
+  calls.forEach(a => lines.push(hm12(hm(a.start.slice(11))) + ': ' + a.title + ' with ' + a.name));
+  if (fresh) lines.push(n(fresh, 'new lead', 'new leads') + ' since yesterday morning');
+  if (wait) lines.push(n(wait, 'person is', 'people are') + ' waiting on a reply from you');
+  if (ok) lines.push(n(ok, 'thing is', 'things are') + ' ready for your OK');
+  if (tasks) lines.push(n(tasks, 'task is', 'tasks are') + ' due');
+  if (parts.length) lines.push(n(parts.length, 'payment is', 'payments are') + ' due or late, ' + money(owed) + ' in all');
+  if (handled) lines.push('Elevate sent ' + n(handled, 'email', 'emails') + ' for you since yesterday morning');
+  if (!lines.length) return null;
+  const top = events.length ? 'Event day' : head.length ? head.slice(0, 2).join(', ') : calls.length ? n(calls.length, 'call', 'calls') + ' today' : tasks ? n(tasks, 'task', 'tasks') + ' due' : 'Your morning briefing';
+  return { subject: 'This morning: ' + top, lines };
 }
 function conflictsFor(p) {
   if (!p.eventDate) return [];
@@ -141,7 +178,7 @@ const planGap = inv => r2(invTotals(inv).total - inv.schedule.reduce((n, x) => n
 function planFit(inv) { let gap = planGap(inv); const open = inv.schedule.filter(x => !x.paidAt); if (!gap) return; if (!open.length) { if (gap > 0) inv.schedule.push({ id: uid('pp'), label: 'Balance', amount: gap, due: today(), paidAt: null, method: '' }); return; } for (let i = open.length - 1; i >= 0 && gap; i--) { const x = open[i], to = Math.max(0, r2(x.amount + gap)); gap = r2(gap - (to - x.amount)); x.amount = to; } }
 function sendInvoice(inv, opt = {}) {
   const p = proj(inv.projectId); inv.status = 'sent'; inv.sentAt = opt.ts || nowISO();
-  log(p, 'invoice', `Invoice ${inv.number} sent (${money(invTotals(inv).total)})`, opt.ts);
+  log(p, 'invoice', `Invoice ${inv.number} ${opt.word || 'sent'} (${money(invTotals(inv).total)})`, opt.ts);
 }
 function payPart(inv, partId, opt = {}) {
   const part = inv.schedule.find(x => x.id === partId); if (!part || part.paidAt) return;
@@ -171,8 +208,8 @@ function sendContract(c, opt = {}) {
   const p = proj(c.projectId);
   c.bodyFinal = fill(c.body, p); c.status = 'sent'; c.sentAt = opt.ts || nowISO();
   const py = c.payerId ? payerOf(p, c.payerId) : null;
-  c.audit.push({ ts: c.sentAt, event: 'Sent to ' + (py ? py.email || py.name : contactOf(p).email || 'client') });
-  log(p, 'contract', `${DOC_KIND[c.kind] || 'Contract'} sent: ${c.title}`, opt.ts);
+  c.audit.push({ ts: c.sentAt, event: (opt.word === 'shared by link' ? 'Link shared with ' : opt.word === 'marked as sent' ? 'Marked as sent to ' : 'Sent to ') + (py ? py.email || py.name : contactOf(p).email || 'client') });
+  log(p, 'contract', `${DOC_KIND[c.kind] || 'Contract'} ${opt.word || 'sent'}: ${c.title}`, opt.ts);
   PENDING.push(sha256(c.bodyFinal).then(h => { if (h) { c.hash = h; save(); } })); if (PENDING.length > 50) PENDING.splice(0, 25);
 }
 function signContract(c, sig, opt = {}) {
@@ -231,7 +268,7 @@ function newProposal(p, d = {}) {
 }
 function sendProposal(pr, opt = {}) {
   const p = proj(pr.projectId); pr.status = 'sent'; pr.sentAt = opt.ts || nowISO();
-  log(p, 'proposal', `Proposal sent: ${pr.title}`, opt.ts);
+  log(p, 'proposal', `Proposal ${opt.word || 'sent'}: ${pr.title}`, opt.ts);
   if (!opt.silent) advance(p, 'proposal');
 }
 function selectProposal(pr, packageId, addonIds, opt = {}) {
@@ -254,7 +291,7 @@ function sendForm(p, formId, opt = {}) {
   const f = S.forms.find(x => x.id === formId); if (!f) return null;
   const dup = !opt.force && S.formSends.find(x => x.projectId === p.id && x.formId === formId); if (dup) return dup;
   const fs = { id: uid('fs'), formId, projectId: p.id, status: 'sent', sentAt: opt.ts || nowISO(), submittedAt: null, answers: {} };
-  S.formSends.push(fs); log(p, 'form', `Questionnaire sent: ${f.name}`, opt.ts); return fs;
+  S.formSends.push(fs); log(p, 'form', `Questionnaire ${opt.word || 'sent'}: ${f.name}`, opt.ts); return fs;
 }
 function applyMapped(form, answers, p, c) {
   form.fields.forEach(fl => {
@@ -630,6 +667,8 @@ function tick(force) {
       execStep(run, s, p, s.dueAt); changed = true;
     }
   }
+  // The morning briefing goes out once a day, at 7:30 in the studio's own time zone or the first run after it.
+  { const mt = S.settings.meta || (S.settings.meta = {}), nowD = new Date(); if (mt.briefDay !== td && nowD.getHours() * 60 + nowD.getMinutes() >= 450) { mt.briefDay = td; changed = true; if ((S.settings.alerts || {}).brief !== false && nowD.getHours() < 12) { const b = briefing(); if (b) emit('briefing.daily', null, b); } } }
   for (const p of S.projects) {
     if (p.status === 'active' && p.bookedAt && p.eventDate && p.eventDate < td && stageIdx(p.stage) < stageIdx('editing') && stageIdx('editing') >= 0) { setStage(p, 'editing', { auto: true }); changed = true; }
     if (p.status === 'active' && p.stage === 'editing' && p.deliverables.length && p.deliverables.every(d => d.done) && stageIdx('delivered') >= 0) { setStage(p, 'delivered', { auto: true }); changed = true; }
@@ -694,6 +733,7 @@ const apptHost = a => a.hostId || HOST_ME;
    With a host, only that host's open times. Moving a booking keeps its host. */
 function slotsFor(type, dateStr, skipId, hostId) {
   if (!type || type.off) return [];
+  if (S.settings.availability.hoursSet === false) return [];   // a new studio: nothing can be booked until the owner has saved their hours
   const moving = skipId && S.appts.find(a => a.id === skipId), only = hostId || (moving && type.kind !== 'mini' && type.kind !== 'group' ? apptHost(moving) : ''), ids = hostsOf(type);
   const use = only ? [only] : ids; if (use.length === 1) return slotsHost(type, dateStr, skipId, use[0]);
   const all = new Set(); use.forEach(h => slotsHost(type, dateStr, skipId, h).forEach(t => all.add(t))); return Array.from(all).sort((x, y) => x - y);

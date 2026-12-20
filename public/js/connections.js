@@ -56,18 +56,23 @@ VIEWS.connections = () => {
   try { const back = sessionStorage.getItem('cn-open'); if (back) { sessionStorage.removeItem('cn-open'); V.cnOpen = back; } } catch (e) { /* coming back from an app's sign-in page: reopen the row it was started from */ }
   const h = cnHosted(), c = h ? ME.config : {}, on = v => (v ? 'Connected' : 'Not connected'), tone = v => (v ? 'good' : ''), form = name => (h && typeof hostedConnect === 'function' ? hostedConnect(name) : '<div class="note">This connects once the CRM is on your own Cloudflare account.</div>');
   const gmail = h ? !!c.gmail : ((S.settings || {}).email || {}).mode === 'gmail', cl = (h && ME.claude) || {}; if (h && !ME.claude && typeof claudeLoad === 'function') claudeLoad();
-  return `<div class="page-head"><div><h1>Integrations</h1><p>Connect the other tools you use. Each one is optional.</p></div></div>
+  return `<div class="page-head"><div><h1>Integrations</h1><p>Connect the tools you use. Email and card payments matter most. The rest is optional.</p></div></div>
   <div class="stack tight cn-list">
+    <h2 class="cn-h">Start here</h2>
+    ${cnRow('gmail', 'Gmail', 'Send email from your own address', tone(gmail), on(gmail), `<p>${gmail && c.gmailUser ? `Emails send from <b>${esc(c.gmailUser)}</b>.` : 'Emails to clients send from your Gmail address, and their replies show up in the project.'}</p><div class="row"><button class="btn sm" data-act="set.open" data-s="email">Open email settings</button></div>`)}
+    ${typeof outlookRow === 'function' ? outlookRow() : ''}
+    ${cnRow('pay', 'Card payments', 'Stripe, PayPal or Square', tone(c.stripe || c.paypal || c.square), h ? on(c.stripe || c.paypal || c.square) : '', `<p>Clients pay by card from their own page and the invoice marks itself paid. The money goes straight to your account.</p><div class="row"><button class="btn sm" data-act="set.open" data-s="payments">Open payment settings</button></div>`)}
+    ${cnRow('calendar', 'Calendar', 'Google, Apple or Outlook', '', '', `<p>See your CRM dates in Google, Apple or Outlook calendar.</p><div class="row"><button class="btn sm" data-act="set.open" data-s="calendar">Open calendar settings</button></div>`)}
+    <h2 class="cn-h">Talk to clients</h2>
+    ${typeof textRow === 'function' ? textRow() : cnRow('text', 'Text messages', 'Not built in yet', '', '', `<p>Texting is not built in yet. The lowest-cost way to add it is <b>Twilio</b>, which charges per text (around a cent each) and has no monthly plan. US carriers ask businesses to register once before automated texts go out.</p><div class="row"><a class="btn sm" href="https://www.twilio.com/try-twilio" target="_blank" rel="noopener">Open a Twilio account</a><a class="btn sm ghost" href="https://www.twilio.com/en-us/sms/pricing/us" target="_blank" rel="noopener">See current prices</a></div>`)}
+    ${typeof igRow === 'function' ? igRow() : ''}
+    ${cnRow('calendly', 'Calendly', 'Bookings show up here', tone(c.calendly), on(c.calendly), `<p>Bookings and cancellations in Calendly show up here, and the lead moves to "Call booked".</p>${form('calendly')}${cnCal(h && c.calendly)}`)}
+    <h2 class="cn-h">Ads</h2>
+    ${cnRow('meta', 'Meta ads', 'Send Lead, Schedule and Purchase events', tone(c.meta), on(c.meta), `<p>Workflows send these events to Meta, so your ads learn from real bookings.</p>${form('meta')}`)}
+    <h2 class="cn-h">Assistants and other apps</h2>
     ${cnRow('claude', 'Claude', 'Your CRM manager. Ask for anything in plain words', tone(cl.on), h ? (cl.loading ? '' : on(cl.on)) : '', cnClaude(h, cl))}
     ${cnRow('ai', 'Other assistants', 'ChatGPT, Grok and others, through the same connection', tone((cl.list || []).some(x => x.app !== 'Claude')), h && (cl.list || []).some(x => x.app !== 'Claude') ? on(true) : '', cnOthers(h, cl))}
     ${cnRow('composio', 'Composio', 'Connect Elevate to 1,000+ other apps', tone(c.composio), h ? on(c.composio) : '', V.cnOpen === 'composio' ? cnComposio(h, c) : '')}
-    ${typeof outlookRow === 'function' ? outlookRow() : ''}
-    ${cnRow('gmail', 'Gmail', 'Send email from your own address', tone(gmail), on(gmail), `<p>${gmail && c.gmailUser ? `Emails send from <b>${esc(c.gmailUser)}</b>.` : 'Emails to clients send from your Gmail address, and their replies show up in the project.'}</p><div class="row"><button class="btn sm" data-act="set.open" data-s="email">Open email settings</button></div>`)}
-    ${cnRow('meta', 'Meta ads', 'Send Lead, Schedule and Purchase events', tone(c.meta), on(c.meta), `<p>Workflows send these events to Meta, so your ads learn from real bookings.</p>${form('meta')}`)}
-    ${cnRow('calendly', 'Calendly', 'Bookings show up here', tone(c.calendly), on(c.calendly), `<p>Bookings and cancellations in Calendly show up here, and the lead moves to "Call booked".</p>${form('calendly')}${cnCal(h && c.calendly)}`)}
-    ${cnRow('calendar', 'Calendar', 'Google, Apple or Outlook', '', '', `<p>See your CRM dates in Google, Apple or Outlook calendar.</p><div class="row"><button class="btn sm" data-act="set.open" data-s="calendar">Open calendar settings</button></div>`)}
-    ${typeof igRow === 'function' ? igRow() : ''}
-    ${typeof textRow === 'function' ? textRow() : cnRow('text', 'Text messages', 'Not built in yet', '', '', `<p>Texting is not built in yet. The lowest-cost way to add it is <b>Twilio</b>, which charges per text (around a cent each) and has no monthly plan. US carriers ask businesses to register once before automated texts go out.</p><div class="row"><a class="btn sm" href="https://www.twilio.com/try-twilio" target="_blank" rel="noopener">Open a Twilio account</a><a class="btn sm ghost" href="https://www.twilio.com/en-us/sms/pricing/us" target="_blank" rel="noopener">See current prices</a></div>`)}
   </div>`;
 };
 ACT['cn.open'] = d => { V.cnOpen = V.cnOpen === d.id ? '' : d.id; render(); };

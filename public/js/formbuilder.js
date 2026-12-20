@@ -173,22 +173,30 @@ function fbAfterBody() {
 }
 function fbShareBody() {
   const f = S.forms.find(x => x.id === FB.id) || FB;
-  if (FB.kind !== 'lead') return `<p class="small">Open a project, choose Documents and payments, then Send questionnaire. The client fills it in from their portal.</p><div class="row" style="margin-top:14px"><button type="button" class="btn danger" data-act="form.del" data-id="${FB.id}">Delete this form</button></div>`;
+  if (FB.kind !== 'lead') return `<p class="small">Open a project, choose Documents and payments, then Send questionnaire. The client fills it in from their portal.</p>`;
   return `${HOSTED ? (f.token ? hostedFormShare(f) : '<p class="small muted">Save the form first to get its link.</p>') : '<p class="small">This preview runs inside Claude, so the form has no public link here. In the Cloudflare version this section shows the share link and the code to paste into your website.</p>'}
     <div class="row" style="margin-top:12px"><button type="button" class="btn sm" data-act="form.public" data-id="${FB.id}">Test this form</button></div>
-    <div class="row" style="margin-top:14px"><button type="button" class="btn danger" data-act="form.del" data-id="${FB.id}">Delete this form</button></div>`;
+    `;
 }
 /* The left side: every setting of the form in one list. Nothing is behind a tab. */
 function fbSideHTML() {
   const lead = FB.kind === 'lead', hid = FB.fields.filter(f => f.type === 'hidden').length, L = lead ? fbLeadSecs() : { rules: '', meta: '', spam: '' };
-  const grp = (title, body, extra) => `<div class="card fbx-card"><div class="fbx-group"><span>${title}</span>${extra || ''}</div>${body}</div>`;
-  return grp('Form', fbSec('General', fbGeneral(), true) + fbSec('Add a field', fbPalette(), true) + fbSec('Fields', fbFieldList(), true, { note: 'Drag to reorder' }))
-    + grp('Design', fbDesignSecs(), '<button type="button" class="btn sm" data-act="fb.resetStyle">Reset to my theme</button>')
-    + grp('After they answer', (lead ? fbSec('Calendar', fbCalendar()) : '') + fbSec('After someone submits', fbAfterBody()) + L.rules + L.meta)
-    + grp('More', L.spam + fbSec('Ad tracking', `<p class="small" style="margin-bottom:10px">Hidden fields save where a lead came from. Send ad traffic to a link such as <code>?utm_source=facebook&amp;utm_campaign=spring</code> and those values are stored with the lead.</p><div class="row"><button type="button" class="btn sm" data-act="fb.utm">Add the ad tracking set</button><span class="small muted">${hid} hidden field${hid === 1 ? '' : 's'} on this form</span></div>`)
+  // One job at a time: the side panel shows one of four tabs. Fields comes first because that is why most people open a form.
+  const groups = [
+    ['fields', 'Fields', fbSec('Add a field', fbPalette(), true) + fbSec('Fields', fbFieldList(), true, { note: 'Drag to reorder' }) + fbSec('General', fbGeneral(), false), ''],
+    ['design', 'Design', fbDesignSecs(), '<button type="button" class="btn sm" data-act="fb.resetStyle">Reset to my theme</button>'],
+    ['after', 'After submit', (lead ? fbSec('Calendar', fbCalendar()) : '') + fbSec('After someone submits', fbAfterBody(), true) + L.rules + L.meta, ''],
+    ['share', 'Share', fbSec('Share', fbShareBody(), true) + L.spam + fbSec('Ad tracking', `<p class="small" style="margin-bottom:10px">Hidden fields save where a lead came from. Send ad traffic to a link such as <code>?utm_source=facebook&amp;utm_campaign=spring</code> and those values are stored with the lead.</p><div class="row"><button type="button" class="btn sm" data-act="fb.utm">Add the ad tracking set</button><span class="small muted">${hid} hidden field${hid === 1 ? '' : 's'} on this form</span></div>`)
       + fbSec('Custom code', `${fbArea('HTML or JavaScript', 'code', FB.code, { h: 150, mono: 1, attrs: 'spellcheck="false"' })}<p class="small muted" style="margin-top:8px">Runs on the live form only, never in this preview. Your code can listen for the form being sent: <code>document.addEventListener('crm:form-submitted', e => { /* e.detail.answers */ })</code>. The live form runs in a locked box that cannot use cookies, so tracking pixels that need cookies belong on your own website or thank-you page.</p>`)
-      + fbSec('Share', fbShareBody()));
+      + `<div class="fb-end"><button type="button" class="btn sm danger" data-act="form.del" data-id="${FB.id}">Delete this form</button></div>`, '']
+  ];
+  // Something else asked for one section (the flow map, a new field): open the tab that holds it.
+  if (FBX.want) { const g = groups.find(x => x[2].includes(`data-sec="${FBX.want}"`)); if (g) FBX.tab = g[0]; FBX.want = ''; }
+  const cur = groups.find(x => x[0] === FBX.tab) || groups[0];
+  return `<div class="seg fb-tabs" role="tablist" aria-label="Form settings">${groups.map(g => `<button type="button" role="tab" aria-selected="${g === cur}" class="${g === cur ? 'on' : ''}" data-act="fb.tab" data-v="${g[0]}">${g[1]}</button>`).join('')}</div>
+    <div class="card fbx-card">${cur[3] ? `<div class="fbx-group"><span></span>${cur[3]}</div>` : ''}${cur[2]}</div>`;
 }
+ACT['fb.tab'] = d => { FBX.tab = d.v; const side = document.querySelector('.fbx .fb-side'); if (side) { side.innerHTML = fbSideHTML(); side.scrollIntoView({ block: 'nearest' }); } };
 const fbStepCount = () => cfSteps(FB).reduce((n, g) => n + g.length, 0);
 VIEWS['form-edit'] = () => {
   if (!FB) { setTimeout(() => go('forms'), 0); return ''; }
@@ -250,7 +258,7 @@ function fbDecorate(root) {
 }
 // Selecting a field on the form redraws only the left side, so the place you clicked keeps its caret.
 function fbPick(id) {
-  if (FBX.sel === id) return; FBX.sel = id; FBX.selShown = id; (FBX.open = FBX.open || {}).Fields = true;
+  if (FBX.sel === id) return; FBX.sel = id; FBX.selShown = id; (FBX.open = FBX.open || {}).Fields = true; FBX.tab = 'fields';
   const side = document.querySelector('.fbx .fb-side'); if (side) side.innerHTML = fbSideHTML();
   const root = fbRoot(); if (root) { root.querySelectorAll('.cf-on').forEach(x => x.classList.remove('cf-on')); root.querySelectorAll('.fbx-bar').forEach(x => x.remove()); const el = root.querySelector(`.cf-pick[data-fid="${id}"]`); if (el) { el.classList.add('cf-on'); fbBar(el); } }
   const r = document.querySelector('.fb-row.on'); if (r) r.scrollIntoView({ block: 'nearest' });
@@ -379,9 +387,9 @@ ACT['fb.view'] = d => { FBX.view = d.v === 'map' ? 'map' : 'build'; render(); };
 ACT['fb.mode'] = d => { FBX.mode = d.v === 'try' ? 'try' : 'edit'; render(); };
 ACT['fb.step'] = d => { FBX.step = Math.max(0, Math.min((FBX.step || 0) + Number(d.dir), fbStepCount() - 1)); fbPreview(); };
 // Open a set of sections on the left and bring the first into view.
-function fbGroup(k) { const list = k === 'sent' ? ['After someone submits'] : FB_GROUPS[k] || []; FBX.open = FBX.open || {}; list.forEach(t => { FBX.open[t] = true; }); render(); const el = list[0] && document.querySelector(`.fb-sec[data-sec="${list[0]}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }
+function fbGroup(k) { const list = k === 'sent' ? ['After someone submits'] : FB_GROUPS[k] || []; FBX.open = FBX.open || {}; list.forEach(t => { FBX.open[t] = true; }); FBX.want = list[0] || ''; render(); const el = list[0] && document.querySelector(`.fb-sec[data-sec="${list[0]}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }
 ACT['fb.group'] = d => fbGroup(d.v);
-ACT['fbm.q'] = d => { FBX.sel = d.id; (FBX.open = FBX.open || {}).Fields = true; render(); const r = document.querySelector('.fb-row.on'); if (r) r.scrollIntoView({ block: 'nearest' }); };
+ACT['fbm.q'] = d => { FBX.sel = d.id; (FBX.open = FBX.open || {}).Fields = true; FBX.tab = 'fields'; render(); const r = document.querySelector('.fb-row.on'); if (r) r.scrollIntoView({ block: 'nearest' }); };
 ACT['fbm.edit'] = d => { FBX.mapRule = FBX.mapRule === d.id ? null : d.id; render(); };
 ACT['fbm.split'] = d => { const i = FB.fields.findIndex(f => f.id === d.id); if (i < 1) return; fbStruct(() => FB.fields.splice(i, 0, fbNewField('pagebreak'))); fbTouch(); render(); };
 ACT['fbm.merge'] = d => { let n = 0; const i = FB.fields.findIndex(f => f.type === 'pagebreak' && ++n === Number(d.p)); if (i < 0) return; const lost = fbStruct(() => FB.fields.splice(i, 1)); fbTouch(); if (lost) toast('A branch that skipped to that page was removed.'); render(); };
@@ -428,7 +436,7 @@ function fbNewField(type) {
   if (type === 'statement') { base.text = 'Write your message here.'; base.btn = ''; }
   return base;
 }
-function fbInsert(fl, at) { fbStruct(() => FB.fields.splice(at == null ? FB.fields.length : at, 0, fl)); FBX.sel = fl.id; (FBX.open = FBX.open || {}).Fields = true; fbTouch(); render(); const r = document.querySelector('.fb-row.on'); if (r) r.scrollIntoView({ block: 'nearest' }); }
+function fbInsert(fl, at) { fbStruct(() => FB.fields.splice(at == null ? FB.fields.length : at, 0, fl)); FBX.sel = fl.id; (FBX.open = FBX.open || {}).Fields = true; FBX.tab = 'fields'; fbTouch(); render(); const r = document.querySelector('.fb-row.on'); if (r) r.scrollIntoView({ block: 'nearest' }); }
 ACT['fb.add'] = d => { const i = FBX.sel ? FB.fields.findIndex(f => f.id === FBX.sel) : -1; fbInsert(fbNewField(d.type), i >= 0 ? i + 1 : null); };   // after the field you are on, else at the end
 ACT['fb.utm'] = () => { const have = new Set(FB.fields.filter(f => f.type === 'hidden').map(f => f.param)); let n = 0; CF_TRACKING.forEach(k => { if (have.has(k)) return; FB.fields.push({ id: uid('fl'), type: 'hidden', label: k, param: k, value: '', map: '', required: false, options: [] }); n++; }); fbTouch(); toast(n ? `${n} hidden fields added` : 'The tracking fields are already on this form'); render(); };
 ACT['fb.rm'] = d => { const lost = fbStruct(() => FB.fields.splice(Number(d.i), 1)); FBX.sel = null; fbTouch(); if (lost) toast('A branch that skipped to that page was removed.'); render(); };

@@ -16,7 +16,7 @@ const NAV = [
   ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
   ['calendar', 'Calendar', [['calendar', 'Calendar'], ['scheduler', 'Scheduler']]],
   ['messages', 'Messages', [['inbox', 'Emails']]],
-  ['money', 'Finances', [['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
+  ['money', 'Money', [['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
   ['setup', 'Setup', [['setup-home', 'All setup'], ['forms', 'Forms'], ['workflows', 'Workflows'], ['templates', 'Templates'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
@@ -28,8 +28,9 @@ const tabKey = t => TAB_ALIAS[t] || t;
 /* ---------- builders ---------- */
 const pill = (text, tone = '') => `<span class="pill ${tone}">${esc(text)}</span>`;
 const TONE = { draft: '', sent: 'info', viewed: 'info', accepted: 'good', signed: 'warn', countersigned: 'good', paid: 'good', partial: 'accent', overdue: 'bad', submitted: 'good', logged: '', queued: 'warn', sending: 'info', failed: 'bad', received: 'accent', confirmed: 'good', cancelled: '' };
-const LABEL = { signed: 'Signed, needs countersign', countersigned: 'Fully signed', partial: 'Partly paid', logged: 'Logged, not delivered', queued: 'Waiting for approval', sent: 'Sent' };
-const statusPill = s => pill(LABEL[s] || s.charAt(0).toUpperCase() + s.slice(1), TONE[s] || '');
+const LABEL = { signed: 'Signed, needs countersign', countersigned: 'Fully signed', partial: 'Partly paid', logged: 'Not emailed', queued: 'Waiting for approval', sent: 'Sent' };
+// A document the owner shared by link, or only marked as sent, never reads "Sent": that word means an email went out.
+const statusPill = (s, x) => (s === 'sent' && x && (x.via === 'link' || x.via === 'none') ? pill(x.via === 'link' ? 'Link shared' : 'Marked sent', TONE.sent || '') : pill(LABEL[s] || s.charAt(0).toUpperCase() + s.slice(1), TONE[s] || ''));
 function dateBlock(ds) {
   if (!ds) return '<div class="dateblock tbd" aria-label="Date not set"><i>Date</i><b>TBD</b></div>';
   const d = pd(ds); return `<div class="dateblock" aria-label="${esc(fmtD(ds))}"><i>${d.toLocaleDateString('en-US', { month: 'short' })}${d.getFullYear() === new Date().getFullYear() ? '' : ' ’' + String(d.getFullYear()).slice(2)}</i><b>${d.getDate()}</b></div>`;
@@ -92,6 +93,15 @@ function confirmModal(title, text, act, data = {}, label = 'Confirm') {
 function showCopyModal(filename, data) {
   openModal(filename, `<p class="small muted" style="margin-bottom:8px">Saving files is not available in this view. Copy the contents instead.</p><textarea class="inp" id="copy-area" style="min-height:260px;font:12px/1.4 ui-monospace,monospace" readonly>${esc(data)}</textarea><div class="modal-foot"><button class="btn primary" data-act="copy" data-from="copy-area">Copy</button></div>`, { wide: true, noFocus: true });
 }
+// A step that has to happen outside Elevate (it changes the owner's Cloudflare account): three numbered lines, a small picture of what to do, and the sentence ready to copy.
+function askHelp(say, after, why) {
+  const pic = `<svg class="ask-pic" viewBox="0 0 320 150" role="img" aria-label="Claude open on your computer, your Elevate folder chosen, and the sentence typed in the message box"><rect x="1" y="1" width="318" height="148" rx="12" class="ap-win"/><circle cx="16" cy="15" r="3.5" class="ap-dot"/><circle cx="28" cy="15" r="3.5" class="ap-dot"/><circle cx="40" cy="15" r="3.5" class="ap-dot"/><text x="160" y="19" text-anchor="middle" class="ap-t">Claude</text><line x1="1" y1="28" x2="319" y2="28" class="ap-line"/>
+    <rect x="16" y="42" width="176" height="26" rx="8" class="ap-chip"/><path d="M27 50h6l2 2h8v9H27z" class="ap-ico"/><text x="50" y="59" class="ap-s">Your Elevate folder</text>
+    <rect x="16" y="88" width="288" height="44" rx="10" class="ap-box"/><text x="28" y="114" class="ap-say">${esc(say)}</text><rect x="268" y="96" width="28" height="28" rx="8" class="ap-go"/><path d="M282 117v-13m-5 5l5-5 5 5" class="ap-arrow"/></svg>`;
+  return `<div class="ask"><div class="ask-steps"><b>One step outside Elevate</b><p class="small muted">${esc(why)}</p><ol class="howto"><li>Open Claude on your computer, the same place Elevate was set up.</li><li>Choose your Elevate folder.</li><li>Paste this sentence and press Enter:<div class="ask-say"><code id="ask-${esc(say.replace(/\W+/g, '-'))}">${esc(say)}</code><button type="button" class="btn sm primary" data-act="copy" data-text="${esc(say)}">Copy</button></div></li></ol><p class="small muted">${esc(after)}</p></div>${pic}</div>`;
+}
+document.addEventListener('input', e => { if (e.target.id !== 'do-find') return; const q = e.target.value.toLowerCase(); e.target.parentNode.querySelectorAll('[data-n]').forEach(b => { b.hidden = !b.dataset.n.includes(q); }); });
+document.addEventListener('focusin', e => { if (e.target.id === 'ds-link') e.target.select(); });
 ACT.copy = d => { const el = d.from ? document.getElementById(d.from) : null; const text = el ? (el.value ?? el.textContent) : d.text; try { navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Copy was blocked. Select the text and copy it by hand.', 'bad')); } catch (e) { toast('Copy was blocked. Select the text and copy it by hand.', 'bad'); } };
 
 /* ---------- routing ---------- */
@@ -146,6 +156,9 @@ function navMore(list, sec, counts) {
 ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(4);
   openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
 ACT['nav.pick'] = (d, el, e) => { if (e) e.preventDefault(); closeModal(); go(d.to); };
+ACT['nav.fold'] = () => { V.navMore = !V.navMore; const b = document.querySelector('.nav-fold'), x = document.getElementById('nav-extra'); if (b && x) { const on = !x.classList.contains('open'); V.navMore = on; x.classList.toggle('open', on); b.classList.toggle('open', on); b.setAttribute('aria-expanded', on); } };
+ACT['nav.all'] = () => { S.settings.custom = S.settings.custom || {}; S.settings.custom.simple = false; toastUndo('Every section now shows in the menu.', () => { S.settings.custom.simple = true; commit(); }); commit(); };
+ACT['sub.more'] = d => { V.tabMore = V.tabMore === d.sec ? '' : d.sec; render(); };
 // On a phone, long lists of choices stay folded until asked for: a card's extra rows (data-more) and a page's filters.
 ACT['ui.more'] = (d, el) => { const box = el.closest('[data-more]'); if (box) { const open = box.classList.toggle('open'); el.textContent = open ? 'Show less' : el.dataset.label; } };
 ACT['ui.tools'] = (d, el) => { const open = document.body.classList.toggle('tools-open'); el.textContent = open ? 'Hide filters' : (d.label || 'Filters'); if (V.route === 'pipeline') render(); };
@@ -172,8 +185,22 @@ function render() {
     const fav = document.getElementById('fav'); if (fav) fav.href = brandImg(br.icon) || '/icon-192.png'; }
   const navList = typeof navNow === 'function' ? navNow() : NAV, sec0 = sectionOf(V.route), sec = navList.find(s => s[0] === sec0[0]) || sec0;
   if (typeof applyCustom === 'function') applyCustom();
-  $('#nav').innerHTML = navList.map(([k, l, items]) => { const n = items.reduce((t, x) => t + (counts[x[0]] || 0), 0); return `<a href="#${items[0][0]}" data-act="go" data-to="${items[0][0]}" class="${sec[0] === k ? 'on' : ''}" ${sec[0] === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`; }).join('') + navMore(navList, sec, counts);
-  const sub = V.route !== 'project' && V.route !== 'form-edit' && V.route !== 'workflow-edit' && V.route !== 'proposal-edit' && sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${sec[2].map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
+  // The menu. In the short menu (the standard), the five pages everyone uses show first, the rest fold under "More",
+  // and Setup sits at the bottom. "Show everything" (or Customize, Menu) lists every section the old way.
+  const navA = ([k, l, items], cls = '') => { const n = items.reduce((t, x) => t + (counts[x[0]] || 0), 0); return `<a href="#${items[0][0]}" data-act="go" data-to="${items[0][0]}" class="${sec[0] === k ? 'on' : ''}${cls}" ${sec[0] === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`; };
+  const simple = typeof simpleOn === 'function' && simpleOn(); let navHtml;
+  if (simple) {
+    const core = navList.filter(s => NAV_CORE.includes(s[0])), setup = navList.find(s => s[0] === 'setup'), extra = navList.filter(s => !NAV_CORE.includes(s[0]) && s[0] !== 'setup'), open = !!V.navMore || extra.some(s => s[0] === sec[0]);
+    navHtml = core.map(s => navA(s)).join('') + (extra.length ? `<button type="button" class="nav-fold${open ? ' open' : ''}" data-act="nav.fold" aria-expanded="${open}" aria-controls="nav-extra">${icon('more')}<span>More</span><svg class="nav-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div class="nav-extra${open ? ' open' : ''}" id="nav-extra"><div>${extra.map(s => navA(s)).join('')}<button type="button" class="nav-all" data-act="nav.all">Always show these</button></div></div>` : '') + (setup ? navA(setup, ' nav-set') : '');
+  } else navHtml = navList.map(s => navA(s)).join('');
+  $('#nav').innerHTML = navHtml + navMore(navList, sec, counts);
+  $('#nav').classList.toggle('short', simple);
+  // Tabs across a section work the same way: the ones used every day, then "More" for the rest.
+  const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs.length;
+  const noSub = V.route === 'project' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
+  // Setup opens on one page of cards, so its pages show a way back to it and no row of eight tabs.
+  const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
+    : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
   $('#rail-foot').innerHTML = (CAP.storage === 'server' ? '' : `<span>${esc(storageLabel())}</span>`) + (CREDIT.text ? (/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : `<span>${esc(CREDIT.text)}</span>`) : '');
   $('#banners').innerHTML = (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
     + (CAP.storage === 'memory' ? `<div class="banner info">This view cannot store data, so changes disappear when you close it.</div>` : '')
@@ -206,7 +233,7 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
   const q = e.target.value.trim().toLowerCase(), pop = $('#search-pop');
   if (q.length < 2) return searchStart();
-  pop.innerHTML = cmdMatch(q) + searchAll(q) || '<div class="empty">Nothing found. Try a client\'s name, or a page such as Invoices.</div>';
+  pop.innerHTML = cmdMatch(q) + searchAll(q) || '<div class="empty">Nothing matches that. Try a client\'s name, or a few words such as "send an invoice" or "change my prices".</div>';
   pop.classList.remove('hide');
 });
 /* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
@@ -218,8 +245,50 @@ function cmdList() {
   return out;
 }
 const cmdBtn = c => `<button data-act="${c[1]}"${c[1] === 'go' ? ` data-to="${esc(c[2])}"` : ' data-id=""'} class="cmd"><span><b>${esc(c[0])}</b></span><span class="small muted nowrap">${c[1] === 'go' ? 'Page' : 'Action'}</span></button>`;
-function cmdMatch(q) { const words = q.replace(/^(go to|open|show)\s+/, '').split(/\s+/).filter(Boolean); return cmdList().filter(c => words.every(w => c[0].toLowerCase().includes(w))).slice(0, 5).map(cmdBtn).join(''); }
-function searchStart() { const pop = $('#search-pop'), box = $('#search'); if (!pop || !box || document.activeElement !== box) return pop && pop.classList.add('hide'); const all = cmdList(), pick = ['New lead', 'New task'].map(n => all.find(c => c[0] === n)).concat(all.filter(c => c[1] === 'go').slice(0, 3)).filter(Boolean); pop.innerHTML = `<div class="cmd-tip small muted">Type a name to find a client, an email or an invoice. Or type what you want to do and press Enter.</div>${pick.map(cmdBtn).join('')}`; pop.classList.remove('hide'); }
+// Things people type in their own words ("send an invoice", "change my prices"). Each is: what the row says, the action, its
+// data attributes, the words that mean it, and one line on what happens. Matched on the words that carry meaning, so the
+// order and the small words do not matter.
+const DO_LIST = [
+  ['Add a lead', 'lead.new', '', 'lead inquiry enquiry client couple prospect person contact', 'Opens the new lead window'],
+  ['Add a task', 'quick.task', '', 'task todo to-do reminder remind', 'Opens the new task window'],
+  ['Send an invoice', 'do.pick', 'data-kind="invoice"', 'invoice invoices bill billing charge deposit retainer payment', 'Pick the client, then the invoice opens'],
+  ['Send a proposal', 'do.pick', 'data-kind="proposal"', 'proposal proposals quote quotes estimate pricing offer', 'Pick the client, then the proposal opens'],
+  ['Send a contract', 'do.pick', 'data-kind="contract"', 'contract contracts agreement sign signature signed', 'Pick the client, then the contract opens'],
+  ['Write an email', 'go', 'data-to="inbox"', 'email emails message write reply inbox mail', 'Opens Emails'],
+  ['Set my hours and booking link', 'go', 'data-to="scheduler"', 'hours availability available booking bookings book call calls schedule scheduler scheduling calendly meeting link', 'Opens the Scheduler'],
+  ['Change my packages and prices', 'start.pkg', '', 'price prices pricing package packages add-on addon addons rate rates', 'Opens Templates, Packages'],
+  ['Change my email or contract wording', 'go', 'data-to="templates"', 'template templates wording canned contract email reply auto-reply autoreply', 'Opens Templates'],
+  ['Connect my email', 'set.open', 'data-s="email"', 'gmail email connect outlook send sending delivered deliver', 'Opens Settings, Email'],
+  ['Set up card payments', 'set.open', 'data-s="payments"', 'stripe card cards payments payment paypal square pay paid tips autopay', 'Opens Settings, Payments'],
+  ['Change my logo, colors or menu', 'go', 'data-to="customize"', 'logo color colors colour colours brand branding look font fonts theme menu rename hide dark light', 'Opens Customize'],
+  ['Put my inquiry form on my website', 'start.form', '', 'form forms website embed inquiry enquiry questionnaire contact', 'Opens Forms'],
+  ['Turn automatic emails on or off', 'go', 'data-to="workflows"', 'workflow workflows automation automations automatic auto follow-up followup follow sequence', 'Opens Workflows'],
+  ['Deliver a gallery or film', 'go', 'data-to="delivery"', 'gallery galleries photos photo pictures deliver delivery film films video proof proofs download', 'Opens Galleries'],
+  ['See what I earned', 'go', 'data-to="reports"', 'report reports revenue income earned earnings sales tax taxes profit numbers', 'Opens Reports'],
+  ['Add an expense', 'go', 'data-to="expenses"', 'expense expenses cost costs receipt receipts mileage spend spent', 'Opens Expenses'],
+  ['Bring clients over from another CRM', 'start.imp', '', 'import honeybook dubsado 17hats pixieset studio ninja migrate move spreadsheet csv', 'Opens the import window'],
+  ['Back up or check for an update', 'go', 'data-to="status"', 'backup back restore version update updates status', 'Opens Status'],
+  ['Change my password or 2-step sign-in', 'set.open', 'data-s="security"', 'password 2-step two-step security login sign-in signin authenticator', 'Opens Settings, Security'],
+  ['Add a teammate', 'set.open', 'data-s="team"', 'team teammate staff assistant second shooter associate employee login logins invite', 'Opens Settings, Team'],
+  ['Watch the tutorial', 'help.tour', '', 'help tutorial tutorials how learn guide lost stuck', 'Opens the tutorials']
+];
+const DO_SKIP = new Set('a an the my me i to do how can want need please for of on in up new make create add send set get it is this that with and or from change edit open show go'.split(' '));
+function doMatch(q) {
+  const ws = q.split(/[^a-z0-9-]+/).filter(w => w.length > 1 && !DO_SKIP.has(w)); if (!ws.length) return [];
+  const routes = new Set((typeof navNow === 'function' ? navNow() : NAV).flatMap(g => g[2].map(x => x[0]))), hit = (w, k) => k === w || (w.length >= 4 && k.startsWith(w)) || (k.length >= 4 && w.startsWith(k));
+  return DO_LIST.map(c => { const keys = c[3].split(' '), n = ws.filter(w => keys.some(k => hit(w, k))).length; return [c, n]; })
+    .filter(([c, n]) => n > 0 && n >= Math.ceil(ws.length / 2) && typeof ACT[c[1]] === 'function' && (c[1] !== 'go' || routes.has((c[2].match(/data-to="([^"]+)"/) || [])[1])))
+    .sort((x, y) => y[1] - x[1]).slice(0, 4).map(x => x[0]);
+}
+const doBtn = c => `<button data-act="${c[1]}" ${c[2] || 'data-id=""'} class="cmd"><span><b>${esc(c[0])}</b><span class="small muted cmd-how">${esc(c[4])}</span></span><span class="small muted nowrap">Do this</span></button>`;
+// "Send an invoice" needs a client first: pick one, and the right window opens on their page.
+ACT['do.pick'] = d => { const list = S.projects.filter(p => p.status === 'active').sort((x, y) => String(y.updatedAt || y.createdAt || '').localeCompare(String(x.updatedAt || x.createdAt || ''))).slice(0, 60), word = { invoice: 'invoice', proposal: 'proposal', contract: 'contract' }[d.kind] || 'invoice';
+  $('#search-pop')?.classList.add('hide');
+  if (!list.length) { toast('Add the client first, then send the ' + word + ' from their page.'); return ACT['lead.new']({}); }
+  openModal('Who is the ' + word + ' for?', `<div class="stack"><input class="inp" id="do-find" placeholder="Type a name" aria-label="Find a client" autocomplete="off"><div class="list do-list">${list.map(p => `<button type="button" class="item click" data-act="do.for" data-kind="${word}" data-id="${p.id}" data-n="${esc(String(p.name || '').toLowerCase())}"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}</div></div></button>`).join('')}</div></div>`); };
+ACT['do.for'] = d => { closeModal(); go('project-' + d.id); setTimeout(() => { const a = ACT[d.kind + '.new']; if (typeof a === 'function') a({ id: d.id }); }, 80); };
+function cmdMatch(q) { const words = q.replace(/^(go to|open|show)\s+/, '').split(/\s+/).filter(Boolean), dos = doMatch(q), seen = new Set(dos.map(c => c[0])); return dos.map(doBtn).join('') + cmdList().filter(c => !seen.has(c[0]) && words.every(w => c[0].toLowerCase().includes(w))).slice(0, 5).map(cmdBtn).join(''); }
+function searchStart() { const pop = $('#search-pop'), box = $('#search'); if (!pop || !box || document.activeElement !== box) return pop && pop.classList.add('hide'); const all = cmdList(), pick = ['New lead', 'New task'].map(n => all.find(c => c[0] === n)).concat(all.filter(c => c[1] === 'go').slice(0, 3)).filter(Boolean); pop.innerHTML = `<div class="cmd-tip small muted">Type a name to find a client, an email or an invoice. Or type what you want to do, such as "send an invoice".</div>${pick.map(cmdBtn).join('')}`; pop.classList.remove('hide'); }
 document.addEventListener('focusin', e => { if (e.target.id === 'search' && e.target.value.trim().length < 2) searchStart(); });
 document.addEventListener('keydown', e => {
   const box = $('#search'); if (!box) return;
@@ -252,14 +321,33 @@ function toastUndo(text, undo) { const t = document.createElement('div'); t.clas
    (core.js), kept in a hidden text box with the field's name, so every form reads it like any other text box. */
 const RT_BTNS = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['quote', '&ldquo; Quote', 'Quote'], ['link', 'Link', 'Add a link'], ['image', 'Image', 'Add an image']];
 const RT_DOC = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['blk', 'Title', 'Large title', 'h2'], ['blk', 'Heading', 'Heading', 'h3'], ['blk', 'Subheading', 'Subheading', 'h4'], ['blk', 'Normal', 'Normal text', 'div'], ['blk', 'Small', 'Small print', 'h6'], ['list', '&bull; List', 'Bulleted list']];
+// Details that fill in by themselves ("smart fields") show in an editor as a named chip, never as {{code}}. The saved text still
+// holds the code, so nothing about sending changes: mfHtml draws the chips, rtText writes the code back.
+const MF_NAME = { 'client.firstName': "Client's first name", 'client.name': "Client's full name", 'partner.firstName': "Partner's first name", 'partner.name': "Partner's full name", 'client.names': 'Both names', 'event.date': 'Event date', 'event.venue': 'Location', 'date.check': 'Is the date open', 'studio.name': 'Your studio name', 'studio.owner': 'Your name', 'studio.email': 'Your email', 'studio.phone': 'Your phone', 'package.name': 'Package name', 'package.price': 'Package price', 'package.details': 'What the package includes', 'invoice.total': 'Invoice total', 'invoice.balance': 'Balance left', 'invoice.nextDue': 'Next payment date', 'invoice.nextAmount': 'Next payment amount', 'payment.schedule': 'Payment schedule', 'portal.link': 'Their private link', 'scheduler.link': 'Your booking link', today: "Today's date" };
+const mfChip = f => `<span class="mf" contenteditable="false" data-f="${esc(f)}" title="Fills in by itself for each client">${esc(MF_NAME[f] || f)}</span>`;
+const mfHtml = html => String(html).split(/(<[^>]*>)/).map(part => (part.charAt(0) === '<' ? part : part.replace(/\{\{\s*([A-Za-z][\w.]*)\s*\}\}/g, (m, f) => mfChip(f)))).join('');
+// A one-line box (an email subject) that shows chips too. The real value lives in the hidden input beside it.
+const mfLine = (label, name, val = '', o = {}) => `<div class="field${o.full ? ' full' : ''}"><span>${esc(label)}</span><div class="inp mf-line" contenteditable="true" role="textbox" aria-label="${esc(label)}" data-for="f-${esc(o.id || name)}">${mfHtml(esc(val))}</div><input type="hidden" name="${esc(name)}" id="f-${esc(o.id || name)}" value="${esc(val)}"></div>`;
+const mfLineSync = el => { const inp = document.getElementById(el.dataset.for); if (inp) inp.value = rtText(el).replace(/\s*\n+\s*/g, ' ').trim(); };
+document.addEventListener('input', e => { const el = e.target.closest && e.target.closest('.mf-line'); if (el) mfLineSync(el); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.closest && e.target.closest('.mf-line')) e.preventDefault(); });
+document.addEventListener('paste', e => { const el = e.target.closest && e.target.closest('.mf-line'); if (!el) return; e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' ')); });
+document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('.mf-line, .rt-ed'); if (el) (el.closest('form') || document).querySelectorAll('.mf-line, .rt').forEach(x => { x._last = x === el || x === el.closest('.rt'); }); });
+// The row of chips under an editor: press one and it drops in where the cursor is.
+const fieldHelp = () => `<div class="mf-row"><span class="small muted">Add a detail that fills in by itself for each client:</span><div class="mf-picks">${SMART_FIELDS.map(f => `<button type="button" class="mf mf-add" data-act="mf.add" data-f="${f}">${esc(MF_NAME[f] || f)}</button>`).join('')}</div></div>`;
+ACT['mf.add'] = (d, el) => { const form = el.closest('form') || document, line = [...form.querySelectorAll('.mf-line')].find(x => x._last);
+  if (line) { line.focus(); const s = window.getSelection(); let r = s.rangeCount && line.contains(s.anchorNode) ? s.getRangeAt(0) : null; if (!r) { r = document.createRange(); r.selectNodeContents(line); r.collapse(false); } const t = document.createElement('template'); t.innerHTML = mfChip(d.f); const c = t.content.firstChild; r.deleteContents(); r.insertNode(c); r.setStartAfter(c); r.collapse(true); s.removeAllRanges(); s.addRange(r); return mfLineSync(line); }
+  const boxes = [...form.querySelectorAll('.rt')], box = boxes.find(b => b._last) || boxes.find(b => b._r) || boxes[boxes.length - 1]; if (!box) return; const ed = box.querySelector('.rt-ed'); rtRange(box);
+  const sel = window.getSelection(); let r = sel.rangeCount && ed.contains(sel.anchorNode) ? sel.getRangeAt(0) : null; if (!r) { r = document.createRange(); r.selectNodeContents(ed.querySelector('.body') || ed); r.collapse(false); }
+  const t = document.createElement('template'); t.innerHTML = mfChip(d.f); const chip = t.content.firstChild, gap = document.createTextNode(' '); r.deleteContents(); r.insertNode(gap); r.insertNode(chip); r.setStartAfter(gap); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); rtRange(box, true); rtSync(box); };
 const rich = (label, name, val = '', o = {}) => { const id = 'f-' + (o.id || name), img = typeof mailUpload === 'function';
   if (o.doc) return `<div class="field full rt rt-doc" data-doc="1"><span>${esc(label)}</span><div class="rt-bar">${RT_DOC.map(([k, h, t, b]) => `<button type="button" class="rt-b" data-rt-do="${k}"${b ? ` data-b="${b}"` : ''} title="${t}" aria-label="${t}">${h}</button>`).join('')}<span class="rt-size" hidden></span></div><div class="rt-link" hidden><input type="url"><button type="button" data-rt-do="linkok"></button></div>
-    <div class="rt-ed doc" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(label)}" style="min-height:${o.h || 300}px"><div class="body">${contractBody(val, true)}</div></div>
+    <div class="rt-ed doc" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(label)}" style="min-height:${o.h || 300}px"><div class="body">${mfHtml(contractBody(val, true))}</div></div>
     <textarea class="rt-src" id="${esc(id)}" name="${esc(name)}" ${o.req ? 'required' : ''} tabindex="-1" aria-hidden="true">${esc(val)}</textarea>${o.help ? `<small>${esc(o.help)}</small>` : ''}</div>`;
   return `<div class="field full rt"><span>${esc(label)}</span><div class="rt-bar">${RT_BTNS.filter(b => img || b[0] !== 'image').map(([k, h, t]) => `<button type="button" class="rt-b" data-rt-do="${k}" title="${t}" aria-label="${t}">${h}</button>`).join('')}
     <span class="rt-size" hidden><span class="small muted">Image size</span>${[['160', 'Small'], ['320', 'Medium'], ['', 'Full']].map(([w, l]) => `<button type="button" class="rt-b" data-rt-do="size" data-w="${w}">${l}</button>`).join('')}</span></div>
     <div class="rt-link" hidden><input type="url" class="inp" placeholder="https://" aria-label="Link address"><button type="button" class="btn sm" data-rt-do="linkok">Add link</button></div>
-    <div class="rt-ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(label)}" style="min-height:${o.h || 160}px">${emailHtml(val)}</div>
+    <div class="rt-ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${esc(label)}" style="min-height:${o.h || 160}px">${mfHtml(emailHtml(val))}</div>
     <textarea class="rt-src" id="${esc(id)}" name="${esc(name)}" ${o.req ? 'required' : ''} tabindex="-1" aria-hidden="true">${esc(val)}</textarea><input type="file" accept="image/*" class="rt-file" hidden>${o.help ? `<small>${esc(o.help)}</small>` : ''}</div>`; };
 // What is in the box, written back as markup.
 function rtText(node, doc) {
@@ -268,6 +356,7 @@ function rtText(node, doc) {
   node.childNodes.forEach(n => {
     if (n.nodeType === 3) { out += n.textContent.replace(/ /g, ' '); return; } if (n.nodeType !== 1) return; const tag = n.tagName;
     if (tag === 'BR') out += '\n';
+    else if (tag === 'SPAN' && n.classList.contains('mf')) out += '{{' + (n.dataset.f || '') + '}}';   // a smart-field chip goes back to its code
     else if (tag === 'IMG') { const src = n.getAttribute('src') || '', w = n.getAttribute('width'); if (/^https:\/\//.test(src)) out += `![${(n.getAttribute('alt') || '').replace(/[\]\[|\n]/g, ' ')}${w ? '|' + parseInt(w, 10) : ''}](${src})`; }
     else if (tag === 'B' || tag === 'STRONG') wrap(n, '**'); else if (tag === 'I' || tag === 'EM') wrap(n, '*'); else if (tag === 'U') wrap(n, '__');
     else if (tag === 'A') { const href = n.getAttribute('href') || '', t = rtText(n); out += /^(https?:\/\/|mailto:)/.test(href) && t.trim() && t.trim() !== href ? `[${t.trim().replace(/[\]\[\n]/g, ' ')}](${href})` : (t.trim() ? t : href); }
@@ -288,9 +377,9 @@ function rtDocText(root) { const lines = [], inl = n => rtText(n).replace(/\n+/g
   walk(root); return lines.join('\n\n').replace(/(^|\n)(- [^\n]*)\n\n(?=- )/g, '$1$2\n'); }
 function rtSync(box) { const ta = box.querySelector('.rt-src'); ta.value = rtText(box.querySelector('.rt-ed'), !!box.dataset.doc).replace(/\n{3,}/g, '\n\n').replace(/\s+$/, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); }
 // After code puts new text in the hidden box (a template was picked, a draft arrived), show it in the editor.
-function rtPull(id) { const ta = document.getElementById(id), box = ta && ta.closest('.rt'); if (box) box.querySelector('.rt-ed').innerHTML = box.dataset.doc ? `<div class="body">${contractBody(ta.value, true)}</div>` : emailHtml(ta.value); }
+function rtPull(id) { const ta = document.getElementById(id), box = ta && ta.closest('.rt'); if (box) box.querySelector('.rt-ed').innerHTML = mfHtml(box.dataset.doc ? `<div class="body">${contractBody(ta.value, true)}</div>` : emailHtml(ta.value)); }
 function rtRange(box, save) { const sel = window.getSelection(), ed = box.querySelector('.rt-ed'); if (save) { box._r = sel.rangeCount && ed.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null; return; } ed.focus(); if (box._r) { sel.removeAllRanges(); sel.addRange(box._r); } }
-document.addEventListener('mousedown', e => { if (e.target.closest('.rt-bar button')) e.preventDefault(); });   // keep the selected words selected
+document.addEventListener('mousedown', e => { if (e.target.closest('.rt-bar button, .mf-add')) { const f = e.target.closest('form'); if (f && e.target.closest('.mf-add')) f.querySelectorAll('.rt').forEach(b => { if (b._last) rtRange(b, true); }); e.preventDefault(); } });   // keep the selected words selected
 document.addEventListener('click', e => {
   const img = e.target.tagName === 'IMG' && e.target.closest('.rt-ed'); document.querySelectorAll('.rt').forEach(b => { const on = img && b.contains(img); b._img = on ? e.target : (b.contains(e.target) && e.target.closest('.rt-bar') ? b._img : null); b.querySelector('.rt-size').hidden = !b._img; });
   const btn = e.target.closest('[data-rt-do]'); if (!btn) return; const box = btn.closest('.rt'), ed = box.querySelector('.rt-ed'), act = btn.dataset.rtDo, row = box.querySelector('.rt-link');

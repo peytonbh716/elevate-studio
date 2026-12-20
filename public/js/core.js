@@ -51,7 +51,7 @@ const hm12 = mins => { const h = Math.floor(mins / 60), m = mins % 60; return `$
 const first = n => String(n || '').trim().split(/\s+/)[0] || '';
 /* ---------- looks: the studio picks one, and its clients see it too ---------- */
 const LOOKS = [
-  { id: 'prism', name: 'Neon', note: 'Glass over soft light, blue into pink', fonts: 'family=Sora:wght@400..800&family=Albert+Sans:wght@400..700', sw: ['#07080d', '#f6f7fb', 'linear-gradient(105deg,#62d4ff,#9c8fff 45%,#ff6fd8)'] },
+  { id: 'prism', name: 'Neon', note: 'Glass over soft light, blue into pink', fonts: 'family=Instrument+Sans:wdth,wght@75..100,400..700&family=Sora:wght@700..800', sw: ['#07080d', '#f6f7fb', 'linear-gradient(105deg,#62d4ff,#9c8fff 45%,#ff6fd8)'] },
   { id: 'editorial', name: 'Cover Story', note: 'Soft paper and ink, magazine serif', fonts: 'family=Playfair+Display:ital,wght@0,400..800;1,400..800&family=Hanken+Grotesk:wght@400..700', sw: ['#f6f4ef', '#1f1d1a', '#1f1d1a'] },
   { id: 'trail', name: 'Trailhead', note: 'Pine green and sunrise orange', fonts: 'family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Sans:opsz,wght@9..40,400..700', sw: ['#eff4ee', '#12302a', '#ff8a3d'] }
 ];
@@ -196,6 +196,7 @@ const activeProjects = () => S.projects.filter(p => p.status === 'active');
 const CAP = { db: null, user: null, sample: null, downloads: null, mcp: null, uid: null, storage: 'memory', col: null };
 const LS_KEY = 'studio-crm-v1';
 /* Shown at the bottom of the side rail. Set url to an https:// address to make it a link, or clear text to hide it. */
+const ELEVATE_URL = 'https://peytonbh716.github.io/elevate-studio/';   // where "Made with Elevate" on client pages points
 const CREDIT = { text: '', url: '' };   // a line under the menu and each page; empty shows nothing
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), ms))]);
 async function initCaps() {

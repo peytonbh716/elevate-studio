@@ -13,6 +13,8 @@
   const fail = e => { content().innerHTML = `<div class="doc">${empty(e.status === 404 ? 'This link is not active' : 'Something went wrong', e.message)}</div>`; };
   save = () => { };
   go = () => render();
+  // A small line at the foot of client pages. The owner switches it off under Setup, Customize, Client portal.
+  const foot = () => ((S.settings.studio || {}).credit === false || new URLSearchParams(location.search).get('embed') === '1' ? '' : `<a class="made-with" href="${ELEVATE_URL}" target="_blank" rel="noopener">Made with <b>Elevate</b></a>`);
   const head = () => (applyLook(S.settings && S.settings.studio && S.settings.studio.look), '') + (() => { const br = (S.settings.custom || {}).brand || (S.settings.studio || {}).brand || {}, logo = brandImg(br.logo), fav = document.getElementById('fav'); if (fav && brandImg(br.icon)) fav.href = brandImg(br.icon);
     return `<div class="pub-head">${logo ? `<img class="brand-logo" src="${esc(logo)}" alt="${esc(S.settings.studio.name)}">` : `<div class="brand-mark">${esc((S.settings.studio.name || 'S').trim().charAt(0).toUpperCase())}</div><b style="font-family:var(--font-display);font-size:17px">${esc(S.settings.studio.name)}</b>`}</div>`; })();
 
@@ -20,7 +22,7 @@
   if (PAGE === 'portal') {
     const base = '/api/public/portal/' + encodeURIComponent(KEY);
     PORTAL_FILES_BASE = base + '/files';
-    render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || ''; content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}</div>`; afterRender(); };
+    render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || ''; content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}${foot()}</div>`; afterRender(); };
     selectProposal = (pr, packageId, addonIds) => { OPS.push({ op: 'select', id: pr.id, packageId, addonIds }); };
     signContract = (c, sig) => { OPS.push({ op: 'sign', id: c.id, sig }); };
     payPart = (inv, partId) => { OPS.push({ op: 'payTest', invoiceId: inv.id, partId }); };
@@ -42,11 +44,18 @@
       try { const r = await pub('POST', base + '/checkout', { invoiceId: d.inv, partId: d.part, provider: d.provider || 'stripe', save }); location.href = r.url; }
       catch (e) { toast(e.message, 'bad'); render(); }
     };
+    const tipGo = async (amt, el) => {
+      const n = Math.round(Number(String(amt).replace(/[^0-9.]/g, '')) * 100) / 100; if (!(n >= 1 && n <= 5000)) return toast('Enter a tip between ' + money(1) + ' and ' + money(5000) + '.', 'bad');
+      if (el) { el.disabled = true; el.innerHTML = '<span class="spin"></span>'; }
+      try { const r = await pub('POST', base + '/tip', { amount: n }); location.href = r.url; } catch (e) { toast(e.message, 'bad'); render(); }
+    };
+    ACT['portal.tip'] = (d, el) => tipGo(d.amt, el);
+    FORM['portal.tipOwn'] = v => tipGo(v.amt);
     ACT['portal.autopayOff'] = () => { OPS.push({ op: 'autopayOff' }); toast('Automatic payments are off'); commit(); };
     (async () => {
       try {
         const qs = new URLSearchParams(location.search), back = qs.get('paid') ? { session: qs.get('paid') } : qs.get('pp') && qs.get('token') ? { paypal: qs.get('token') } : qs.get('sq') ? { square: qs.get('sq') } : null;
-        if (back) { try { const r = await pub('POST', base + '/confirm', back); S = r.state; const ok = r.result === 'paid' || r.result === 'already'; toast(ok ? 'Payment received. Thank you!' : 'We could not confirm that payment yet. The studio will follow up.', ok ? '' : 'bad'); } catch (e) { toast(e.message, 'bad'); } history.replaceState(null, '', location.pathname); }
+        if (back) { try { const r = await pub('POST', base + '/confirm', back); S = r.state; const ok = r.result === 'paid' || r.result === 'already' || r.result === 'tip'; toast(r.result === 'tip' ? 'Tip received. Thank you!' : ok ? 'Payment received. Thank you!' : 'We could not confirm that payment yet. The studio will follow up.', ok ? '' : 'bad'); } catch (e) { toast(e.message, 'bad'); } history.replaceState(null, '', location.pathname); }
         if (!S.projects || !S.projects.length) S = (await pub('GET', base)).state;
         render();
         // Files the studio shared with this client arrive after the page is up.
@@ -82,7 +91,7 @@
     render = () => {
       document.title = 'Book with ' + S.settings.studio.name;
       const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">A confirmation is on its way to your email.</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
-      content().innerHTML = `${head()}<div class="doc book-doc">${body}</div>`; sized();
+      content().innerHTML = `${head()}<div class="doc book-doc">${body}</div>${foot()}`; sized();
     };
     openBooking = () => { if (!OPS.length) render(); };   // while a booking is on its way to the server, wait for the answer before showing it
     ACT['bk.pick'] = () => { picking = true; Object.assign(BK, { type: mine.typeId, only: true, move: mine.id, date: null, month: '', done: null }); render(); };

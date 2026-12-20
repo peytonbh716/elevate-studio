@@ -5,8 +5,19 @@
 const czGet = () => (S && S.settings && S.settings.custom) || {};
 const czEdit = () => (S.settings.custom = S.settings.custom || {});
 const czFields = on => (czGet().fields || []).filter(f => !on || f.on === on);
+// The short menu: these sections show first and the rest fold under "More". Off, every section shows.
+const NAV_CORE = ['home', 'pipeline', 'calendar', 'messages', 'money'], TAB_MORE = { pipeline: ['contacts', 'documents', 'client-view'], messages: ['texts', 'instagram', 'list'], money: ['cashflow', 'ads', 'store'] };
+const simpleOn = () => czGet().simple !== false;
+// Pages that only do something once a tool is connected stay out of the way until it is.
+const linked = k => typeof ME !== 'undefined' && ME && ME.config && !!ME.config[k];
+const textingOn = () => linked('twilio') || linked('sendblue') || linked('manychat');
+function tabMoreNow(sec) { const m = (simpleOn() && TAB_MORE[sec]) || []; return sec !== 'messages' ? m : m.filter(r => !(r === 'texts' && textingOn()) && !(r === 'instagram' && linked('manychat'))); }
+// Pages for tools a solo studio may never use stay out of the menu until the tool is connected, a teammate is added, or the owner asks for the page.
+const QUIET = { ads: ['Ads', () => linked('metaAds') || linked('meta')], store: ['Store', () => { const st = (S.settings && S.settings.store) || {}; return !!st.on || (st.products || []).length > 0; }], instagram: ['Instagram', () => linked('manychat')], hub: ['Team hub', () => typeof ME !== 'undefined' && !!ME && (ME.team || []).length > 1], crew: ['Crew and pay', () => ((S.settings && S.settings.team) || []).length > 1] };
+const quiet = r => !!QUIET[r] && simpleOn() && !QUIET[r][1]() && !(czGet().shown || {})[r] && !(typeof V !== 'undefined' && V.route === r);
+const quietList = () => Object.keys(QUIET).filter(quiet);
 const NAV_LOCK = ['dashboard', 'setup-home', 'customize', 'studio-settings', 'status', 's:setup', 's:home'];   // always shown, so nobody can lock themselves out
-const DASH_CARDS = [['today', 'Today'], ['tasks', 'Tasks'], ['attention', 'Needs attention'], ['rate', 'Leads who book'], ['money', 'Money in (chart)'], ['funnel', 'Pipeline (bars)'], ['setup', 'Setup checklist'], ['numbers', 'Key numbers'], ['weddings', 'Upcoming events'], ['calls', 'Upcoming calls'], ['sources', 'Where leads come from'], ['ads', 'Ads: spend and return (with a Meta ad account)']];
+const DASH_CARDS = [['ok', 'Ready for your OK'], ['today', 'Today'], ['tasks', 'Tasks'], ['attention', 'Needs attention'], ['rate', 'Leads who book'], ['money', 'Money in (chart)'], ['funnel', 'Pipeline (bars)'], ['setup', 'Setup checklist'], ['numbers', 'Key numbers'], ['weddings', 'Upcoming events'], ['calls', 'Upcoming calls'], ['sources', 'Where leads come from'], ['ads', 'Ads: spend and return (with a Meta ad account)']];
 const CARD_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['value', 'Value'], ['source', 'Lead source'], ['alerts', 'Flags: no reply yet, date taken'], ['type', 'Project type'], ['package', 'Package'], ['budget', 'Budget'], ['ad', 'Ad it came from'], ['email', 'Email'], ['phone', 'Phone'], ['inquired', 'Date they inquired'], ['instage', 'Time in this stage'], ['last', 'Last contact'], ['task', 'Next task']];
 const CARD_STD = ['date', 'venue', 'value', 'source', 'alerts'];
 // What a pipeline card shows. A choice saved before the date and the flags could be switched off keeps both.
@@ -22,18 +33,18 @@ ACT['pipe.cards'] = () => openModal('What each card shows', `<p class="small mut
 CHG['cz.cardSize'] = v => { const c = czEdit(); c.card = Object.assign({ fields: cardWant(), v2: true }, c.card || {}, { size: v === 'compact' ? 'compact' : '' }); commit(); };
 ACT['cz.cardReset'] = () => { delete czEdit().card; commit(); const el = document.getElementById('card-picker'); if (el) el.innerHTML = cardPicker(); };
 const WORD_TERMS = ['Lead', 'Leads', 'Client', 'Clients', 'Project', 'Projects', 'Pipeline', 'Event', 'Events', 'Location', 'Package', 'Packages', 'Proposal', 'Proposals', 'Workflow', 'Workflows'];
-const DASH_SPAN = { s: 2, m: 3, l: 4, f: 6 }, DASH_SIZE = { today: 'm', tasks: 'm', money: 'l', rate: 'm', funnel: 's', attention: 'm', setup: 'f', numbers: 'f', weddings: 's', calls: 's', sources: 's', ads: 'm' };   // Home is six columns wide; a card takes 2, 3, 4 or all 6
+const DASH_SPAN = { s: 2, m: 3, l: 4, f: 6 }, DASH_SIZE = { ok: 'f', today: 'm', tasks: 'm', money: 'm', rate: 'm', funnel: 'm', attention: 'm', setup: 'f', numbers: 'f', weddings: 's', calls: 's', sources: 's', ads: 'm' };   // Home is six columns wide; a card takes 2, 3, 4 or all 6
 const czOrder = (list, order) => list.slice().sort((a, b) => { const i = (order || []).indexOf(a[0]), j = (order || []).indexOf(b[0]); return (i < 0 ? 99 + list.indexOf(a) : i) - (j < 0 ? 99 + list.indexOf(b) : j); });
 
 /* ---------- what the rest of the app asks ---------- */
 function navNow(all) {
   const c = czGet().nav || {}, hid = c.hidden || {}, lab = c.labels || {};
-  return czOrder(NAV, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()))).map(x => [x[0], lab[x[0]] || x[1]])])
+  return czOrder(NAV, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]))).map(x => [x[0], lab[x[0]] || x[1]])])
     .filter(s => all || (s[2].length && (!hid['s:' + s[0]] || NAV_LOCK.includes('s:' + s[0]))))
     .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
 }
 const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section)); };
-function tabsNow(all) { const c = czGet().tabs || {}, hid = c.hidden || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || !hid[t[0]]).map(t => [t[0], lab[t[0]] || t[1]]); }
+function tabsNow(all) { const c = czGet().tabs || {}, hid = c.hidden || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!hid[t[0]] && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
 function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
 function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
 const cfVal = (p, k) => { const v = p[k] != null && p[k] !== '' ? p[k] : (contactOf(p) || {})[k]; return v == null ? '' : v; };
@@ -101,13 +112,13 @@ const CZ = {
   brand: () => { const b = czGet().brand || {}, fonts = [['', 'Theme font']].concat(CF_FONTS.map(f => [f, f]));
     const lk = lookOf(S.settings.studio.look), lkName = lk.name + (lookDark(S.settings.studio.look || 'prism') ? ', dark' : ', light');
     return `<div class="card cn${V.czTheme ? ' open' : ''}" id="cz-theme" style="margin-bottom:14px"><button type="button" class="cn-head" data-act="cz.theme" aria-expanded="${!!V.czTheme}"><span class="cn-name"><b>Theme</b><span class="small muted">${esc(lkName)}. Applies to your CRM and to client pages.</span></span><span class="cn-chev" aria-hidden="true"></span></button>${V.czTheme ? `<div class="cn-body">${themePicker()}</div>` : ''}</div>
-    ${typeof bmBox === 'function' ? bmBox('brand').replace('<div class="card bm">', '<div class="card bm" style="margin-bottom:14px">') : ''}<div class="card"><div class="card-head"><h2>Brand</h2><button class="btn sm" data-act="cz.reset" data-g="brand">Back to the theme</button></div><p class="small muted" style="margin-bottom:12px">Starts from your theme. Change any color or font here. Your clients see the same colors in their portal.</p>
+    ${typeof bmBox === 'function' ? bmBox('brand').replace('<div class="card bm">', '<div class="card bm" style="margin-bottom:14px">') : ''}<div class="card" style="margin-bottom:14px"><label class="check"><input type="checkbox" data-chg="cz.credit" ${S.settings.studio.credit === false ? '' : 'checked'}><span><b>Show "Made with Elevate"</b> in small type at the foot of the pages your clients see. Untick to remove it.</span></label></div><div class="card"><div class="card-head"><h2>Brand</h2><button class="btn sm" data-act="cz.reset" data-g="brand">Back to the theme</button></div><p class="small muted" style="margin-bottom:12px">Starts from your theme. Change any color or font here. Your clients see the same colors in their portal.</p>
     <div class="fb-colors">${czColor('Buttons and highlights', 'accent')}${czColor('Page background', 'bg')}${czColor('Cards', 'surface')}${czColor('Text', 'ink')}</div>
     <div class="fgrid" style="margin-top:14px">${sel('Heading font', 'headFont', fonts, b.headFont || '', { attrs: 'data-chg="cz.brand" data-k="headFont"' })}${sel('Text font', 'font', fonts, b.font || '', { attrs: 'data-chg="cz.brand" data-k="font"' })}</div>
     ${czImg('logo', 'Your logo', 'Shown at the top of your client pages: the portal, forms and booking page.', b.logo)}
     ${czImg('icon', 'Browser tab icon', 'The small picture on the browser tab. A square image works best.', b.icon)}</div>`; },
   menu: () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, lab = (czGet().nav || {}).labels || {};
-    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p>
+    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p><label class="check" style="margin-bottom:14px"><input type="checkbox" data-chg="cz.simple" ${simpleOn() ? 'checked' : ''}><span><b>Short menu.</b> The pages everyone uses show first. The rest sit under "More". Untick to show everything.</span></label>
     <div class="stack tight">${secs.map(([k, , items], i) => { const std = NAV.find(s => s[0] === k); return `<div class="cz-sec"><div class="cz-row">${czMove('nav', k, i, secs.length)}${czName('nav', 's:' + k, lab['s:' + k] || '', std[1])}${czShow('nav', 's:' + k, !hid['s:' + k], NAV_LOCK.includes('s:' + k))}</div>
       ${items.map(([r]) => `<div class="cz-row sub">${czName('nav', r, lab[r] || '', std[2].find(x => x[0] === r)[1])}${czShow('nav', r, !hid[r], NAV_LOCK.includes(r))}</div>`).join('')}</div>`; }).join('')}</div></div>`; },
   words: () => { const w = czGet().words || {};
@@ -132,7 +143,7 @@ const CZ = {
       ${area('Custom CSS for the CRM itself', 'css', c.css || '', { h: 140, attrs: 'data-chg="cz.set" data-k="css" spellcheck="false" style="font:12.5px/1.45 ui-monospace,monospace"', help: 'For anything the other tabs do not cover. It applies to your CRM screens, not to the client portal or forms.' })}</div></div>
     <div class="card"><div class="card-head"><h2>Start over</h2></div><p class="small" style="margin-bottom:10px">Puts every choice on this page back to standard. Your clients, projects and templates are not touched.</p><button class="btn danger" data-act="cz.resetAll">Reset all customizations</button></div>`; },
   ask: () => `<div class="card"><div class="card-head"><h2>Ask your Claude</h2></div><p style="margin-bottom:12px">For anything this page cannot do (a new feature, a different layout, a button somewhere else), your own Claude can change the CRM itself. Say what you want in your own words, then copy the request and paste it to Claude${HOSTED ? ' with your CRM folder open' : ''}.</p>
-    <label class="field"><span>What do you want to change?</span><textarea id="cz-ask" style="min-height:90px" placeholder="For example: add a mileage tracker under Finances, with a yearly total.">${esc(V.czAsk || '')}</textarea></label>
+    <label class="field"><span>What do you want to change?</span><textarea id="cz-ask" style="min-height:90px" placeholder="For example: add a mileage tracker under Money, with a yearly total.">${esc(V.czAsk || '')}</textarea></label>
     <label class="field" style="margin-top:12px"><span>Your request for Claude</span><textarea id="cz-prompt" readonly style="min-height:240px;font:12.5px/1.5 ui-monospace,monospace">${esc(czPrompt(V.czAsk || ''))}</textarea></label>
     <div class="row" style="margin-top:10px"><button class="btn primary" data-act="copy" data-from="cz-prompt">Copy the request</button></div>
     <p class="small muted" style="margin-top:10px">Changes made on the other tabs survive updates. Changes Claude makes to the code are yours to keep, but a new version of the CRM will not include them unless Claude applies them again.</p></div>`
@@ -198,6 +209,8 @@ document.addEventListener('input', e => { if (e.target.id !== 'cz-ask') return; 
 /* ---------- changes ---------- */
 ACT['cz.tab'] = d => { V.cz = d.t; render(); };
 const czGroup = g => { const c = czEdit(); return (c[g] = c[g] || {}); };
+CHG['cz.credit'] = on => { S.settings.studio.credit = !!on; commit(); };
+CHG['cz.simple'] = on => { czEdit().simple = !!on; commit(); };
 CHG['cz.show'] = (on, d) => { const g = czGroup(d.g); g.hidden = g.hidden || {}; if (on) delete g.hidden[d.k]; else g.hidden[d.k] = true; commit(); };
 CHG['cz.label'] = (v, d) => { const g = czGroup(d.g); g.labels = g.labels || {}; v = String(v).trim().slice(0, 40); if (v) g.labels[d.k] = v; else delete g.labels[d.k]; commit(); };
 ACT['cz.move'] = d => {

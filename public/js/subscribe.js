@@ -11,7 +11,8 @@
   }
   fetch('/api/public/subscribe/' + encodeURIComponent(key)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (!j) return done('This page was not found', 'Check the link and try again.');
-    document.title = 'Join the ' + j.studio + ' list'; $('sub-title').textContent = j.studio; $('sub-text').textContent = 'Sign up to get emails from ' + j.studio + '.'; $('sub-form').classList.remove('hide');
+    document.title = 'Join the ' + j.studio + ' list'; $('sub-title').textContent = j.studio; $('sub-text').textContent = 'Sign up to get emails from ' + String(j.studio).replace(/\.+$/, '') + '.';
+    if (j.look) { var de = document.documentElement, lf = document.getElementById('look-fonts'), href = 'https://fonts.googleapis.com/css2?' + j.look.fonts + '&display=swap'; if (j.look.theme) de.setAttribute('data-theme', j.look.theme); else de.removeAttribute('data-theme'); if (j.look.dark) de.setAttribute('data-mode', 'dark'); else de.removeAttribute('data-mode'); if (lf && /^[\w=:;,@.+&-]+$/.test(j.look.fonts) && lf.getAttribute('href') !== href) lf.setAttribute('href', href); } $('sub-form').classList.remove('hide');
   });
   $('sub-form').addEventListener('submit', function (e) {
     e.preventDefault(); $('sub-submit').disabled = true; $('sub-error').textContent = '';

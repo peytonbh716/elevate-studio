@@ -39,7 +39,7 @@ function baseState() {
     sources: ['Instagram', 'Meta ads', 'Google', 'Referral', 'The Knot', 'Venue referral', 'Website form', 'Booking page', 'Other'],
     expenseCats: ['Gear', 'Travel', 'Second shooter', 'Editing', 'Software', 'Advertising', 'Albums and prints', 'Education', 'Insurance', 'Other'],
     deliverables: [{ name: 'Sneak peeks', days: 2, svc: 'photo' }, { name: 'Full gallery', days: 42, svc: 'photo' }, { name: 'Teaser film', days: 14, svc: 'video' }, { name: 'Highlight film', days: 60, svc: 'video' }, { name: 'Thank-you gift and review request', days: 50, svc: 'any' }],
-    availability: { days, minNoticeHrs: 12, maxDays: 45, blockEventDays: true, remindHrs: 24 },
+    availability: { days, minNoticeHrs: 12, maxDays: 45, blockEventDays: true, remindHrs: 24, hoursSet: false },   // no booking link gives out times until the owner saves their own hours
     sessionTypes: [{ id: 'st1', slug: 'discovery-call', kind: 'one', name: 'Discovery call', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about what you need and whether we are a fit.' }, { id: 'st2', slug: 'planning-call', kind: 'one', name: 'Planning call', duration: 45, buffer: 15, location: 'Video call', desc: 'We confirm the plan and the timing together.' }, { id: 'st3', slug: 'engagement-session', kind: 'one', projType: 'Engagement', name: 'Engagement session', duration: 90, buffer: 60, location: 'On location', desc: 'Golden-hour session at a spot that means something to you.' }],
     email: { mode: 'log' }, reminders: { on: true, before: 3, after: 1 }, payments: { link: '' },
     team: [{ id: 'tm1', name: 'You', role: 'Owner', email: '' }]
@@ -60,7 +60,7 @@ function baseState() {
   const E = (id, key, name, subject, body) => ({ id, key, name, subject, body });
   const sig = '\n\n{{studio.owner}}\n{{studio.name}}';
   s.emailTpls = [
-    E('e1', 'autoreply', 'Inquiry auto-reply', 'We got your note, {{client.firstName}}', 'Hi {{client.firstName}},\n\nThank you for reaching out. Your inquiry came through and I will reply personally within one business day.\n\nThe fastest way to get answers and exact pricing is a short call. Pick a time that suits you: {{scheduler.link}}' + sig),
+    E('e1', 'autoreply', 'Inquiry auto-reply', 'We got your note, {{client.firstName}}', 'Hi {{client.firstName}},\n\nThank you for reaching out. {{date.check}}Your inquiry came through and I will reply personally within one business day.\n\nThe fastest way to get answers and exact pricing is a short call. Pick a time that suits you: {{scheduler.link}}' + sig),
     E('e2', 'followup1', 'Follow-up 1 (next day)', 'Did my reply reach you?', 'Hi {{client.firstName}},\n\nI wanted to make sure my last email reached you. {{event.date}} is still open on my calendar.\n\nA 20 minute call is the quickest way to see if we are a fit and to get you a real price: {{scheduler.link}}' + sig),
     E('e3', 'followup2', 'Follow-up 2 (day 3)', 'A quick question, {{client.firstName}}', 'Hi {{client.firstName}},\n\nI am following up because I would like to work with you, and I do not want your inquiry to get lost.\n\nWhat is the one thing that matters most to you about this? Reply with a line or two and I will tell you honestly whether I am the right person for it.' + sig),
     E('e19', 'followup3', 'Follow-up 3 (day 6)', 'Still interested?', 'Hi {{client.firstName}},\n\nChecking in once more. If the timing is not right, or you have gone another way, just say so. No hard feelings.\n\nIf you are still deciding, I have time for a call this week: {{scheduler.link}}' + sig),
@@ -105,6 +105,8 @@ function baseState() {
     { id: 'wf5', name: 'Missed call: rebook', active: false, stopWhenBooked: true, trigger: { type: 'stage_entered', stageId: 'noshow' }, steps: [st('email', { tplId: 'e24' }), st('task', { title: 'Try {{client.names}} by phone or text', dueIn: 1 })] }
   ];
 
+  // Starter packages, add-ons and contracts are examples until the owner changes or confirms them (pricesOk, exLeft in views-c.js).
+  [s.packages, s.addons, s.contractTpls].forEach(l => l.forEach(x => { x.example = true; }));
   return s;
 }
 
@@ -165,6 +167,8 @@ function otherSetup(s) {
     { id: 'wf2', name: 'Closed: onboarding', active: true, trigger: { type: 'stage_entered', stageId: 'booked' }, steps: [st('email', { tplId: 'e5' }), st('form', { formId: 'fm2' }), st('email', { tplId: 'e6' }), st('task', { title: 'Book the kickoff call with {{client.names}}', dueIn: 2 }), st('email', { tplId: 'e7' }, d(14), { approve: true })] },
     { id: 'wf3', name: 'Completed: review and referral', active: true, trigger: { type: 'stage_entered', stageId: 'delivered' }, steps: [st('email', { tplId: 'e14' }, d(3), { approve: true }), st('email', { tplId: 'e25' }, d(14), { approve: true })] }
   ];
+  // Starter packages, add-ons and contracts are examples until the owner changes or confirms them (pricesOk, exLeft in views-c.js).
+  [s.packages, s.addons, s.contractTpls].forEach(l => l.forEach(x => { x.example = true; }));
   return s;
 }
 
