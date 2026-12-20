@@ -296,8 +296,8 @@ const IMP_SOURCES = {
   honeybook: ['HoneyBook', 'In HoneyBook, open Clients, then Contacts. Press the three dots and choose Download spreadsheet. If you also have a spreadsheet of payments, import that second.'],
   dubsado: ['Dubsado', 'In Dubsado, open Projects, pick a status, and press Export current view (tick the client and invoice details). Repeat for each status you want. For people without a project, export your contacts too.'],
   other: ['Another CRM or a spreadsheet', 'Any spreadsheet works. Save or export it as a CSV file first. One row per client, project or payment.'],
-  close: ['Close', 'In Close, open Leads with no filters, press the three dots at the top right of the list and choose Export. Pick Type: Leads, Format: JSON and All fields. Close emails you a link to the file. Your lead statuses become a pipeline of their own here, and your custom fields come across too.'],
-  claude: ['A migration file from Claude', 'Ask your Claude to follow MIGRATE.md in your CRM folder. It writes one file with your projects, payments and templates, and you import it here.']
+  close: ['Close CRM', 'In Close, open Leads with no filters, press the three dots at the top right of the list and choose Export. Pick Type: Leads, Format: JSON and All fields. Close emails you a link to the file. Your lead statuses become a pipeline of their own here, and your custom fields come across too.'],
+  claude: ['A file your Claude made', 'For any other CRM: ask your Claude to follow MIGRATE.md in your Elevate folder. It writes one file with your leads, clients, payments and templates, and you import it here.']
 };
 let IMP = null;
 const impKv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`;
@@ -306,7 +306,7 @@ ACT['imp.src'] = d => { IMP = { src: d.src, step: 1 }; impDraw(); };
 function impDraw() {
   const src = IMP.src && IMP_SOURCES[IMP.src];
   if (IMP.step === 1) return openModal('Import from another CRM', `<p class="small muted" style="margin-bottom:12px">Bring in your clients, projects and the payments they have made. Nothing is emailed to anyone you import.</p>
-    <div class="stack tight">${Object.entries(IMP_SOURCES).map(([k, v]) => `<button type="button" class="btn block ${IMP.src === k ? 'primary' : ''}" style="text-align:left" data-act="imp.src" data-src="${k}">${esc(v[0])}</button>`).join('')}</div>
+    <div class="stack tight">${Object.entries(IMP_SOURCES).sort((a, b) => { const o = (S.settings.studio || {}).kind === 'other' ? ['other', 'close', 'claude', 'honeybook', 'dubsado'] : ['honeybook', 'dubsado', 'other', 'close', 'claude']; return o.indexOf(a[0]) - o.indexOf(b[0]); }).map(([k, v]) => `<button type="button" class="btn block ${IMP.src === k ? 'primary' : ''}" style="text-align:left" data-act="imp.src" data-src="${k}">${esc(v[0])}</button>`).join('')}</div>
     ${src ? `<div class="note" style="margin-top:14px">${esc(src[1])}</div><label class="field" style="margin-top:14px"><span>Choose the file</span><input type="file" id="imp-file" data-chg="imp.file" accept=".csv,.tsv,.txt,.json,.xlsx"></label>` : ''}`, { noFocus: true });
   if (IMP.step === 2) {
     const plan = impPlan(IMP.records), fresh = plan.filter(x => x.isNew).length, pays = plan.filter(x => x.addsPayments).length, upd = plan.filter(x => !x.isNew && !x.addsPayments && x.fills).length, paid = IMP.records.reduce((s, r) => s + r.payments.reduce((a, x) => a + x.amount, 0), 0), ex = IMP.extras || {}, nEx = (ex.emailTpls || []).length + (ex.contractTpls || []).length + (ex.packages || []).length + (ex.forms || []).filter(f => !S.forms.some(x => impKey(x.name) === impKey(f.name))).length + (ex.calls || []).filter(t => !(S.settings.sessionTypes || []).some(x => impKey(x.name) === impKey(t.name))).length;

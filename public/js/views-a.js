@@ -66,7 +66,8 @@ function statsBlock(link) {
   </div>`;
 }
 CHG['stats.period'] = v => { S.settings.meta.period = v; save(); render(); };
-ACT['appt.outcome'] = d => { const a = S.appts.find(x => x.id === d.id); if (!a) return; a.outcome = d.v; const p = a.projectId && proj(a.projectId); if (p && p.status === 'active') { if (d.v === 'noshow' && p.stage === 'consult') setStage(p, 'noshow'); if (d.v === 'showed' && p.stage === 'noshow') setStage(p, 'consult'); a.outcome = d.v; } commit(); };
+// Saying how a call went also moves the lead, in the standard pipeline or one of your own (by what each stage means).
+ACT['appt.outcome'] = d => { const a = S.appts.find(x => x.id === d.id); if (!a) return; a.outcome = d.v; const p = a.projectId && proj(a.projectId); if (p && p.status === 'active') { const r = stage(p.stage).role; if (d.v === 'noshow' && (p.stage === 'consult' || r === 'call')) setStage(p, 'noshow'); if (d.v === 'showed') { if (r === 'call' || r === 'noshow' || r === 'resched') setStage(p, 'showed'); else if (p.stage === 'noshow') setStage(p, 'consult'); } a.outcome = d.v; log(p, 'call', `${a.title}: ${d.v === 'showed' ? 'they showed up' : 'no-show'}`); } toast(d.v === 'showed' ? 'Marked as showed up' : 'Marked as a no-show'); commit(); };
 function attention() {
   const td = today(), out = [];
   activeProjects().filter(p => p.stage === 'inquiry' && !p.firstResponseAt).forEach(p => out.push({ tone: (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn', text: `${coupleName(contactOf(p))} came in ${ago(p.created)} and has no personal reply yet`, to: 'project-' + p.id, tab: 'emails', btn: 'Reply' }));
@@ -125,22 +126,27 @@ function hbars(rows, fmt = v => v) {
 function startSteps() {
   const s = S.settings, cfg = HOSTED && typeof ME !== 'undefined' && ME.config ? ME.config : {};
   // In the order a new studio needs them: prices first (proposals use them), then the two connections, then where leads come from.
+  const other = s.studio.kind === 'other', auto = S.workflows.some(w => w.active && w.trigger && w.trigger.type === 'lead_created');
+  // A step is ticked when the thing is really done, never just because its page was opened.
   return [
-    { text: 'Set your packages and prices', note: 'About 5 minutes. The ones in here now are examples.', done: !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
+    { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'About 5 minutes. The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
     { text: 'Connect your email', note: 'About 5 minutes. Until then nothing is emailed to clients.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
     { text: 'Set up card payments', note: 'About 10 minutes. Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
-    { text: 'Put a form on your website', note: 'New leads then land in your pipeline by themselves.', done: !!s.meta.formSeen, btn: 'Open', act: 'start.form' },
-    { text: 'Add your first lead', note: 'Or try it with yourself as the client.', done: !s.meta.sample && S.projects.length > 0, btn: 'New lead', act: 'lead.new' },
-    { text: 'Bring your clients over from your old CRM', note: 'Skip this if you are starting fresh.', done: !!s.meta.impSeen, btn: 'Import', act: 'start.imp' },
+    { text: 'Put a form on your website', note: 'New leads then land in your pipeline by themselves.', done: !!s.meta.formShared || S.projects.some(p => !p.sample && !p.imp && /form/i.test(p.source || '')), btn: 'Open', act: 'start.form' },
+    { text: 'Switch on your automatic reply', note: 'Every new lead gets your first email right away. It is off until you say so.', done: auto, btn: 'Open', act: 'start.auto' },
+    { text: 'Add your first lead', note: 'Or try it with yourself as the client.', done: S.projects.some(p => !p.sample), btn: 'New lead', act: 'lead.new' },
+    { text: 'Bring your clients over from your old CRM', note: 'Starting fresh? Press Skip.', done: (s.meta.imports || []).length > 0 || !!s.meta.impSkip || S.projects.some(p => p.imp), btn: 'Import', act: 'start.imp', skip: 'impSkip' },
     { text: 'Choose your look', note: 'You start on Neon, light. Change it whenever you like.', done: !!s.meta.lookPicked, btn: 'Choose', act: 'set.theme' }
   ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : []);
 }
 ACT['proj.nextOff'] = d => { const p = proj(d.id); p.nextOff = nextStep(p)[0]; commit(); };
 ACT['pipe.stagesOld'] = () => { go('pipeline'); };
 ACT['set.open'] = d => { V.set = d.s || 'studio'; go('studio-settings'); };
-ACT['start.pkg'] = () => { S.settings.meta.pkgSeen = true; save(); V.f.tpl = 'packages'; go('templates'); };
-ACT['start.imp'] = () => { S.settings.meta.impSeen = true; save(); ACT['imp.open']({}); };
-ACT['start.form'] = () => { S.settings.meta.formSeen = true; save(); go('forms'); };
+ACT['start.pkg'] = () => { V.f.tpl = 'packages'; go('templates'); };
+ACT['start.imp'] = () => { ACT['imp.open']({}); };
+ACT['start.skip'] = d => { if (/^[a-zA-Z]+$/.test(d.k || '')) { S.settings.meta[d.k] = true; commit(); } };
+ACT['start.auto'] = () => { go('workflows'); toast('Open the first workflow, check its emails, then switch it on.'); };
+ACT['start.form'] = () => { go('forms'); };
 ACT['start.hide'] = () => { S.settings.meta.startHide = true; commit(); };
 ACT['home.all'] = () => { V.f.attAll = !V.f.attAll; render(); };
 VIEWS.dashboard = () => {
@@ -151,7 +157,7 @@ VIEWS.dashboard = () => {
   const mine = !HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner';
   const start = mine && !S.settings.meta.startHide && left ? `<div class="card start" data-dash="setup" data-more><div class="card-head"><h2>Setup checklist</h2><button class="btn sm ghost" data-act="start.hide">Hide</button></div>
     <p class="small muted" style="margin-bottom:8px">${left} step${left === 1 ? '' : 's'} left. Do them in any order.</p>
-    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button>
+    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `${x.skip ? `<button class="btn sm ghost" data-act="start.skip" data-k="${x.skip}">Skip</button>` : ''}<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button>
     <p class="small muted start-foot">${HOSTED && !S.projects.length ? 'Want to look around first? <button class="linkish" data-act="data.loadSample">Load sample clients</button>. You can remove them at any time. ' : ''}Stuck on a step? Your Claude or ChatGPT can do most of these with you. <a href="#connections" data-act="go" data-to="connections">Connect one</a>.</p></div>` : '';
   // The top of Home: a greeting with one plain line about today, the last six months of bookings, and four numbers.
   const enter = V.homeIn !== false && typeof document !== 'undefined'; V.homeIn = false; if (enter) setTimeout(homeCount, 0); if (V.dashEdit && mine && typeof document !== 'undefined') setTimeout(dashEditWire, 0);
@@ -172,7 +178,7 @@ VIEWS.dashboard = () => {
   const rateCard = `<div class="card home-viz" data-dash="rate"><div class="card-head"><h2>Leads who book</h2></div><div class="home-ring"><svg viewBox="0 0 120 120" role="img" aria-label="${rate == null ? 'No leads decided yet' : rate + ' percent of leads book'}"><circle cx="60" cy="60" r="50" class="hr-track"/><circle cx="60" cy="60" r="50" class="hr-fill" pathLength="100" style="--p:${rate || 0}" transform="rotate(-90 60 60)"/><text x="60" y="58" text-anchor="middle" class="hr-num">${rate == null ? '—' : rate + '%'}</text><text x="60" y="76" text-anchor="middle" class="hr-sub">book</text></svg>
     <div class="stack tight"><div><span class="small muted">Out of</span><div class="num"><b>${m.decided}</b> lead${m.decided === 1 ? '' : 's'} this year</div></div><div><span class="small muted">Your usual first reply</span><div class="num"><b>${reply}</b></div></div></div></div><div class="hr-steps" aria-label="This month, step by step"><span class="small muted">This month</span>${(() => { const sm = salesStats('month'), rows = [['New leads', sm.leads], ['Booked a call', sm.called], ['Showed up', sm.showed], ['Booked', sm.won]], top = Math.max(1, ...rows.map(r => r[1])); return rows.map((r, i) => `<div class="hf-row"><span>${r[0]}</span><div class="hf-bar"><i style="--w:${Math.max(r[1] ? 4 : 0, Math.round(r[1] / top * 100))}%;--d:${i * 60}ms"></i></div><b class="num">${r[1]}</b></div>`).join(''); })()}</div></div>`;
   // Where every active lead and client stands, stage by stage.
-  const act = activeProjects(), stages = stagesOn().map(st => { const ps = act.filter(p => p.stage === st.id); return { name: st.name, n: ps.length, v: ps.reduce((t, p) => t + projMoney(p).total, 0) }; }), smax = Math.max(1, ...stages.map(x => x.n));
+  const act = activeProjects(), stages = stagesShown().map(st => { const ps = act.filter(p => p.stage === st.id); return { name: st.name, n: ps.length, v: ps.reduce((t, p) => t + projMoney(p).total, 0) }; }), smax = Math.max(1, ...stages.map(x => x.n));
   const funnel = `<a class="card home-viz home-funnel" data-dash="funnel" href="#pipeline" data-act="go" data-to="pipeline"><div class="card-head"><h2>Pipeline</h2><span class="small muted">${act.length} active</span></div>${stages.slice(0, 9).map((x, i) => `<div class="hf-row"><span>${esc(x.name)}</span><div class="hf-bar"><i style="--w:${Math.max(x.n ? 4 : 0, Math.round(x.n / smax * 100))}%;--d:${i * 60}ms"></i></div><b class="num">${x.n}</b><em class="num">${x.v ? money(x.v) : ''}</em></div>`).join('')}</a>`;
   const few = V.f.attAll ? att : att.slice(0, 3);
   const attCard = `<div class="card home-att" data-dash="attention"><div class="card-head"><h2>Needs attention</h2><span class="muted small">${att.length ? att.length + (att.length === 1 ? ' item' : ' items') : ''}</span></div>
@@ -205,7 +211,7 @@ VIEWS.dashboard = () => {
   // Today: the calls and events on today's calendar, and the people waiting on a reply.
   const lean = typeof simpleOn === 'function' && simpleOn(), needs = lean ? att : toReply, needFew = V.f.attAll ? needs : needs.slice(0, lean ? 5 : 4);
   const todayCard = `<div class="card" data-dash="today"><div class="card-head"><h2>Today</h2><a href="#calendar" data-act="go" data-to="calendar" class="small">Calendar</a></div>
-    ${callsToday.length || evToday.length || needs.length ? `<div class="list">${evToday.map(p => `<div class="item click" data-act="go" data-to="project-${p.id}"><span class="tag">Event</span><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${esc(p.venue || 'Location not set')}</div></div></div>`).join('')}${callsToday.map(a => `<div class="item"><span class="tag">${hm12(hm(a.start.slice(11)))}</span><div class="grow"><b>${esc(a.title)}</b> with ${esc(a.name)}<div class="small muted">${esc(a.location || '')}</div></div>${a.projectId && proj(a.projectId) ? `<button class="btn sm" data-act="go" data-to="project-${a.projectId}" data-tab="emails">Follow up</button>` : ''}</div>`).join('')}${needFew.map(a => `<div class="item"><span class="dot ${a.tone}" aria-hidden="true"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-act="go" data-to="${a.to}" ${a.tab ? `data-tab="${a.tab}"` : ''}>${a.btn}</button></div>`).join('')}</div>${needs.length > needFew.length || V.f.attAll ? `<button class="btn sm ghost block" style="margin-top:6px" data-act="home.all">${V.f.attAll ? 'Show fewer' : 'Show all ' + needs.length}</button>` : ''}` : '<p class="small muted">Nothing needs you today.</p>'}</div>`;
+    ${callsToday.length || evToday.length || needs.length ? `<div class="list">${evToday.map(p => `<div class="item click" data-act="go" data-to="project-${p.id}"><span class="tag">Event</span><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${esc(p.venue || 'Location not set')}</div></div></div>`).join('')}${callsToday.map(a => `<div class="item"><span class="tag">${hm12(hm(a.start.slice(11)))}</span><div class="grow"><b>${esc(a.title)}</b> with ${esc(a.name)}<div class="small muted">${esc(a.location || '')}</div></div>${a.projectId && proj(a.projectId) ? `<button class="btn sm" data-act="go" data-to="project-${a.projectId}" data-tab="emails">Follow up</button>` : ''}</div>`).join('')}${needFew.map(a => `<div class="item"><span class="dot ${a.tone}" aria-hidden="true"></span><div class="grow">${esc(a.text)}</div><button class="btn sm" data-act="go" data-to="${a.to}" ${a.tab ? `data-tab="${a.tab}"` : ''}>${a.btn}</button></div>`).join('')}</div>${needs.length > needFew.length || V.f.attAll ? `<button class="btn sm ghost block" style="margin-top:6px" data-act="home.all">${V.f.attAll ? 'Show fewer' : 'Show all ' + needs.length}</button>` : ''}` : `<p class="small muted">${(() => { const late = S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < today()).length; return late ? 'No calls or events today. ' + late + (late === 1 ? ' task is' : ' tasks are') + ' overdue.' : 'Nothing needs you today.'; })()}</p>`}</div>`;
   // Tasks: the next few, checked off right here.
   const tasksCard = `<div class="card" data-dash="tasks"><div class="card-head"><h2>Tasks</h2><a href="#tasks" data-act="go" data-to="tasks" class="small">All tasks${openTasks.length > 6 ? ' (' + openTasks.length + ')' : ''}</a></div>
     ${openTasks.length ? `<div class="list">${openTasks.slice(0, 6).map(t => { const p = t.projectId && proj(t.projectId); return `<div class="item task-row"><label class="check"><input type="checkbox" data-chg="task.toggle" data-id="${t.id}" aria-label="Done: ${esc(t.title)}"><span></span></label><div class="grow"><span class="task-t">${esc(t.title)}</span><div class="small muted">${p ? esc(p.name) : ''}${p && t.due ? ' · ' : ''}${t.due ? `<span${t.due < td ? ' style="color:var(--bad)"' : ''}>${t.due < td ? 'Overdue, ' : t.due === td ? 'Today' : ''}${t.due === td ? '' : esc(fmtD(t.due))}</span>` : ''}</div></div></div>`; }).join('')}</div>` : '<p class="small muted">Nothing to do. Tasks you add, and reminders the CRM makes for you, show here.</p>'}
@@ -297,6 +303,10 @@ function pipesNow() {
   const std = !own.some(x => x.own) || S.projects.some(p => !p.pipe || !own.some(x => x.id === p.pipe));
   return (std ? [{ id: 'main', name: 'Main', fixed: true }, { id: 'booked', name: 'Booked', fixed: true, booked: true }] : []).concat(own);
 }
+// The stages somebody can be in right now. With the standard pipelines out of sight, that is only the stages of your own pipelines,
+// so filters, search and workflow choices never list a stage nobody can reach.
+function stagesShown() { const all = stagesOn(), pl = pipesNow(); if (pl.some(x => x.fixed)) return all; const own = all.filter(st => st.only && pl.some(x => x.id === st.only)); return own.length ? own : all; }
+function stageOpts(cur) { const pl = pipesNow().filter(x => !x.fixed), many = pl.length > 1, list = stagesShown().map(st => [st.id, st.name + (many && st.only ? ' (' + ((pl.find(x => x.id === st.only) || {}).name || '') + ')' : '')]); const st = cur && !list.some(x => x[0] === cur) && S.settings.stages.find(x => x.id === cur); if (st) list.unshift([st.id, st.name]); return list; }
 const pipeCol = p => (p.status === 'lost' && V.lostCol ? V.lostCol : p.stage);   // lost leads sit in the pipeline's Lost column, when it has one
 // Which projects a pipeline shows. A lead a form sent to one pipeline shows there and not in the others (Booked still shows every booked client).
 function inPipe(p, pl) {
@@ -450,7 +460,7 @@ ACT['pipe.stageAll'] = d => { V.lf = Object.assign(V.lf || {}, { show: 'all', q:
 ACT['pipe.view'] = d => { if (d.v === 'board' || d.v === 'list') { S.settings.meta.pipeView = d.v; save(); return go('pipeline'); } V.lf.show = d.v === 'lost' ? 'lost' : d.v === 'clients' ? 'clients' : 'all'; V.lf.stage = ''; go('leads'); };
 
 /* ---------- leads: the same records as the pipeline, as one sortable table ---------- */
-const LEAD_COLS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['date', 'Event date'], ['venue', 'Location'], ['stage', 'Stage'], ['source', 'Source'], ['value', 'Value'], ['created', 'Inquired'], ['last', 'Last contact']];
+const LEAD_COLS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['date', 'Event date'], ['venue', 'Location'], ['stage', 'Stage'], ['source', 'Source'], ['value', 'Value'], ['created', 'Came in'], ['last', 'Last contact']];
 const trackText = p => Object.keys(p.tracking || {}).map(k => k + '=' + p.tracking[k]).join('; ');
 const LEAD_SHOW = [['leads', 'Leads (not booked)'], ['clients', 'Booked clients'], ['lost', 'Lost'], ['all', 'All']];
 function leadRows() {
@@ -484,7 +494,7 @@ VIEWS.leads = () => {
     <div class="row"><button class="btn" data-act="imp.open">Import</button><button class="btn" data-act="leads.csv">Export CSV</button></div></div>
   <div class="row" style="margin-bottom:14px"><input class="inp" id="lead-q" type="search" style="width:240px;max-width:100%" placeholder="Search this table" aria-label="Search this table" value="${esc(f.q || '')}" autocomplete="off">
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="show" aria-label="Show">${opts(LEAD_SHOW, f.show)}</select>
-    <select class="inp" style="width:auto" data-chg="leads.filter" data-k="stage" aria-label="Filter by stage"><option value="">All stages</option>${opts(stagesOn().map(s => [s.id, s.name]), f.stage)}</select>
+    <select class="inp" style="width:auto" data-chg="leads.filter" data-k="stage" aria-label="Filter by stage"><option value="">All stages</option>${opts(stageOpts(f.stage), f.stage)}</select>
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="src" aria-label="Filter by source"><option value="">All sources</option>${opts(S.settings.sources, f.src)}</select>
     <span class="small muted" id="lead-count">${leadCount(rows.length)}</span></div>
   <div class="card flush"><div class="tblwrap"><table class="tbl"><thead><tr>${leadColsNow().map(([k, l]) => `<th class="${k === 'value' ? 'num' : ''}" aria-sort="${f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sort ${f.sort === k ? 'on' : ''}" data-act="leads.sort" data-k="${k}">${l}<span aria-hidden="true">${f.sort === k ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</span></button></th>`).join('')}</tr></thead>
@@ -507,16 +517,26 @@ document.addEventListener('dragend', e => { dragId = null; e.target.closest?.('.
 document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
 document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && pipeCol(p) !== c.dataset.stage) { const was = stage(p.stage).role === 'none' ? 'x' : stage(p.stage).kind, toLost = stage(c.dataset.stage).role === 'lost'; if (p.status === 'lost' && !toLost) { p.status = 'active'; log(p, 'stage', 'Reopened'); if (p.stage === c.dataset.stage) { toast(`${coupleName(contactOf(p))} is back in ${stage(p.stage).name}`); return commit(); } } setStage(p, c.dataset.stage); if (toLost) { toast(`${coupleName(contactOf(p))} marked lost`); return commit(); } const won = was === 'lead' && stage(p.stage).kind !== 'lead' && stage(p.stage).role !== 'none' && p.status !== 'lost'; if (!won) toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); const k = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (k) k.classList.add('landed'); if (won) win(p); } });
 
-/* new inquiry */
-ACT['lead.new'] = () => openModal('New lead', `<form data-form="lead.new" class="fgrid">
-  ${fld('Name', 'name', '', { req: 1 })}${(S.settings.studio || {}).kind === 'other' ? '' : fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
-  ${fld('Event date', 'eventDate', '', { type: 'date' })}${fld('Location', 'venue')}
+/* new lead: asks only what this kind of business uses, and says where the lead will start */
+ACT['lead.new'] = () => {
+  const other = (S.settings.studio || {}).kind === 'other', lv = leadViewNow().fields, has = k => !other || lv.includes(k);
+  const pn = V.route === 'pipeline' ? pipeNow() : null, hp = pn && !pn.fixed ? pn : (typeof homePipe === 'function' ? homePipe() : null), first = hp ? pipeFirst(hp) : (stagesOn().find(x => !x.only) || {}), stSel = sel('Starts in', 'stageId', stageOpts(first && first.id).filter(x => (stage(x[0]) || {}).role !== 'lost'), first ? first.id : ''), srcSel = sel('Source', 'source', S.settings.sources, '', { blank: 'Not sure' });
+  openModal('New lead', `<form data-form="lead.new" class="fgrid">
+  ${fld('Name', 'name', '', { req: 1 })}${other ? '' : fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
+  ${has('date') ? fld('Event date', 'eventDate', '', { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue') : ''}${other ? stSel + srcSel : ''}
   <details class="full more-fields"><summary>More details</summary><div class="fgrid">
-  ${sel('Type', 'type', PROJECT_TYPES, (S.settings.studio || {}).kind !== 'other' && PROJECT_TYPES.includes('Wedding') ? 'Wedding' : 'Event')}${sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo')}
-  ${sel('Source', 'source', S.settings.sources, 'Instagram')}${sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
-  ${area('Notes', 'notes', '', { h: 70 })}</div></details>
+  ${other ? '' : stSel + srcSel}${fld(other ? 'What it is worth' : 'Value, if you know it', 'estValue', '', { type: 'number', attrs: 'min="0" step="1" inputmode="decimal"' })}
+  ${other ? '' : sel('Type', 'type', PROJECT_TYPES, PROJECT_TYPES.includes('Wedding') ? 'Wedding' : 'Event') + sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo') + sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
+  ${cfInputs('project', {})}${area('Notes', 'notes', '', { h: 70 })}</div></details>
   <div class="full">${chk('Also send them the automatic reply and follow-up emails', 'auto', false)}</div><div class="full">${foot('Add lead')}</div></form>`);
-FORM['lead.new'] = v => { const p = createLead(v, { silent: !v.auto, via: 'manual entry' }); const pn = V.route === 'pipeline' ? pipeNow() : null; if (pn && !pn.fixed) { p.pipe = pn.id; const f1 = pipeFirst(pn); if (f1 && !stagesIn(pn).some(x => x.id === p.stage)) p.stage = f1.id; } closeModal(); toast('Lead added'); go('project-' + p.id); commit(); };
+};
+FORM['lead.new'] = v => {
+  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry' }); cfSave('project', p, v);
+  const pn = V.route === 'pipeline' ? pipeNow() : null; if (pn && !pn.fixed && !v.stageId) { p.pipe = pn.id; const f1 = pipeFirst(pn); if (f1 && !stagesIn(pn).some(x => x.id === p.stage)) p.stage = f1.id; }
+  // Started somewhere other than the first stage: put them there, quietly unless the automatic emails were asked for.
+  const st = v.stageId && S.settings.stages.find(x => x.id === v.stageId && !x.off); if (st && st.id !== p.stage) { if (st.only) p.pipe = st.only; else delete p.pipe; setStage(p, st.id, { silent: !v.auto }); }
+  closeModal(); toast('Lead added'); go('project-' + p.id); commit();
+};
 
 /* ---------- project workspace ---------- */
 const P_TABS = [['overview', 'Overview'], ['emails', 'Emails'], ['files', 'Documents and payments'], ['day', 'Event day'], ['deliverables', 'Deliverables'], ['tasks', 'Tasks and activity']];
@@ -535,8 +555,9 @@ function nextStep(p) {
 }
 function tracker(p) {
   let on = stagesIn(pipeOf(p)); if (!on.some(x => x.id === p.stage)) on = stagesOn().filter(x => !x.only || x.id === p.stage);
-  const at = on.findIndex(x => x.id === p.stage), lost = p.status === 'lost';
-  return `<div class="tracker ${lost ? 'lost' : ''}" aria-label="Pipeline stage. Select a stage to move this lead.">${on.map((st, n) => `<button class="${st.side && n !== at ? (n < at ? 'side skip' : 'side') : n < at ? 'done' : n === at ? 'on' : ''}" data-act="proj.step" data-id="${p.id}" data-v="${st.id}" ${n === at ? 'aria-current="step"' : ''}><i aria-hidden="true">${st.side && n !== at ? '–' : n < at ? '✓' : n + 1}</i><span>${esc(st.name)}</span></button>`).join('')}</div>`;
+  on = on.filter(st => st.role !== 'lost' || st.id === p.stage);
+  const isSide = st => !!st.side || ['noshow', 'cancelled', 'resched', 'none'].includes(st.role), at = on.findIndex(x => x.id === p.stage), lost = p.status === 'lost'; let step = 0;
+  return `<div class="tracker ${lost ? 'lost' : ''}" aria-label="Pipeline stage. Select a stage to move this lead.">${on.map((st, n) => { const side = isSide(st) && n !== at; if (!side) step++; return `<button class="${side ? (n < at ? 'side skip' : 'side') : n < at ? 'done' : n === at ? 'on' : ''}" data-act="proj.step" data-id="${p.id}" data-v="${st.id}" ${n === at ? 'aria-current="step"' : ''}><i aria-hidden="true">${side ? '–' : n < at ? '✓' : step}</i><span>${esc(st.name)}</span></button>`; }).join('')}</div>`;
 }
 ACT['proj.step'] = d => { const p = proj(d.id); if (!p || p.stage === d.v) return; confirmModal('Change stage', `Move ${coupleName(contactOf(p))} to "${stage(d.v).name}"? Workflows set to start at that stage will start.`, 'proj.step2', { id: d.id, v: d.v }, 'Move'); };
 ACT['proj.step2'] = d => { closeModal(); CHG['proj.stage'](d.v, d); };
@@ -551,7 +572,7 @@ VIEWS.project = () => {
   return `<a href="#pipeline" data-act="go" data-to="pipeline" class="back">‹ Pipeline</a>
   <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${p.eventDate || S.settings.studio.kind !== 'other' ? dateBlock(p.eventDate) : ''}<div style="min-width:0"><h1>${esc(p.name)}</h1>
     <div class="row small muted" style="margin-top:4px">${p.eventDate || p.venue || S.settings.studio.kind !== 'other' ? `<span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>` : `<span>${esc(stage(p.stage).name)}</span>`}${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
-    <div class="row proj-acts"><button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy link</button>` : ''}
+    <div class="row proj-acts">${reachBtns(p, c)}<button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>
       <button class="btn" data-act="proj.more" data-id="${p.id}">More</button></div></div>
   ${tracker(p)}
   ${p.noAuto ? `<div class="note" style="margin-bottom:12px"><b>Imported.</b> Automatic emails, workflows and payment reminders are off for this one. <button class="btn sm" data-act="proj.autoOn" data-id="${p.id}">Turn them on</button></div>` : ''}
@@ -560,7 +581,12 @@ VIEWS.project = () => {
   ${body}`;
 };
 CHG['proj.stage'] = (v, d) => { const p = proj(d.id), was = stage(p.stage).kind; if (p.status === 'lost' && stage(v).role !== 'lost') { p.status = 'active'; log(p, 'stage', 'Reopened'); } setStage(p, v); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && stage(p.stage).role !== 'none' && p.status !== 'lost'; if (!won) toast('Moved to ' + stage(p.stage).name); commit(); if (won) win(p); };
-ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack"><button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this lead</button></div>`, { noFocus: true }); };
+// Email, call, text and book: one tap from the top of every lead. Call and text hand over to the phone; a connected texting number opens the Texts tab instead.
+function reachBtns(p, c) {
+  const tel = String(c.phone || '').replace(/[^+\d]/g, ''), canBook = (S.settings.sessionTypes || []).some(t => !t.off) && typeof ACT['sched.public'] === 'function';
+  return `<button class="btn" data-act="tab" data-tab="emails" id="reach-email">Email</button>${tel ? `<a class="btn" href="tel:${esc(tel)}" id="reach-call">Call</a>${typeof textingOn === 'function' && textingOn() ? '<button class="btn" data-act="tab" data-tab="texts" id="reach-text">Text</button>' : `<a class="btn" href="sms:${esc(tel)}" id="reach-text">Text</a>`}` : ''}${canBook && p.status !== 'lost' ? `<button class="btn" data-act="sched.public" data-pid="${p.id}" id="reach-book">Book a call</button>` : ''}`;
+}
+ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack">${HOSTED && p.portalToken ? `<button class="btn" data-act="copy" data-text="${esc(PORTAL_BASE + '/p/' + p.portalToken)}">Copy the client's portal link</button>` : ''}<button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this lead</button></div>`, { noFocus: true }); };
 ACT['proj.lost'] = d => openModal('Mark as lost', `<form data-form="proj.lost"><input type="hidden" name="id" value="${d.id}">${sel('Reason', 'reason', S.settings.studio.kind === 'other' ? ['Went with someone else', 'Over budget', 'Bad timing', 'Stopped replying', 'Not a fit', 'Other'] : ['Booked another photographer', 'Over budget', 'Date not available', 'Stopped replying', 'Event cancelled', 'Other'], '')}<p class="small muted" style="margin-top:8px">Running workflows for this lead will stop.</p>${foot('Mark lost')}</form>`);
 FORM['proj.lost'] = v => { markLost(proj(v.id), v.reason); closeModal(); commit(); };
 ACT['proj.reopen'] = d => { const p = proj(d.id); p.status = 'active'; log(p, 'stage', 'Reopened'); commit(); };
@@ -572,18 +598,19 @@ ACT['proj.wf'] = d => openModal('Start a workflow', `<form data-form="proj.wf"><
 FORM['proj.wf'] = v => { const w = S.workflows.find(x => x.id === v.wf); if (w) startRun(w, proj(v.id), { force: true }); closeModal(); toast('Workflow started'); commit(); };
 
 /* What a lead's page shows is one layout for the whole business (S.settings.custom.leadView): set once, every lead follows it. */
-const LV_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['services', 'Services'], ['package', 'Package'], ['budget', 'Budget'], ['source', 'Lead source'], ['pipeline', 'Pipeline']];
-const LV_CARDS = [['next', 'What to do next'], ['client', 'Contact'], ['pay', 'Payments'], ['calls', 'Calls and sessions'], ['team', 'Team and workflows']];
+const LV_FIELDS = [['value', 'Value'], ['date', 'Event date'], ['venue', 'Location'], ['services', 'Services'], ['package', 'Package'], ['budget', 'Budget'], ['source', 'Lead source'], ['pipeline', 'Pipeline']];
+const LV_CARDS = [['next', 'What to do next'], ['notes', 'Notes and recent history'], ['client', 'Contact'], ['pay', 'Payments'], ['calls', 'Calls and sessions'], ['team', 'Team and workflows']];
 const LV_EVENT = ['date', 'venue', 'services', 'package', 'budget'];   // details that only fit a business built around an event
 const lvAll = () => LV_FIELDS.filter(x => x[0] !== 'pipeline' || (S.settings.pipelines || []).length).concat(czFields('project').concat(czFields('contact')).map(f => ['f:' + f.id, f.label]));
 const lvLabel = k => (lvAll().find(x => x[0] === k) || [k, k])[1];
 const lvTitle = p => stage(p.stage).kind === 'lead' || p.status === 'lost' ? 'Lead details' : 'Client details';
 function leadViewNow() {
   const c = czGet().leadView || {}, other = S.settings.studio.kind === 'other', all = lvAll().map(x => x[0]), off = c.off || [];
-  const fields = c.fields ? c.fields.filter(k => all.includes(k)).concat(all.filter(k => !c.fields.includes(k) && !off.includes(k))) : all.filter(k => !other || !LV_EVENT.includes(k));
+  const fields = c.fields ? c.fields.filter(k => all.includes(k)).concat(all.filter(k => !c.fields.includes(k) && !off.includes(k) && (other || k !== 'value'))) : all.filter(k => (other ? !LV_EVENT.includes(k) : k !== 'value'));   // a wedding business reads the value off the package; anyone else types it
   return { fields, cards: c.cards || {}, hideEmpty: c.hideEmpty == null ? other : !!c.hideEmpty, own: !!c.fields };
 }
 function lvValue(k, p, c) {
+  if (k === 'value') return p.estValue ? money(p.estValue) : '';
   if (k === 'date') return p.eventDate ? esc(fmtLong(p.eventDate)) : '';
   if (k === 'venue') return esc([p.venue, p.city].filter(Boolean).join(', '));
   if (k === 'services') { const svc = { photo: 'Photography', video: 'Videography', both: 'Photo + video' }[p.services] || ''; return esc([svc, p.type && p.type !== 'Wedding' ? p.type : ''].filter(Boolean).join(' · ')); }
@@ -624,7 +651,9 @@ if (typeof document !== 'undefined') {
 const PT = {};
 function projCalls(p) {
   const list = S.appts.filter(a => a.projectId === p.id).sort((a, b) => b.start.localeCompare(a.start)); if (!list.length) return '';
-  return `<div class="card"><div class="card-head"><h2>Calls and sessions</h2></div><div class="list">${list.map(a => `<div class="item"><div class="grow"><b>${esc(a.title)}</b>${a.ext ? ` <span class="tag">${esc(a.ext)}</span>` : ''}<div class="small muted">${esc(fmtD(a.start.slice(0, 10), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))} at ${hm12(hm(a.start.slice(11)))}${a.location && !/^https?:/i.test(a.location) ? ' · ' + esc(a.location) : ''}${a.outcome ? ' · ' + (a.outcome === 'showed' ? 'Showed up' : 'No-show') : ''}</div></div>${statusPill(a.status)}${a.recording ? `<a class="btn sm" href="${esc(a.recording.url)}" target="_blank" rel="noopener">Watch recording</a>${a.recording.transcript ? `<a class="btn sm ghost" href="${esc(a.recording.transcript)}" target="_blank" rel="noopener">Transcript</a>` : ''}` : `<button class="btn sm ghost" data-act="appt.rec" data-id="${a.id}">Add recording</button>`}</div>`).join('')}</div></div>`;
+  const now = (() => { const d = new Date(); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; })();
+  const acts = a => (a.status === 'cancelled' ? '' : a.start <= now ? (a.outcome ? '' : `<button class="btn sm" data-act="appt.outcome" data-id="${a.id}" data-v="showed">They showed</button><button class="btn sm" data-act="appt.outcome" data-id="${a.id}" data-v="noshow">No-show</button>`) : `<button class="btn sm ghost" data-act="appt.move" data-id="${a.id}">Move</button><button class="btn sm ghost" data-act="appt.cancel" data-id="${a.id}">Cancel</button>`);
+  return `<div class="card" id="lead-calls"><div class="card-head"><h2>Calls and sessions</h2></div><div class="list">${list.map(a => `<div class="item call-item"><div class="grow"><b>${esc(a.title)}</b>${a.ext ? ` <span class="tag">${esc(a.ext)}</span>` : ''}<div class="small muted">${esc(fmtD(a.start.slice(0, 10), { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))} at ${hm12(hm(a.start.slice(11)))}${a.location && !/^https?:/i.test(a.location) ? ' · ' + esc(a.location) : ''}${a.outcome ? ' · ' + (a.outcome === 'showed' ? 'Showed up' : 'No-show') : ''}</div></div>${/^https:\/\//i.test(a.location || '') && a.status !== 'cancelled' && a.start > addDays(today(), -1) ? `<a class="btn sm primary" href="${esc(a.location)}" target="_blank" rel="noopener">Join</a>` : ''}${a.status === 'confirmed' && a.start <= now ? '' : statusPill(a.status)}${acts(a)}${a.recording ? `<a class="btn sm" href="${esc(a.recording.url)}" target="_blank" rel="noopener">Watch recording</a>${a.recording.transcript ? `<a class="btn sm ghost" href="${esc(a.recording.transcript)}" target="_blank" rel="noopener">Transcript</a>` : ''}` : a.status === 'cancelled' || a.start > now ? '' : `<button class="btn sm ghost" data-act="appt.rec" data-id="${a.id}">Add recording</button>`}</div>`).join('')}</div></div>`;
 }
 ACT['appt.rec'] = d => { const a = S.appts.find(x => x.id === d.id); if (!a) return; openModal('Recording of this call', `<form data-form="appt.rec" class="stack"><input type="hidden" name="id" value="${esc(a.id)}">${fld('Link to the recording', 'url', (a.recording || {}).url || '', { req: 1, attrs: 'placeholder="https://"', help: 'Paste the share link from Zoom, Google Meet (it is saved in your Google Drive) or anywhere else.' })}${foot('Save', a.recording ? `<button type="button" class="btn danger" data-act="appt.recDel" data-id="${esc(a.id)}">Remove</button>` : '')}</form>`); };
 FORM['appt.rec'] = v => { const r = addRecording({ apptId: v.id, url: v.url }); if (r.error) return toast('The link must start with https://', 'bad'); closeModal(); toast('Recording saved'); commit(); };
@@ -634,12 +663,14 @@ PT.overview = (p, c, mm) => {
   const kv = (l, v) => `<div class="kv"><span>${l}</span><b>${v}</b></div>`;
   return `${p.nextOff === text || !show('next') ? '' : `<div class="card next"><div class="row between"><div class="grow"><div class="eyebrow">What to do next</div><p>${esc(text)}</p></div>${btn}<button type="button" class="btn sm ghost" data-act="proj.nextOff" data-id="${p.id}" id="next-off">Dismiss</button></div></div>`}
   <div class="grid g-main" style="margin-top:14px"><div class="stack">
+    ${show('notes') ? `<div class="card" id="lead-notes"><form data-form="proj.note" class="row note-form"><input type="hidden" name="id" value="${p.id}"><input class="inp grow" name="text" id="note-text" placeholder="Add a note, or what was said on a call" required maxlength="2000" aria-label="Note" autocomplete="off"><button class="btn primary" value="note">Save note</button><button class="btn" value="call">Log a call</button></form>
+      ${(p.activity || []).length ? `<div class="list note-feed">${p.activity.slice(0, 4).map(a => `<div class="item"><span class="tag">${esc(a.type)}</span><div class="grow">${esc(a.text)}</div><span class="small muted nowrap">${esc(ago(a.ts))}</span></div>`).join('')}</div>${p.activity.length > 4 ? `<button class="btn sm ghost" data-act="tab" data-tab="tasks">All ${p.activity.length} in the history</button>` : ''}` : ''}</div>` : ''}
     <div class="card"><div class="card-head"><h2>${lvTitle(p)}</h2><div class="row"><button class="btn sm ghost" data-act="lead.view" id="lead-view">Customize view</button><button class="btn sm" data-act="proj.edit" data-id="${p.id}">Edit</button></div></div>
       <div class="kvs" id="lead-kvs">${lv.fields.map(f => { const v = lvValue(f, p, c); return v || !lv.hideEmpty ? kv(esc(lvLabel(f)), v || '<span class="muted">Not set</span>') : ''; }).join('')}${Object.keys(p.tracking || {}).map(k => kv(esc(k), esc(p.tracking[k]))).join('')}</div>
       ${p.notes ? `<div class="note" style="margin-top:12px;white-space:pre-wrap">${esc(p.notes)}</div>` : ''}</div>
   </div><div class="stack">
     ${show('client') ? `<div class="card"><div class="card-head"><h2>Contact</h2><button class="btn sm" data-act="contact.edit" data-id="${c.id}">Edit</button></div>
-      <div class="stack tight"><b>${esc(c.name)}${c.partnerName ? ' and ' + esc(c.partnerName) : ''}</b><span>${esc(c.email || 'No email')}</span><span>${esc(c.phone || 'No phone')}</span>${(c.tags || []).length ? `<div class="row">${c.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</div></div>` : ''}
+      <div class="stack tight"><b>${esc(c.name)}${c.partnerName ? ' and ' + esc(c.partnerName) : ''}</b>${c.email ? `<a class="reach" href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '<span class="muted">No email</span>'}${c.phone ? `<span class="row" style="gap:10px"><a class="reach" href="tel:${esc(String(c.phone).replace(/[^+\d]/g, ''))}">${esc(c.phone)}</a><a class="reach small" href="sms:${esc(String(c.phone).replace(/[^+\d]/g, ''))}">Text</a></span>` : '<span class="muted">No phone</span>'}${(c.tags || []).length ? `<div class="row">${c.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}</div></div>` : ''}
     ${show('pay') ? `<div class="card"><div class="card-head"><h2>Payments</h2><button class="btn sm" data-act="tab" data-tab="files">Open</button></div><div class="stack tight"><div class="row between"><span class="muted">${mm.est ? 'Estimated total' : 'Total'}</span><b class="num">${money(mm.total)}</b></div>${mm.est ? '' : `<div class="row between"><span class="muted">Paid</span><span class="num">${money(mm.paid)}</span></div><div class="row between"><span class="muted">Balance</span><b class="num">${money(mm.balance)}</b></div>`}</div></div>` : ''}
     ${show('calls') ? projCalls(p) : ''}
     ${show('team') ? `<button class="btn ghost block" data-act="proj.extra" aria-expanded="${!!V.pMore}">${V.pMore ? 'Hide team and workflows' : 'Show team and workflows'}</button>` : ''}
@@ -649,13 +680,15 @@ PT.overview = (p, c, mm) => {
   </div></div>`;
 };
 ACT['proj.extra'] = () => { V.pMore = !V.pMore; render(); };
+// A note or a call, written on the lead's page. A call also counts as having been in touch.
+FORM['proj.note'] = (v, f, btn) => { const p = proj(v.id), text = String(v.text || '').trim(); if (!p || !text) return; const call = !!btn && btn.value === 'call'; log(p, call ? 'call' : 'note', (call ? 'Call: ' : '') + text.slice(0, 2000)); if (call && !p.firstResponseAt) p.firstResponseAt = nowISO(); toast(call ? 'Call logged' : 'Note saved'); commit(); };
 ACT['proj.edit'] = d => { const p = proj(d.id), has = k => leadViewNow().fields.includes(k) || (k === 'date' && !!p.eventDate); openModal(lvTitle(p), `<form data-form="proj.save" class="fgrid"><input type="hidden" name="id" value="${p.id}">
-  ${fld('Name', 'name', p.name, { full: 1, req: 1 })}${has('date') ? fld('Event date', 'eventDate', p.eventDate, { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue', p.venue) + fld('City', 'city', p.city) : ''}
+  ${fld('Name', 'name', p.name, { full: 1, req: 1 })}${has('value') || p.estValue ? fld('Value', 'estValue', p.estValue || '', { type: 'number', attrs: 'min="0" step="1" inputmode="decimal"', help: 'What this is worth if it closes. It makes no invoice.' }) : ''}${has('date') ? fld('Event date', 'eventDate', p.eventDate, { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue', p.venue) + fld('City', 'city', p.city) : ''}
   ${has('services') ? sel('Type', 'type', Array.from(new Set(PROJECT_TYPES.concat(p.type || []))), p.type) + sel('Services', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], p.services) : ''}${has('source') ? sel('Lead source', 'source', Array.from(new Set(S.settings.sources.concat(p.source || []))), p.source) : ''}
   ${has('package') ? sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), p.packageId, { blank: 'Not chosen' }) : ''}${has('budget') ? fld('Budget', 'budget', p.budget) : ''}${cfInputs('project', p)}
   ${area('Notes', 'notes', p.notes, { h: 80 })}<div class="full">${foot('Save')}</div></form>`); };
 FORM['proj.save'] = v => {
-  const p = proj(v.id), oldDate = p.eventDate; cfSave('project', p, v); ['name', 'eventDate', 'venue', 'city', 'type', 'services', 'source', 'packageId', 'budget', 'notes'].forEach(k => { if (v[k] !== undefined) p[k] = v[k]; });   // a detail the view leaves out is not in the window, and is left as it is
+  const p = proj(v.id), oldDate = p.eventDate; cfSave('project', p, v); ['name', 'eventDate', 'venue', 'city', 'type', 'services', 'source', 'packageId', 'budget', 'notes'].forEach(k => { if (v[k] !== undefined) p[k] = v[k]; }); if (v.estValue !== undefined) p.estValue = Math.max(0, Number(v.estValue) || 0);   // a detail the view leaves out is not in the window, and is left as it is
   if (oldDate !== p.eventDate) { p.deliverables.forEach(d => { if (!d.done && d.days != null && p.eventDate) d.due = addDays(p.eventDate, d.days); }); log(p, 'edit', 'Event date changed to ' + fmtD(p.eventDate)); }
   closeModal(); toast('Saved'); commit();
 };

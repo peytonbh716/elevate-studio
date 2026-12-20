@@ -286,7 +286,8 @@ function fbSideHTML() {
   return `<div class="fb-steps" role="tablist" aria-label="Form settings"><div class="seg fb-tabs">${groups.slice(0, 3).map((g, n) => `<button type="button" role="tab" aria-selected="${g === cur}" class="${g === cur ? 'on' : ''}" data-act="fb.tab" data-v="${g[0]}"><i>${n + 1}</i>${g[1]}</button>`).join('')}</div><button type="button" role="tab" aria-selected="${cur[0] === 'adv'}" class="btn sm ghost fb-adv${cur[0] === 'adv' ? ' on' : ''}" data-act="fb.tab" data-v="adv">Advanced</button></div>
     <div class="card fbx-card">${cur[2]}</div>`;
 }
-ACT['fb.tab'] = d => { FBX.tab = d.v; if (d.v !== 'fields') FBX.adding = false; const side = document.querySelector('.fbx .fb-side'); if (side) { side.innerHTML = fbSideHTML(); side.scrollIntoView({ block: 'nearest' }); } };
+ACT['fb.tab'] = d => { FBX.tab = d.v; if (d.v !== 'fields') FBX.adding = false; if (/site|embed|share/.test(d.v || '') && !S.settings.meta.formShared) { S.settings.meta.formShared = true; save(); }   // the setup checklist counts the form as placed once its "Add to site" step has been opened
+  const side = document.querySelector('.fbx .fb-side'); if (side) { side.innerHTML = fbSideHTML(); side.scrollIntoView({ block: 'nearest' }); } };
 const fbStepCount = () => cfSteps(FB).reduce((n, g) => n + g.length, 0);
 // The path view is worth offering only once the form has more than one page, or an answer that skips or ends it.
 const fbHasPath = () => cfPages(FB).length > 1 || (FB.rules || []).length > 0 || FB.fields.some(f => (f.logic || []).length);

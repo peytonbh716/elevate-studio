@@ -71,7 +71,7 @@ function roleGuess(name, kind) { const k = String(name || '').toLowerCase(); ret
 function homePipe() {
   const ps = S.settings.pipelines || [], m = S.settings.meta || {}; if (m.homePipe === 'main') return null; const set = ps.find(x => x.id === m.homePipe); if (set) return set;
   // Not said: the first pipeline of your own, as long as nobody is left in the standard one.
-  const own = ps.filter(x => x.own); return own.length && S.projects.length > 0 && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
+  const own = ps.filter(x => x.own); return own.length && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
 }
 function createLead(d, opt = {}) {
   const c = upsertContact(d);
@@ -81,7 +81,7 @@ function createLead(d, opt = {}) {
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
-  if (!opt.silent) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
+  if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
   S.projects.push(p);
   log(p, 'lead', `New lead via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
@@ -129,7 +129,7 @@ function ensureStages() {
 function cancelAppt(a, opt = {}) {
   a.status = 'cancelled'; const p = a.projectId && proj(a.projectId); if (!p) return;
   log(p, 'appt', `${a.title} cancelled${opt.by === 'client' ? ' by the client' : ''}`); emit('appointment.cancelled', p, { session: a.title, start: a.start, by: opt.by || 'studio', host: a.hostId || '' });
-  if (p.status === 'active' && p.stage === 'consult') setStage(p, 'noshow', { auto: true });
+  if (p.status === 'active' && (p.stage === 'consult' || stage(p.stage).role === 'call')) setStage(p, 'noshow', { auto: true });
 }
 function advance(p, id, opt) { const to = pipeStageFor(p, id); if (stageIdx(to) > stageIdx(p.stage)) setStage(p, to, Object.assign({ auto: true }, opt)); }
 function markLost(p, reason) { p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); }
@@ -852,7 +852,8 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
     log(p, 'appt', `${type.name} booked for ${fmtD(dateStr)} at ${hm12(mins)}${a.host ? ' with ' + a.host : ''}` + (answers.length ? '. ' + answers.map(x => `${x.q}: ${x.a}`).join(' · ') : ''));
     apptEmail(p, a, 'appt');
     emit('appointment.booked', p, { session: type.name, start: a.start, end: a.end, location: a.location, answers, host: a.hostId || '' });
-    if (p.stage === 'noshow') setStage(p, 'consult', { auto: true }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');   // booking again after a no-show puts them back
+    // Booking again after a no-show, a cancelled call or a follow-up puts them back on "call booked", in the standard pipeline or one of your own.
+    if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, 'consult', { auto: true }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');
     if (a.price && type.invoice) {   // a paid session: one invoice for the full price, due now
       const inv = newInvoice(p, { title: type.name, items: [{ desc: `${type.name}, ${fmtLong(dateStr)} at ${hm12(mins)}`, qty: 1, price: a.price }] });
       inv.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(inv).total, due: today(), paidAt: null, method: '' }]; a.invoiceId = inv.id;
@@ -897,7 +898,7 @@ function externalBooking(d) {
   S.appts.push(a);
   if (p) {
     log(p, 'appt', `${a.title} booked through ${src} for ${fmtD(start.slice(0, 10))} at ${hm12(hm(start.slice(11)))}`); emit('appointment.booked', p, { session: a.title, start, end, location: a.location, via: src });
-    if (p.stage === 'noshow') setStage(p, 'consult', { auto: true }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');
+    if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, 'consult', { auto: true }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');   // booking again puts them back on "call booked"
     trigger('appointment_booked', p);
   }
   return { id: a.id, projectId: a.projectId };

@@ -7,15 +7,17 @@
     mode = m; document.querySelectorAll('#auth-tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === m); });
     document.querySelectorAll('.signup-only').forEach(function (el) { el.classList.toggle('hide', m !== 'signup'); });
     document.getElementById('a-password').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
-    btn.textContent = m === 'signup' ? 'Create my studio' : 'Log in'; err.textContent = '';
+    btn.textContent = m === 'signup' ? 'Create my account' : 'Log in'; err.textContent = '';
+    var fg = document.getElementById('auth-forgot'); if (fg) fg.classList.toggle('hide', m === 'signup');   // nothing to have forgotten yet
   }
   document.getElementById('auth-tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
   fetch('/api/signup-open').then(function (r) { return r.json(); }).then(function (j) { if (j.open) { document.getElementById('tab-signup').classList.remove('hide'); if (j.first || location.hash === '#signup') setMode('signup'); } }).catch(function () { });
-  var ticket = '', forgot = document.getElementById('auth-forgot'), box = document.getElementById('reset-box');
+  var ticket = '', forgot = document.getElementById('auth-forgot'), box = document.getElementById('reset-box'), eye = document.getElementById('pw-show');
+  if (eye) eye.addEventListener('click', function () { var on = form.password.type === 'password'; form.password.type = on ? 'text' : 'password'; eye.textContent = on ? 'Hide password' : 'Show password'; eye.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   // Forgot your password: the same form asks for the reset code from Cloudflare and a new password instead.
   function setReset(on) {
     mode = on ? 'reset' : 'login'; box.classList.toggle('hide', !on); form.password.closest('label').classList.toggle('hide', on); form.password.required = !on; form.reset.required = on; form.newpw.required = on;
-    document.getElementById('auth-tabs').classList.toggle('hide', on); btn.textContent = on ? 'Set new password' : 'Log in'; forgot.textContent = on ? 'Back to log in' : 'Forgot your password?'; err.textContent = ''; err.style.color = 'var(--bad)';
+    document.getElementById('auth-tabs').classList.toggle('hide', on); if (eye) eye.classList.toggle('hide', on); btn.textContent = on ? 'Set new password' : 'Log in'; forgot.textContent = on ? 'Back to log in' : 'Forgot your password?'; err.textContent = ''; err.style.color = 'var(--bad)';
   }
   forgot.addEventListener('click', function () { setReset(mode !== 'reset'); });
   function send(url, body) {

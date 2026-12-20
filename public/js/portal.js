@@ -110,13 +110,16 @@ FORM['portal.form'] = (v, el) => { const fs = S.formSends.find(x => x.id === v.i
 function proposalFlow(pr, p) {
   if (!pr) return empty('This proposal was withdrawn', '');
   if (pr.status === 'draft') return `<div class="doc">${empty('Not sent yet', 'Send this proposal to the client before previewing their view.')}</div>`;
-  const names = ['Choose your package', 'Add-ons', 'Sign agreement', 'Pay retainer'], c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId);
+  const other = (S.settings.studio || {}).kind === 'other', c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId), hasAdds = (pr.addonIds || []).some(id => S.addons.some(a => a.id === id));
+  const names = [other ? 'Choose your option' : 'Choose your package', 'Add-ons', 'Sign agreement', inv && inv.schedule[0] ? 'Pay: ' + inv.schedule[0].label : other ? 'Pay' : 'Pay retainer'];
   const paid = inv && inv.schedule[0] && inv.schedule[0].paidAt;
-  const steps = `<div class="stepbar" role="group" aria-label="Step ${PD.step + 1} of ${names.length}: ${names[PD.step]}"><div class="stepbar-top"><b>${names[PD.step]}</b><span>Step ${PD.step + 1} of ${names.length}</span></div><div class="stepbar-track" aria-hidden="true">${names.map((n, i) => `<i class="${i < PD.step ? 'done' : i === PD.step ? 'on' : ''}"></i>`).join('')}</div></div>`;
+  // The steps the client is shown. With no add-ons on offer that step is left out, so they never land on an empty screen.
+  const shown = [0, 1, 2, 3].filter(i => i !== 1 || hasAdds), at = Math.max(0, shown.indexOf(PD.step));
+  const steps = `<div class="stepbar" role="group" aria-label="Step ${at + 1} of ${shown.length}: ${names[PD.step]}"><div class="stepbar-top"><b>${names[PD.step]}</b><span>Step ${at + 1} of ${shown.length}</span></div><div class="stepbar-track" aria-hidden="true">${shown.map((n, i) => `<i class="${i < at ? 'done' : i === at ? 'on' : ''}"></i>`).join('')}</div></div>`;
   let body = '';
   if (PD.step === 0) {
     const pks = pr.packageIds.map(id => pkg(id)).filter(Boolean), packs = b => `${ppPacks(pks, b, { live: true, sel: PD.pk })}
-      <div class="modal-foot"><button class="btn primary" data-act="pp.step" data-s="1" ${PD.pk ? '' : 'disabled'}>Continue</button></div>`;
+      <div class="modal-foot">${hasAdds ? `<button class="btn primary" data-act="pp.step" data-s="1" ${PD.pk ? '' : 'disabled'}>Continue</button>` : `<button class="btn primary" data-act="pp.accept" data-id="${pr.id}" ${PD.pk ? '' : 'disabled'}>Continue to the agreement</button>`}</div>`;
     body = pr.page ? ppPage(pr, p, { packages: packs }) : `<p style="margin-bottom:14px;white-space:pre-wrap">${esc(pr.message)}</p>${packs(null)}`;
   } else if (PD.step === 1) {
     const k = pkg(PD.pk), adds = pr.addonIds.map(id => S.addons.find(a => a.id === id)).filter(Boolean), total = k.price + adds.filter(a => PD.addons.includes(a.id)).reduce((s, a) => s + a.price, 0);
@@ -126,7 +129,7 @@ function proposalFlow(pr, p) {
   } else if (PD.step === 2) {
     body = c ? signBlock(c, p, true) : empty('Agreement missing', '');
   } else {
-    body = inv ? payBlock(inv, p, true) + (paid ? `<div class="note" style="margin-top:14px;border-color:var(--good);color:var(--good)"><b>You are booked!</b> ${esc(fmtLong(p.eventDate))} is officially yours.</div>` : '') : empty('Invoice missing', '');
+    body = inv ? payBlock(inv, p, true) + (paid ? `<div class="note" style="margin-top:14px;border-color:var(--good);color:var(--good)">${p.eventDate && !other ? `<b>You are booked!</b> ${esc(fmtLong(p.eventDate))} is officially yours.` : '<b>You are in.</b> Thank you. Your payment is recorded.'}</div>` : '') : empty('Invoice missing', '');
   }
   // A designed proposal brings its own background, colors, fonts and width; the later steps (extras, agreement, payment) sit on a card in the same design.
   if (pr.page) return `<div class="pp pp-doc" style="${esc(ppVars(pr.page.style))}"><div class="pp-in">${PD.step === 0 ? body : `<div class="pp-b pp-top"><h1>${esc(pr.title)}</h1>${steps}</div><div class="pp-b"><div class="pp-card">${body}</div></div>`}</div></div>`;
@@ -141,7 +144,7 @@ function signBlock(c, p, inFlow) {
   const signed = !!c.clientSig, cn = contactOf(p), list = signersOf(c), left = list ? list.filter(g => !g.sig) : [];
   return `<div class="${inFlow ? '' : 'doc'}">${signed ? '' : `<div class="sign-jump"><span class="small muted">Read it through, then sign at the end.</span><button type="button" class="btn sm" data-act="portal.toSign">Go to the signature</button></div>`}<div class="body">${contractBody(c.bodyFinal)}</div>
     <div class="grid g2" style="margin-top:16px">${list ? list.map(g => `<div class="sigbox"><h4>${esc(g.name)}</h4>${g.sig ? sigView(g.sig) : '<span class="muted small">Not signed yet</span>'}</div>`).join('') : `<div class="sigbox"><h4>Your signature</h4>${signed ? sigView(c.clientSig) : '<span class="muted small">Sign below</span>'}</div>`}<div class="sigbox"><h4>${esc(S.settings.studio.name)}</h4>${sigView(c.studioSig)}</div></div>
-    ${signed ? (inFlow ? `<div class="modal-foot"><button class="btn primary" data-act="pp.step" data-s="3">Continue to payment</button></div>` : `<div class="note" style="margin-top:14px">Signed on ${esc(fmtDT(c.clientSig.ts))}. A copy stays in your portal.</div>`) : `
+    ${signed ? (inFlow ? `<div class="modal-foot"><button class="btn primary" data-act="pp.step" data-s="3">Continue to payment</button></div>` : `<div class="note" style="margin-top:14px">Signed on ${esc(fmtDT(c.clientSig.ts))}. A copy stays in your portal.</div>${(() => { const due = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => [i, i.schedule.find(x => !x.paidAt)]).find(x => x[1]); return due ? `<div class="modal-foot"><button class="btn primary" data-act="portal.doc" data-kind="invoice" data-id="${due[0].id}" id="sign-next">Next: ${esc(due[1].label)}, ${money(due[1].amount)}</button></div>` : ''; })()}`) : `
     <form data-form="portal.sign" class="stack sign-form" id="sign-form" style="margin-top:16px"><input type="hidden" name="id" value="${c.id}">
       <div class="seg" style="align-self:flex-start"><button type="button" class="${SIG.mode === 'typed' ? 'on' : ''}" data-act="sig.mode" data-m="typed">Type it</button><button type="button" class="${SIG.mode === 'drawn' ? 'on' : ''}" data-act="sig.mode" data-m="drawn">Draw it</button></div>
       ${left.length > 1 ? `<div class="note">${left.length} people still need to sign: ${esc(left.map(g => g.name).join(' and '))}. Each person signs in their own name, one at a time.</div>${sel('Who is signing now?', 'signerId', left.map(g => [g.id, g.name]), SIG.who && left.some(g => g.id === SIG.who) ? SIG.who : left[0].id, { attrs: 'data-chg="sig.who"' })}` : `<input type="hidden" name="signerId" value="${left.length ? left[0].id : ''}">`}
@@ -223,7 +226,7 @@ function welcomeStudio() { const st = S.settings.studio;
   openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div>${welcomeFoot(true, '<button class="btn primary">Continue</button>')}</form>`);
 }
 function welcomeKind() {
-  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Pipeline, emails, workflows, forms, contracts and payment plans are set up for weddings.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Another kind of business</b><span>Coaching, an agency or any service people apply for. Set up around applications, calls and closing.</span></button></div><p class="small muted" style="margin-top:12px">Everything it sets up can be changed later.</p>`);
+  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Pipeline, emails, workflows, forms, contracts and payment plans are set up for weddings.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Coaching or services</b><span>Coaching, consulting, an agency, or any service people apply for. Set up around applications, calls and closing.</span></button></div><p class="small muted" style="margin-top:12px">Everything it sets up can be changed later.</p>`);
 }
 // Taking the wedding wording out of a new studio. A studio with real clients in it is never rewritten.
 /* The kind of business changes words, never features. Switching it (Settings, Business details) renames the stages that still
@@ -239,11 +242,25 @@ function kindWording(k) {
   c.words = Object.assign({}, c.words); Object.keys(KIND_WORDS).forEach(t => { if (to === 'other') { if (!c.words[t]) c.words[t] = KIND_WORDS[t]; } else if (c.words[t] === KIND_WORDS[t]) delete c.words[t]; });
   Object.keys(KIND_PAGES).forEach(g => { c[g] = Object.assign({}, c[g]); const hid = (c[g].hidden = Object.assign({}, c[g].hidden)), auto = (c.kindHid = Object.assign({}, c.kindHid)); KIND_PAGES[g].forEach(r => { const key = g + ':' + r; if (to === 'other') { if (!hid[r]) { hid[r] = true; auto[key] = true; } } else if (auto[key]) { delete hid[r]; delete auto[key]; } }); });
 }
-ACT['set.kind'] = d => { if ((S.settings.studio.kind || 'wedding') === d.k) return; kindWording(d.k); toast('Wording changed. Your stages, templates and clients are as they were.'); commit(); };
+// With clients of their own, only the words change. With none yet, the whole starter setup can be swapped too, as on the first run.
+ACT['set.kind'] = d => {
+  if ((S.settings.studio.kind || 'wedding') === d.k) return;
+  if (S.projects.some(p => !p.sample)) return ACT['set.kind2']({ k: d.k });
+  openModal('Change the starter setup too?', `<p>You have no clients of your own yet, so Elevate can also swap the starter pipeline, emails, workflows, forms, prices and contract for the ones made for ${d.k === 'other' ? 'coaching and other services' : 'weddings'}.</p><p class="small muted" style="margin-top:8px">Anything you already changed in those is replaced. Your look, logo and connections stay.</p><div class="modal-foot"><button type="button" class="btn" data-act="set.kind2" data-k="${d.k}">Change the words only</button><button type="button" class="btn primary" data-act="set.kind2" data-k="${d.k}" data-all="1" id="kind-all">Swap the starter setup</button></div>`, { noFocus: true });
+};
+ACT['set.kind2'] = d => { closeModal(); if (d.all && !S.projects.some(p => !p.sample)) { starterSetup(d.k); toast('Done. The starter setup now fits ' + (d.k === 'other' ? 'coaching and other services.' : 'weddings.')); } else { kindWording(d.k); toast('Wording changed. Your stages, templates and clients are as they were.'); } commit(); };
+// The whole starting setup for a kind of business. Only for an account with no clients of its own.
+function starterSetup(k) {
+  if (S.settings.meta.sample) clearSamples();
+  if (k === 'other') return applyKind('other');
+  const b = baseState(); ['packages', 'addons', 'contractTpls', 'forms', 'planTpls', 'workflows', 'emailTpls'].forEach(key => { if (b[key]) S[key] = b[key]; });
+  ['stages', 'sources', 'deliverables', 'sessionTypes', 'expenseCats'].forEach(key => { if (b.settings[key]) S.settings[key] = b.settings[key]; });
+  kindWording('wedding');
+}
 function applyKind(k) {
   S.settings.studio.kind = k === 'other' ? 'other' : 'wedding'; if (k === 'other') kindWording('other'); if (k !== 'other' || S.projects.some(p => !p.sample)) return;
   // Nothing of theirs exists yet, so the whole starting setup is swapped: pipeline, emails, workflows, forms, contract, offers and payment plans.
-  if (S.settings.meta.sample) { ['contacts', 'projects', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time'].forEach(k => { S[k] = []; }); S.settings.team = S.settings.team.filter(t => !/@example\.com$/.test(t.email)); S.settings.meta.sample = false; }
+  if (S.settings.meta.sample) clearSamples();
   otherSetup(S);
 }
 /* Tutorials: one short video per subject, each with the same steps written out underneath, so it helps before a video exists and

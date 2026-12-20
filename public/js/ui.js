@@ -341,6 +341,8 @@ const RT_DOC = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], 
 // Details that fill in by themselves ("smart fields") show in an editor as a named chip, never as {{code}}. The saved text still
 // holds the code, so nothing about sending changes: mfHtml draws the chips, rtText writes the code back.
 const MF_NAME = { 'client.firstName': "Client's first name", 'client.name': "Client's full name", 'partner.firstName': "Partner's first name", 'partner.name': "Partner's full name", 'client.names': 'Both names', 'event.date': 'Event date', 'event.venue': 'Location', 'date.check': 'Is the date open', 'studio.name': 'Your studio name', 'studio.owner': 'Your name', 'studio.email': 'Your email', 'studio.phone': 'Your phone', 'package.name': 'Package name', 'package.price': 'Package price', 'package.details': 'What the package includes', 'invoice.total': 'Invoice total', 'invoice.balance': 'Balance left', 'invoice.nextDue': 'Next payment date', 'invoice.nextAmount': 'Next payment amount', 'payment.schedule': 'Payment schedule', 'portal.link': 'Their private link', 'scheduler.link': 'Your booking link', today: "Today's date" };
+// Text with smart fields shown as their plain names, never as {{codes}}: for anywhere a step or template is only being read.
+const mfWords = t => esc(t).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, k) => (MF_NAME[k] ? `<span class="mf">${esc(MF_NAME[k])}</span>` : m));
 const mfChip = f => `<span class="mf" contenteditable="false" data-f="${esc(f)}" title="Fills in by itself for each client">${esc(MF_NAME[f] || f)}</span>`;
 const mfHtml = html => String(html).split(/(<[^>]*>)/).map(part => (part.charAt(0) === '<' ? part : part.replace(/\{\{\s*([A-Za-z][\w.]*)\s*\}\}/g, (m, f) => mfChip(f)))).join('');
 // A one-line box (an email subject) that shows chips too. The real value lives in the hidden input beside it.
@@ -438,7 +440,7 @@ function searchAll(q) {
   lim(S.contracts.filter(c => proj(c.projectId) && has(c.title)), 3).forEach(c => add('Contract', c.title, pn(c.projectId), 'project-' + c.projectId, 'files'));
   lim(S.proposals.filter(x => proj(x.projectId) && has(x.title)), 2).forEach(x => add('Proposal', x.title, pn(x.projectId), 'project-' + x.projectId, 'files'));
   lim(S.projects.filter(p => (p.activity || []).some(a => a.kind === 'note' && has(a.text))), 2).forEach(p => add('Note', p.name, cut(p.activity.find(a => a.kind === 'note' && has(a.text)).text), 'project-' + p.id));
-  lim(stagesOn().filter(st => has(st.name)), 2).forEach(st => add('Stage', st.name, activeProjects().filter(p => p.stage === st.id).length + ' in this stage', 'pipeline'));
+  lim((typeof stagesShown === 'function' ? stagesShown() : stagesOn()).filter(st => has(st.name)), 2).forEach(st => add('Stage', st.name, activeProjects().filter(p => p.stage === st.id).length + ' in this stage', 'pipeline'));
   navNow().forEach(sec => sec[2].forEach(([r, l]) => { if (has(l) && out.length < 16) add('Page', l, sec[1], r); }));
   return out.slice(0, 16).join('');
 }

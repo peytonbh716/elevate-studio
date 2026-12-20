@@ -173,7 +173,25 @@ function otherSetup(s) {
   return s;
 }
 
+const SAMPLE_KEYS = ['contacts', 'projects', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time'];
+const SAMPLE_TASKS = ['Order heirloom album proofs for Stella & Reid', 'Renew equipment insurance', 'Send Sofia & Marcus the pricing guide before the call', 'Cull Ruby & Cal ceremony cards'];
+const SAMPLE_VENDORS = ['Gallery hosting', 'Meta ads', 'Jordan Pike: Lawson wedding', 'Fuel and parking, Gray TN', 'Casey Lind: Vaughn gallery', '85mm f/1.4 lens', 'Album lab: Quinn 10x10', 'Editing suite, annual', 'Jordan Pike: Quinn wedding', 'Liability policy', 'Lighting workshop'];
+/* Takes the sample clients out and leaves everything the owner added. Every sample record is marked when it is made. Samples
+   loaded by an older version carry no mark, so those are recognised as the sample people themselves: an example.com address
+   with one of the sample phone numbers, the things attached to them, and the sample tasks and expenses by name. */
+function clearSamples() {
+  const marked = SAMPLE_KEYS.some(k => (S[k] || []).some(x => x && x.sample));
+  const oldC = c => /@example\.com$/i.test(c.email || '') && /^\(423\) 555-01\d\d$/.test(c.phone || '');
+  const cIds = new Set(S.contacts.filter(c => (marked ? c.sample : oldC(c))).map(c => c.id));
+  const pIds = new Set(S.projects.filter(p => (marked ? p.sample : cIds.has(p.contactId))).map(p => p.id));
+  const gone = (k, x) => !!x.sample || (!!x.projectId && pIds.has(x.projectId)) || (!marked && !x.projectId && ((k === 'tasks' && SAMPLE_TASKS.includes(x.title)) || (k === 'expenses' && SAMPLE_VENDORS.includes(x.vendor))));
+  SAMPLE_KEYS.forEach(k => { if (k === 'projects') S.projects = S.projects.filter(p => !pIds.has(p.id)); else if (k !== 'contacts') S[k] = (S[k] || []).filter(x => !gone(k, x)); });
+  S.contacts = S.contacts.filter(c => !cIds.has(c.id) || S.projects.some(p => p.contactId === c.id));   // a sample person the owner has since given a project of their own stays
+  S.settings.team = S.settings.team.filter(t => !/@example\.com$/.test(t.email || '')); S.projects.forEach(p => { p.team = (p.team || []).filter(id => S.settings.team.some(t => t.id === id)); });
+  S.settings.meta.sample = false; return pIds.size;
+}
 function addSampleClients() {
+  const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); });
   const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString();
   const noon = ds => new Date(pd(ds).getTime() + 12 * 36e5).toISOString();
   S.settings.meta.sample = true;
@@ -246,4 +264,5 @@ function addSampleClients() {
     .forEach(([d, cat, vendor, amount]) => S.expenses.push({ id: uid('x'), date: addDays(today(), -d), category: cat, vendor, amount, projectId: '', notes: '' }));
   [[b8.id, 2, 45, 'Timeline planning call'], [b8.id, 6, 30, 'Venue walkthrough notes']].forEach(([pid, d, m, note]) => S.time.push({ id: uid('tm'), projectId: pid, date: addDays(today(), -d), minutes: m, note }));
   S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts)));
+  SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
 }

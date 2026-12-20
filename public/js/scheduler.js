@@ -30,7 +30,7 @@ VIEWS.scheduler = () => {
   const past = S.appts.filter(a => a.status === 'confirmed' && a.start.slice(0, 10) < td).sort((a, b) => b.start.localeCompare(a.start)).slice(0, 12);
   const card = t => {
     const link = etLink(t), open = t.kind === 'mini' ? bkDays(t) : null;
-    return `<div class="card et ${t.off ? 'off' : ''}" data-et="${t.id}"><div class="card-head"><h3>${esc(t.name)}${paused && !t.off ? ' <span class="pill warn">Paused</span>' : ''}</h3><label class="check small"><input type="checkbox" data-chg="et.toggle" data-id="${t.id}" ${t.off ? '' : 'checked'} aria-label="${esc(t.name)} can be booked"><span>${t.off ? 'Off' : 'On'}</span></label></div>
+    return `<div class="card et ${t.off ? 'off' : ''}" data-et="${t.id}"><div class="card-head"><h3>${esc(t.name)}</h3><label class="check small"><input type="checkbox" data-chg="et.toggle" data-id="${t.id}" ${t.off ? '' : 'checked'} aria-label="${esc(t.name)} can be booked"><span>${t.off ? 'Off' : paused ? 'On, once your hours are set' : 'On'}</span></label></div>
       <p class="small muted">${esc(etSummary(t))}${t.secret ? ' · Link only' : ''}</p>
       ${open ? `<p class="small ${open.length ? 'muted' : ''}" ${open.length ? '' : 'style="color:var(--warn)"'}>${open.length ? `${open.length} date${open.length === 1 ? '' : 's'} with open times, next ${esc(fmtD(open[0]))}` : 'No open dates. Add a date so clients can book.'}</p>` : ''}
       ${link ? `<p class="small et-link">${esc(link.replace(/^https?:\/\//, ''))}</p>` : ''}
