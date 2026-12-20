@@ -43,6 +43,16 @@ function upsertContact(d) {
   else { if (d.phone && !c.phone) c.phone = d.phone; if (d.partnerName && !c.partnerName) c.partnerName = d.partnerName; }
   return c;
 }
+/* What a stage means, whatever it is called. Reports, automatic moves and the Lost column go by this, not by the name. */
+const STAGE_ROLES = [['lead', 'Lead'], ['call', 'Call booked'], ['taken', 'Call taken'], ['noshow', 'No-show'], ['cancelled', 'Cancelled'], ['resched', 'Rescheduled'], ['followup', 'Follow up'], ['won', 'Closed'], ['lost', 'Lost']];
+// A first guess at what a stage means from its name, for stages made before types existed and for imports. The owner can change it.
+function roleGuess(name, kind) { const k = String(name || '').toLowerCase(); return kind && kind !== 'lead' ? 'won' : /lost|dead|not a fit|unqualified/.test(k) ? 'lost' : /no.?show/.test(k) ? 'noshow' : /cancel/.test(k) ? 'cancelled' : /resched/.test(k) ? 'resched' : /follow/.test(k) ? 'followup' : /taken|showed|attended|held|completed call/.test(k) ? 'taken' : /call|meeting|consult|demo|appointment|booked/.test(k) ? 'call' : /won|closed|client|customer|signed up/.test(k) ? 'won' : 'lead'; }
+/* Where a new lead starts. A business that runs on one pipeline of its own, with nobody left in the standard one, starts leads there,
+   and the standard pipelines drop out of sight. The owner can also say so outright (meta.homePipe). */
+function homePipe() {
+  const ps = S.settings.pipelines || [], m = S.settings.meta || {}; if (m.homePipe === 'main') return null; const set = ps.find(x => x.id === m.homePipe); if (set) return set;
+  const own = ps.filter(x => x.own); return own.length === 1 && S.projects.length > 0 && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
+}
 function createLead(d, opt = {}) {
   const c = upsertContact(d);
   const p = {
@@ -51,6 +61,7 @@ function createLead(d, opt = {}) {
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
+  if (!opt.silent) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
   S.projects.push(p);
   log(p, 'lead', `New inquiry via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
@@ -62,6 +73,8 @@ function pipeStageFor(p, id) {
   const pl = (S.settings.pipelines || []).find(x => x.id === p.pipe); if (!pl) return id;
   const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.length || mine.some(s => s.id === id)) return id;
   // The standard moves find the pipeline's own stage by what its name says: a booked call, a missed one, a proposal, a signature.
+  const ROLE = { consult: ['call'], noshow: ['noshow', 'cancelled'], showed: ['taken'], responded: ['followup'] }[id];
+  if (mine.some(s => s.role)) { for (const r of ROLE || []) { const hit = mine.find(s => s.role === r); if (hit) return hit.id; } if (ROLE) return p.stage; }   // the owner said what each stage means: go by that
   const NAME = { consult: /call|meeting|consult|demo|appointment/, noshow: /no.?show|cancel/, responded: /contact|replied|respond|engaged|follow/, proposal: /proposal|offer|quote/, signed: /sign|contract|agreement/ }, re = NAME[id];
   if (re) { const hit = mine.find(s => s.kind === 'lead' && re.test(String(s.name).toLowerCase()) && !(id === 'consult' && NAME.noshow.test(String(s.name).toLowerCase()))); return hit ? hit.id : p.stage; }
   const want = (S.settings.stages.find(s => s.id === id) || {}).kind, alt = want && want !== 'lead' ? mine.find(s => s.kind === want) || mine.find(s => s.kind !== 'lead') : null;
@@ -70,6 +83,7 @@ function pipeStageFor(p, id) {
 function setStage(p, id, opt = {}) {
   if (opt.auto && !opt.step && (S.settings.pipelines || []).some(x => x.id === p.pipe && x.auto === false)) return;   // this pipeline is moved by hand only
   id = pipeStageFor(p, id);
+  if (stageIdx(id) >= 0 && stage(id).role === 'lost') { if (p.status !== 'lost') markLost(p, ''); p.stage = id; p.stageAt = opt.ts || nowISO(); return; }   // the Lost column: marked lost, nothing else fires
   if (p.stage === id || stageIdx(id) < 0 || stage(id).off) return;   // a step the studio switched off is skipped
   const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id);
   const st = stage(id);
@@ -81,8 +95,9 @@ function setStage(p, id, opt = {}) {
    moving them on from "Call booked" to a later stage means the call happened. */
 function stageCallOutcome(p, from, to) {
   const td = today(), a = S.appts.filter(x => x.projectId === p.id && x.status !== 'cancelled' && !x.outcome && x.start.slice(0, 10) <= td).sort((x, y) => y.start.localeCompare(x.start))[0]; if (!a) return;
-  if (to === 'noshow') a.outcome = 'noshow';
-  else if ((from === 'consult' || from === 'noshow') && stageIdx(to) > stageIdx('consult')) a.outcome = 'showed';
+  const rf = (S.settings.stages.find(s => s.id === from) || {}).role, rt = (S.settings.stages.find(s => s.id === to) || {}).role;
+  if (to === 'noshow' || rt === 'noshow' || rt === 'cancelled') a.outcome = 'noshow';
+  else if (rt ? ['taken', 'followup', 'won'].includes(rt) && (!rf || ['call', 'noshow', 'resched', 'cancelled', 'lead'].includes(rf)) : (from === 'consult' || from === 'noshow') && stageIdx(to) > stageIdx('consult')) a.outcome = 'showed';
 }
 /* Studios set up before this stage existed get it added once, right after "Call booked". */
 function ensureStages() {

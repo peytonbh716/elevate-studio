@@ -268,12 +268,12 @@ const pvSort = pipeSort;
 CHG['pipe.set'] = (v, d) => { S.settings.meta[d.k] = v; save(); render(); };
 const PIPE = {
   board: (list, sts) => `<div class="kanban">${sts.map(st => {
-    let ps = pipeSort(st, list.filter(p => p.stage === st.id));
+    let ps = pipeSort(st, list.filter(p => pipeCol(p) === st.id));
     const total = ps.reduce((s, p) => s + projMoney(p).total, 0), lim = st.kind === 'done' ? 4 : 40, more = ps.length > lim ? ps.length - lim : 0; if (more) ps = ps.slice(0, lim);
     return `<div class="kcol" data-stage="${st.id}"><div class="kcol-head"><button type="button" class="kcol-name" data-act="${pipeNow().fixed ? 'pipe.stageAt' : 'pipe.edit'}" data-id="${pipeNow().fixed ? st.id : pipeNow().id}" title="Rename or change this stage"><b>${esc(st.name)}</b></button><span>${ps.length + more} · ${money(total)}</span></div>${ps.map(leadCard).join('') || '<div class="small muted" style="padding:6px 2px">None</div>'}${more ? (st.kind === 'done' ? `<button class="btn sm ghost block" data-act="pipe.view" data-v="clients">${more} more in the table</button>` : `<button class="btn sm ghost block" data-act="pipe.stageAll" data-id="${st.id}">See all ${ps.length + more} in a list</button>`) : ''}</div>`;
   }).join('')}${pipeNow().booked ? '' : pipeNow().fixed ? '<button type="button" class="kcol kcol-add" data-act="stg.add" data-open="1"><b>+ Add a stage</b><span class="small muted">Rename, reorder or remove stages</span></button>' : `<button type="button" class="kcol kcol-add" data-act="pipe.edit" data-id="${pipeNow().id}"><b>+ Add a stage</b><span class="small muted">Rename or remove this pipeline's stages</span></button>`}</div>`,
   /* Every stage as a short list, one under the other. */
-  list: (list, sts) => sts.map(st => { const ps = pvSort(st, list.filter(p => p.stage === st.id)); return `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>${esc(st.name)}</h2><span class="small muted">${ps.length} · ${money(ps.reduce((s, p) => s + projMoney(p).total, 0))}</span></div>${ps.length ? `<div class="list">${ps.map(p => { const mm = projMoney(p); return `<div class="item click" data-act="go" data-to="project-${p.id}"><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}${p.venue ? ' · ' + esc(p.venue) : ''}</div></div><span class="num small">${mm.total ? money(mm.total) : ''}</span></div>`; }).join('')}</div>` : '<p class="small muted">None</p>'}</div>`; }).join(''),
+  list: (list, sts) => sts.map(st => { const ps = pvSort(st, list.filter(p => pipeCol(p) === st.id)); return `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>${esc(st.name)}</h2><span class="small muted">${ps.length} · ${money(ps.reduce((s, p) => s + projMoney(p).total, 0))}</span></div>${ps.length ? `<div class="list">${ps.map(p => { const mm = projMoney(p); return `<div class="item click" data-act="go" data-to="project-${p.id}"><div class="grow"><b>${esc(coupleName(contactOf(p)))}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}${p.venue ? ' · ' + esc(p.venue) : ''}</div></div><span class="num small">${mm.total ? money(mm.total) : ''}</span></div>`; }).join('')}</div>` : '<p class="small muted">None</p>'}</div>`; }).join(''),
   /* How many made it at least this far, stage by stage, so the drop-off is easy to see. */
   funnel: (list, all) => { const sts = all.filter(st => !st.side), at = sts.map(st => list.filter(p => p.stage === st.id)), reach = sts.map((st, i) => at.slice(i).reduce((n, x) => n + x.length, 0)), top = Math.max(1, reach[0]), open = V.f.funnel;
     return `<div class="card"><div class="funnel">${sts.map((st, i) => `<button class="fn-row ${open === st.id ? 'on' : ''}" data-act="pipe.funnel" data-id="${st.id}" aria-expanded="${open === st.id}"><span class="fn-name">${esc(st.name)}</span><span class="fn-track"><span class="fn-bar" style="width:${Math.max(4, Math.round(reach[i] / top * 100))}%"></span></span><span class="fn-num"><b>${reach[i]}</b><em class="small muted">${i && reach[i - 1] ? Math.round(reach[i] / reach[i - 1] * 100) + '% of the stage before' : 'reached this stage'}</em></span></button>${open === st.id ? `<div class="fn-open">${at[i].length ? at[i].map(p => `<a href="#project-${p.id}" data-act="go" data-to="project-${p.id}" class="chip">${esc(coupleName(contactOf(p)))}</a>`).join('') : '<span class="small muted">Nobody is in this stage right now.</span>'}</div>` : ''}`).join('')}</div>
@@ -291,7 +291,13 @@ const PIPE = {
 };
 /* A pipeline is a saved way of looking at the same projects: which stages it shows, and optionally which project types
    or team member. "Main" and "Booked" are always there; a studio can add its own. */
-function pipesNow() { return [{ id: 'main', name: 'Main', fixed: true }, { id: 'booked', name: 'Booked', fixed: true, booked: true }].concat(S.settings.pipelines || []); }
+function pipesNow() {
+  const own = S.settings.pipelines || [], hp = typeof homePipe === 'function' ? homePipe() : null;
+  // One pipeline is enough: once new leads start in a pipeline of your own and nobody is left in the standard one, Main and Booked go away.
+  const std = !hp || S.projects.some(p => !p.pipe || !own.some(x => x.id === p.pipe));
+  return (std ? [{ id: 'main', name: 'Main', fixed: true }, { id: 'booked', name: 'Booked', fixed: true, booked: true }] : []).concat(own);
+}
+const pipeCol = p => (p.status === 'lost' && V.lostCol ? V.lostCol : p.stage);   // lost leads sit in the pipeline's Lost column, when it has one
 // Which projects a pipeline shows. A lead a form sent to one pipeline shows there and not in the others (Booked still shows every booked client).
 function inPipe(p, pl) {
   if (pl.booked) return true; const own = p.pipe && (S.settings.pipelines || []).some(x => x.id === p.pipe) ? p.pipe : '';
@@ -310,25 +316,27 @@ function stagesIn(pl) {
 }
 function pipeStages(pl) { return stagesIn(pl); }
 const pipeFirst = pl => stagesIn(pl).find(st => st.kind === 'lead') || stagesIn(pl)[0];
-ACT['pipe.clear'] = () => { const m = S.settings.meta; m.pipePeriod = 'all'; m.pipeSort = 'auto'; V.f.src = ''; commit(); };
+ACT['pipe.clear'] = () => { const m = S.settings.meta; m.pipePeriod = 'all'; m.pipeSort = 'auto'; m.pipeDate = 'created'; V.f.src = ''; commit(); };
 VIEWS.pipeline = () => {
   const f = V.f, pl = pipeNow(), sts = pipeStages(pl), ids = new Set(sts.map(st => st.id));
   const m = S.settings.meta, per = m.pipePeriod || 'all', dk = m.pipeDate || 'created', [from, to] = periodRange(per), inTime = p => { if (per === 'all') return true; const d = dayOf(pipeDateOf(p, dk)); return !!d && d >= from && d < to; };
-  const list = activeProjects().filter(p => ids.has(p.stage) && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl));
+  const lostSt = sts.find(st => st.role === 'lost'); V.lostCol = lostSt ? lostSt.id : '';
+  const list = activeProjects().filter(p => ids.has(p.stage) && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl)).concat(lostSt ? S.projects.filter(p => p.status === 'lost' && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl)) : []);
   const lost = S.projects.filter(p => p.status === 'lost').length, view = PIPE[S.settings.meta.pipeView] ? S.settings.meta.pipeView : 'board';
   // One button opens the filters and the board's settings; the page itself shows only the pipelines and the board.
-  const all = activeProjects().filter(p => ids.has(p.stage)).length, sort = m.pipeSort || 'auto', on = (per !== 'all' ? 1 : 0) + (f.src ? 1 : 0) + (sort !== 'auto' ? 1 : 0), open = typeof document !== 'undefined' && document.body.classList.contains('tools-open'), many = pipesNow().length > 1;
+  const all = activeProjects().filter(p => ids.has(p.stage) && inPipe(p, pl)).length + (lostSt ? list.filter(p => p.status === 'lost').length : 0), sort = m.pipeSort || 'auto', on = (per !== 'all' ? 1 : 0) + (f.src ? 1 : 0) + (sort !== 'auto' ? 1 : 0), more = (f.src ? 1 : 0) + (dk !== 'created' ? 1 : 0), open = typeof document !== 'undefined' && document.body.classList.contains('tools-open'), many = pipesNow().length > 1;
   const count = `<span class="small muted" id="pipe-count">${on || list.length !== all ? `${list.length} of ${all} shown` : `${all} in this pipeline`}</span>`;
-  const filt = `<button class="btn sm${on ? ' has-on' : ''}" data-act="ui.tools" data-label="Filters${on ? ' · ' + on : ''}" id="pipe-tools">${open ? 'Hide filters' : 'Filters' + (on ? ' · ' + on : '')}</button>`;
+  const filt = `<button class="btn sm${more ? ' has-on' : ''}" data-act="ui.tools" data-label="More${more ? ' · ' + more : ''}" id="pipe-tools">${open ? 'Less' : 'More' + (more ? ' · ' + more : '')}</button>`;
+  // The two things people change all day, which dates and what order, sit on the page. Everything else is one press away under More.
+  const quick = `<select class="inp pipe-q" data-chg="pipe.set" data-k="pipePeriod" id="pipe-period" aria-label="Date range">${opts(PERIODS, per)}</select><select class="inp pipe-q" data-chg="pipe.set" data-k="pipeSort" id="pipe-sort" aria-label="Sort each stage">${opts(PIPE_SORTS, sort)}</select>`;
   // Top row: the title, with the section's pages on the right. Second row: the pipelines, a way to add one, and Filters beside them.
   return `<div class="page-head pipe-head"><h1>Pipeline</h1><!--subnav--></div>
-  <div class="row pipe-tabs"><div class="seg" role="tablist" aria-label="Pipelines">${pipesNow().map(x => `<button role="tab" aria-selected="${x.id === pl.id}" class="${x.id === pl.id ? 'on' : ''}" data-act="pipe.pick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><button class="btn sm ghost" data-act="pipe.edit" data-id="" id="pipe-new">+ New pipeline</button><span class="pipe-sep" aria-hidden="true"></span>${pl.fixed ? '<button class="btn sm" data-act="pipe.stages" id="pipe-stages">Edit stages</button>' : `<button class="btn sm" data-act="pipe.edit" data-id="${pl.id}" id="pipe-stages">Edit stages and pipeline</button>`}${typeof cardPicker === 'function' ? '<button class="btn sm" data-act="pipe.cards" id="pipe-cards">Card details</button>' : ''}${filt}${on && !open ? '<button class="btn sm ghost" data-act="pipe.clear">Clear filters</button>' : ''}${count}</div>
-  <div class="card pipe-tools"><div class="row pipe-filters"><label class="row nowrap"><span class="small muted">Show</span><select class="inp" data-chg="pipe.set" data-k="pipePeriod" id="pipe-period" aria-label="Time frame">${opts(PERIODS, per)}</select></label>
-    <label class="row nowrap"><span class="small muted">by</span><select class="inp" data-chg="pipe.set" data-k="pipeDate" id="pipe-date" aria-label="Which date">${opts(PIPE_DATES, dk)}</select></label>
-    <label class="row nowrap"><span class="small muted">Sort</span><select class="inp" data-chg="pipe.set" data-k="pipeSort" id="pipe-sort" aria-label="Sort each stage">${opts(PIPE_SORTS, sort)}</select></label>
+  <div class="row pipe-tabs">${many ? `<div class="seg" role="tablist" aria-label="Pipelines">${pipesNow().map(x => `<button role="tab" aria-selected="${x.id === pl.id}" class="${x.id === pl.id ? 'on' : ''}" data-act="pipe.pick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><button class="btn sm ghost" data-act="pipe.edit" data-id="" id="pipe-new" title="New pipeline" aria-label="New pipeline">+</button><span class="pipe-sep" aria-hidden="true"></span>` : ''}${quick}${pl.fixed ? (pl.booked ? '' : '<button class="btn sm" data-act="pipe.stages" id="pipe-stages">Edit stages</button>') : `<button class="btn sm" data-act="pipe.edit" data-id="${pl.id}" id="pipe-stages">Edit pipeline</button>`}${filt}${on ? '<button class="btn sm ghost" data-act="pipe.clear">Clear</button>' : ''}${count}</div>
+  <div class="card pipe-tools"><div class="row pipe-filters">
+    <label class="row nowrap"><span class="small muted">Date range goes by</span><select class="inp" data-chg="pipe.set" data-k="pipeDate" id="pipe-date" aria-label="Which date">${opts(PIPE_DATES, dk)}</select></label>
     <label class="row nowrap"><span class="small muted">Source</span><select class="inp" style="width:auto" data-chg="pipe.filter" data-k="src" aria-label="Filter by source"><option value="">All sources</option>${opts(S.settings.sources, f.src)}</select></label>
-    ${on ? '<button class="btn sm ghost" data-act="pipe.clear">Clear filters</button>' : ''}</div>
-    <div class="row pipe-actions"><label class="row nowrap" style="gap:8px"><span class="small muted">View</span><select class="inp" style="width:auto" data-chg="pipe.look" id="pipe-view" aria-label="Pipeline view">${opts(PIPE_VIEWS.concat([['table', 'Table']]), view)}</select></label>${lost ? `<button class="btn sm" data-act="pipe.view" data-v="lost">Lost (${lost})</button>` : ''}</div></div>
+    </div>
+    <div class="row pipe-actions">${typeof cardPicker === 'function' ? '<button class="btn sm" data-act="pipe.cards" id="pipe-cards">What cards show</button>' : ''}${many ? '' : '<button class="btn sm" data-act="pipe.edit" data-id="" id="pipe-new">+ New pipeline</button>'}<label class="row nowrap" style="gap:8px"><span class="small muted">View</span><select class="inp" style="width:auto" data-chg="pipe.look" id="pipe-view" aria-label="Pipeline view">${opts(PIPE_VIEWS.concat([['table', 'Table']]), view)}</select></label>${lost && !lostSt ? `<button class="btn sm" data-act="pipe.view" data-v="lost">Lost (${lost})</button>` : ''}</div></div>
   ${PIPE[view](list, sts)}`;
 };
 ACT['pipe.pick'] = d => { S.settings.meta.pipe = d.id; save(); render(); };
@@ -354,35 +362,40 @@ function stgAgain(focus) { if (typeof document === 'undefined') return; const f 
 ACT['pipe.stageAt'] = d => { const i = S.settings.stages.findIndex(x => x.id === d.id); ACT['pipe.stages']({ focus: i < 0 ? null : i }); };
 // One window makes a pipeline: its name and its own list of stages. Renaming a stage here changes it in this pipeline only.
 let PLD = null;
-function pdRead() { const f = document.getElementById('pd-form'); if (!f || !PLD) return; PLD.name = f.querySelector('[name="name"]').value; PLD.rows.forEach((r, i) => { const n = f.querySelector(`[name="pn_${i}"]`), c = f.querySelector(`[name="po_${i}"]`); if (n) r.name = n.value; if (c) r.on = c.checked; });
-  const own = f.querySelector('[name="own"]'); PLD.own = own ? own.checked : PLD.own; const au = f.querySelector('[name="auto"]'); if (au) PLD.auto = au.checked; const tm = f.querySelector('[name="team"]'); if (tm) PLD.team = tm.value; PLD.types = [...f.querySelectorAll('[data-ty]')].filter(x => x.checked).map(x => x.value); PLD.more = !!(f.querySelector('.pd-more') || {}).open; }
+function pdRead() { const f = document.getElementById('pd-form'); if (!f || !PLD) return; PLD.name = f.querySelector('[name="name"]').value; PLD.rows.forEach((r, i) => { const n = f.querySelector(`[name="pn_${i}"]`), c = f.querySelector(`[name="po_${i}"]`); const rl = f.querySelector(`[name="pr_${i}"]`); if (n) r.name = n.value; if (c) r.on = c.checked; if (rl) r.role = rl.value; });
+  const own = f.querySelector('[name="own"]'); PLD.own = own ? own.checked : PLD.own; const au = f.querySelector('[name="auto"]'); if (au) PLD.auto = au.checked; const hm = f.querySelector('[name="home"]'); if (hm) PLD.home = hm.checked; const tm = f.querySelector('[name="team"]'); if (tm) PLD.team = tm.value; PLD.types = [...f.querySelectorAll('[data-ty]')].filter(x => x.checked).map(x => x.value); PLD.more = !!(f.querySelector('.pd-more') || {}).open; }
 function pdDraw(focus) {
   const types = Array.from(new Set(PROJECT_TYPES.concat(S.projects.map(p => p.type).filter(Boolean)))), n = id => (id && PLD.id ? S.projects.filter(p => p.stage === id && p.status !== 'lost' && p.pipe === PLD.id).length : 0);
-  const row = (r, i) => `<div class="stg-row pd-row${r.on ? '' : ' off'}">${r.mine ? '<span class="pd-tick" aria-hidden="true"></span>' : `<label class="check pd-tick"><input type="checkbox" name="po_${i}" data-chg="pd.on" ${r.on ? 'checked' : ''} aria-label="Use ${esc(r.name)} in this pipeline"><span></span></label>`}
+  // A pipeline of its own shows only its own stages. Each one says what it means, so reports and automatic moves never have to guess from a name.
+  const row = (r, i) => (PLD.own && !r.mine && !r.on ? '' : `<div class="stg-row pd-row${r.on ? '' : ' off'}">${r.mine ? '' : `<label class="check pd-tick"><input type="checkbox" name="po_${i}" data-chg="pd.on" ${r.on ? 'checked' : ''} aria-label="Use ${esc(r.name)} in this pipeline"><span></span></label>`}
       <input class="inp" name="pn_${i}" id="pd-n${i}" value="${esc(r.name)}" maxlength="40" aria-label="Stage ${i + 1} name" ${r.on ? 'required' : ''}>
-      <span class="small muted stg-n">${r.mine ? 'Only in this pipeline' : STG_KIND[r.kind] || 'Lead'}${n(r.id) ? ' · ' + n(r.id) + ' in it' : ''}</span>
-      ${r.mine ? `<button type="button" class="btn sm ghost danger" data-act="pd.rm" data-i="${i}">Delete</button>` : ''}</div>
-    <button type="button" class="stg-add" data-act="pd.add" data-at="${i + 1}" aria-label="Add a stage after ${esc(r.name)}"><span>+ Add a stage here</span></button>`;
-  openModal(PLD.id ? 'Edit pipeline' : 'New pipeline', `<form data-form="pipe.save" id="pd-form" class="stack tight"><p class="small muted">A pipeline is its own board with its own stages, for a different kind of work. Leads you add while it is open, and leads a form sends to it, show only here.</p>
-    <div class="fgrid">${fld('Name', 'name', PLD.name, { req: 1, full: 1, attrs: 'placeholder="For example: Elopements" maxlength="30"' })}</div>
-    <h4 style="margin:8px 0 0">Stages</h4><p class="small muted">Type over a name to rename it in this pipeline. Untick a stage you do not need. Add your own anywhere.</p>
+      ${r.mine ? `<select class="inp pd-role" name="pr_${i}" aria-label="What this stage means">${opts(STAGE_ROLES, r.role || 'lead')}</select>` : `<span class="small muted stg-n">${STG_KIND[r.kind] || 'Lead'}</span>`}
+      <span class="small muted stg-n pd-n">${n(r.id) ? n(r.id) + ' in it' : ''}</span>
+      ${r.mine ? `<button type="button" class="btn sm ghost danger" data-act="pd.rm" data-i="${i}" aria-label="Delete ${esc(r.name)}">Delete</button>` : ''}</div>
+    <button type="button" class="stg-add" data-act="pd.add" data-at="${i + 1}" aria-label="Add a stage after ${esc(r.name)}"><span>+ Add a stage here</span></button>`);
+  openModal(PLD.id ? 'Edit pipeline' : 'New pipeline', `<form data-form="pipe.save" id="pd-form" class="stack tight">
+    <div class="fgrid">${fld('Name', 'name', PLD.name, { req: 1, full: 1, attrs: 'placeholder="For example: Sales" maxlength="30"' })}</div>
+    <p class="small muted" style="margin-top:6px">Your stages, in order. Name each one and pick what it means. Reports and automatic moves go by the meaning, so call them whatever you like.</p>
     <div class="stg-list">${PLD.rows.map(row).join('')}</div>
     <details class="pd-more" ${PLD.more ? 'open' : ''}><summary>More options</summary><div class="stack tight" style="margin-top:10px">
+      <label class="check"><input type="checkbox" name="home" ${PLD.home ? 'checked' : ''}><span>New leads start in this pipeline</span></label>
       <label class="check"><input type="checkbox" name="auto" ${PLD.auto === false ? '' : 'checked'}><span>Move leads along by themselves when a call is booked, an agreement is signed or a payment comes in</span></label>
-      <label class="check"><input type="checkbox" name="own" data-chg="pd.own" ${PLD.own ? 'checked' : ''}><span>Keep this pipeline separate from Main</span></label>
-      ${PLD.own ? '' : `<p class="small muted">Leads in Main also show here. Narrow them by type${S.settings.team.length ? ' or by who they are assigned to' : ''}, or leave everything unticked to show them all.</p><div class="cz-checks">${types.map(t => `<label class="check"><input type="checkbox" data-ty value="${esc(t)}" ${PLD.types.includes(t) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>${S.settings.team.length ? `<div class="fgrid">${sel('Only projects assigned to', 'team', S.settings.team.map(t => [t.id, t.name]), PLD.team || '', { blank: 'Anyone' })}</div>` : ''}`}</div></details>
+      ${PLD.own ? '' : `<label class="check"><input type="checkbox" name="own" data-chg="pd.own"><span>Keep this pipeline separate from Main</span></label><p class="small muted">Leads in Main also show here. Narrow them by type${S.settings.team.length ? ' or by who they are assigned to' : ''}, or leave everything unticked to show them all.</p><div class="cz-checks">${types.map(t => `<label class="check"><input type="checkbox" data-ty value="${esc(t)}" ${PLD.types.includes(t) ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>${S.settings.team.length ? `<div class="fgrid">${sel('Only projects assigned to', 'team', S.settings.team.map(t => [t.id, t.name]), PLD.team || '', { blank: 'Anyone' })}</div>` : ''}`}</div></details>
     ${foot(PLD.id ? 'Save pipeline' : 'Add pipeline', PLD.id ? `<button type="button" class="btn danger" data-act="pipe.del" data-id="${PLD.id}">Delete pipeline</button>` : '')}</form>`, { noFocus: !!PLD.id || focus != null });
   if (focus != null) { const el = document.getElementById('pd-n' + focus); if (el) { el.focus(); el.select(); } }
 }
 ACT['pipe.edit'] = d => {
   const pl = (S.settings.pipelines || []).find(x => x.id === d.id) || null, legacy = pl && !pl.own;
-  PLD = { id: pl ? pl.id : '', name: pl ? pl.name : '', own: pl ? !!pl.own : true, types: pl ? (pl.types || []).slice() : [], team: pl ? pl.team || '' : '', auto: !pl || pl.auto !== false, more: !!legacy || !!(pl && pl.auto === false),
-    rows: stagesOn().filter(st => !st.only || (pl && st.only === pl.id)).map(st => ({ id: st.id, kind: st.kind, mine: !!st.only, name: (pl && pl.names && pl.names[st.id]) || st.name, base: st.name, on: st.only ? true : !pl || !(pl.stages || []).length || pl.stages.includes(st.id) })) };
+  const hp = typeof homePipe === 'function' ? homePipe() : null, START = [['New lead', 'lead'], ['Call booked', 'call'], ['Call taken', 'taken'], ['No-show', 'noshow'], ['Follow up', 'followup'], ['Closed', 'won'], ['Lost', 'lost']];
+  PLD = { id: pl ? pl.id : '', name: pl ? pl.name : '', own: pl ? !!pl.own : true, types: pl ? (pl.types || []).slice() : [], team: pl ? pl.team || '' : '', auto: !pl || pl.auto !== false, home: !!(pl && hp && hp.id === pl.id), more: !!legacy || !!(pl && pl.auto === false),
+    rows: stagesOn().filter(st => !st.only || (pl && st.only === pl.id)).map(st => ({ id: st.id, kind: st.kind, mine: !!st.only, role: st.only ? st.role || roleGuess(st.name, st.kind) : '', name: (pl && pl.names && pl.names[st.id]) || st.name, base: st.name, on: st.only ? true : !!pl && (!(pl.stages || []).length || pl.stages.includes(st.id)) }))
+      .concat(pl ? [] : START.map(([name, role]) => ({ id: '', kind: 'lead', mine: true, name, role, on: true }))) };
+  PLD.home0 = PLD.home;
   pdDraw();
 };
 CHG['pd.on'] = () => { pdRead(); pdDraw(); };
 CHG['pd.own'] = () => { pdRead(); PLD.more = true; pdDraw(); };
-ACT['pd.add'] = d => { pdRead(); if (S.settings.stages.length + PLD.rows.filter(r => !r.id).length >= 30) return toast('That is the most stages you can have. Remove one first.', 'bad'); const at = Math.max(1, Math.min(Number(d.at), PLD.rows.length)); PLD.rows.splice(at, 0, { id: '', kind: 'lead', mine: true, name: 'New stage', on: true }); pdDraw(at); };
+ACT['pd.add'] = d => { pdRead(); if (S.settings.stages.length + PLD.rows.filter(r => !r.id).length >= 30) return toast('That is the most stages you can have. Remove one first.', 'bad'); const at = Math.max(1, Math.min(Number(d.at), PLD.rows.length)); PLD.rows.splice(at, 0, { id: '', kind: 'lead', mine: true, name: 'New stage', role: 'lead', on: true }); pdDraw(at); };
 ACT['pd.rm'] = d => { pdRead(); const r = PLD.rows[Number(d.i)]; if (!r || !r.mine) return; PLD.gone = (PLD.gone || []).concat(r.id ? [r.id] : []); PLD.rows.splice(Number(d.i), 1); pdDraw(); };
 FORM['pipe.save'] = () => {
   pdRead(); const name = String(PLD.name).trim().slice(0, 30), live = PLD.rows.filter(r => r.on); if (!name) return toast('Give the pipeline a name.', 'bad');
@@ -393,22 +406,23 @@ FORM['pipe.save'] = () => {
   let after = 0; const names = {}, shown = [];
   PLD.rows.forEach(r => {
     const nm = String(r.name).trim().slice(0, 40);
-    if (r.mine && !r.id) { st.splice(after + 1, 0, { id: uid('st'), name: nm, kind: 'lead', custom: true, only: pl.id }); after++; return; }
+    if (r.mine && !r.id) { st.splice(after + 1, 0, { id: uid('st'), name: nm, kind: 'lead', custom: true, only: pl.id, role: r.role || 'lead' }); after++; return; }
     const i = st.findIndex(x => x.id === r.id); if (i < 0) return; after = i;
-    if (r.mine) { st[i].name = nm; return; }
+    if (r.mine) { st[i].name = nm; st[i].role = r.role || st[i].role || 'lead'; return; }
     if (r.on) { shown.push(r.id); if (nm && nm !== st[i].name) names[r.id] = nm; }
   });
   stgKinds();
   const all = stagesOn().filter(x => !x.only).map(x => x.id);
   Object.assign(pl, { name, stages: shown.length === all.length ? [] : shown.length ? shown : ['none'], names, own: !!PLD.own, auto: PLD.auto !== false, types: PLD.own ? [] : PLD.types, team: PLD.own ? '' : PLD.team || '' });
   const ok = new Set(stagesIn(pl).map(x => x.id)), first = pipeFirst(pl); S.projects.forEach(p => { if (p.pipe === pl.id && !ok.has(p.stage) && first) p.stage = first.id; });
+  if (PLD.home !== PLD.home0) S.settings.meta.homePipe = PLD.home ? pl.id : 'main';
   S.settings.meta.pipe = pl.id; PLD = null; closeModal(); toast('Pipeline saved'); commit();
 };
 ACT['pipe.del'] = d => {
   const st = S.settings.stages, first = (stagesOn().find(x => !x.only) || st[0]).id;
   S.projects.forEach(p => { if (p.pipe === d.id) { const x = st.find(y => y.id === p.stage); if (x && x.only === d.id) p.stage = first; delete p.pipe; } });
   S.settings.stages = st.filter(x => x.only !== d.id); S.forms.forEach(f => { if (f.pipe === d.id) delete f.pipe; });
-  S.settings.pipelines = (S.settings.pipelines || []).filter(x => x.id !== d.id); S.settings.meta.pipe = 'main'; PLD = null; closeModal(); toast('Pipeline deleted. Its leads are now in Main.'); commit();
+  S.settings.pipelines = (S.settings.pipelines || []).filter(x => x.id !== d.id); S.settings.meta.pipe = 'main'; if (S.settings.meta.homePipe === d.id) delete S.settings.meta.homePipe; PLD = null; closeModal(); toast('Pipeline deleted. Its leads are now in Main.'); commit();
 };
 CHG['pipe.look'] = v => { if (v === 'table') { V.lf.show = 'all'; V.lf.stage = ''; return go('leads'); } S.settings.meta.pipeView = v; save(); render(); };
 ACT['pipe.funnel'] = d => { V.f.funnel = V.f.funnel === d.id ? '' : d.id; render(); };
@@ -466,7 +480,7 @@ let dragId = null;
 document.addEventListener('dragstart', e => { const k = e.target.closest?.('.kcard'); if (!k) return; dragId = k.dataset.id; k.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) { } });
 document.addEventListener('dragend', e => { dragId = null; e.target.closest?.('.kcard')?.classList.remove('dragging'); document.querySelectorAll('.kcol.over').forEach(c => c.classList.remove('over')); });
 document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
-document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && p.stage !== c.dataset.stage) { const was = stage(p.stage).kind; setStage(p, c.dataset.stage); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && p.status !== 'lost'; if (!won) toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); const k = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (k) k.classList.add('landed'); if (won) win(p); } });
+document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && pipeCol(p) !== c.dataset.stage) { const was = stage(p.stage).kind, toLost = stage(c.dataset.stage).role === 'lost'; if (p.status === 'lost' && !toLost) { p.status = 'active'; log(p, 'stage', 'Reopened'); if (p.stage === c.dataset.stage) { toast(`${coupleName(contactOf(p))} is back in ${stage(p.stage).name}`); return commit(); } } setStage(p, c.dataset.stage); if (toLost) { toast(`${coupleName(contactOf(p))} marked lost`); return commit(); } const won = was === 'lead' && stage(p.stage).kind !== 'lead' && p.status !== 'lost'; if (!won) toast(`${coupleName(contactOf(p))} moved to ${stage(p.stage).name}`); commit(); const k = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (k) k.classList.add('landed'); if (won) win(p); } });
 
 /* new inquiry */
 ACT['lead.new'] = () => openModal('New lead', `<form data-form="lead.new" class="fgrid">
@@ -520,7 +534,7 @@ VIEWS.project = () => {
   <div class="tabs" role="tablist">${tabsNow().map(([k, l]) => `<button role="tab" aria-selected="${V.tab === k}" class="${V.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
   ${body}`;
 };
-CHG['proj.stage'] = (v, d) => { const p = proj(d.id), was = stage(p.stage).kind; setStage(p, v); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && p.status !== 'lost'; if (!won) toast('Moved to ' + stage(p.stage).name); commit(); if (won) win(p); };
+CHG['proj.stage'] = (v, d) => { const p = proj(d.id), was = stage(p.stage).kind; if (p.status === 'lost' && stage(v).role !== 'lost') { p.status = 'active'; log(p, 'stage', 'Reopened'); } setStage(p, v); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && p.status !== 'lost'; if (!won) toast('Moved to ' + stage(p.stage).name); commit(); if (won) win(p); };
 ACT['proj.more'] = d => { const p = proj(d.id); openModal(p.name, `<div class="stack"><button class="btn" data-act="proj.lost" data-id="${p.id}">Mark as lost</button><button class="btn" data-act="proj.wf" data-id="${p.id}">Start a workflow</button>${HOSTED && p.portalToken ? `<button class="btn" data-act="portal.relink" data-id="${p.id}">Replace the client's portal link</button>` : ''}<button class="btn danger" data-act="proj.delete" data-id="${p.id}">Delete this project</button></div>`, { noFocus: true }); };
 ACT['proj.lost'] = d => openModal('Mark as lost', `<form data-form="proj.lost"><input type="hidden" name="id" value="${d.id}">${sel('Reason', 'reason', ['Booked another photographer', 'Over budget', 'Date not available', 'Stopped replying', 'Event cancelled', 'Other'], '')}<p class="small muted" style="margin-top:8px">Running workflows for this project will stop.</p>${foot('Mark lost')}</form>`);
 FORM['proj.lost'] = v => { markLost(proj(v.id), v.reason); closeModal(); commit(); };

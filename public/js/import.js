@@ -119,7 +119,7 @@ function impFromJSON(j) {
   const recs = [], labels = [];
   const when = v => { const d = s(v); return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d) ? d.slice(0, 25) : impDate(d) ? impDate(d) + 'T12:00:00' : ''; }, hist = a => (Array.isArray(a) ? a : []).slice(0, 200).map(h => ({ ts: when(h && h.date), type: s(h && h.kind).toLowerCase().replace(/[^a-z ]/g, '').slice(0, 16) || 'note', text: s(h && h.text).slice(0, 600) })).filter(h => h.ts && h.text);
   // A file can bring its own pipeline: a name and its stages in order. Projects whose stage is one of those names land in it.
-  const pipe = j.pipeline && s(j.pipeline.name) && Array.isArray(j.pipeline.stages) ? { name: s(j.pipeline.name).slice(0, 30), stages: j.pipeline.stages.slice(0, 20).map(x => ({ name: s(x && x.name != null ? x.name : x).slice(0, 40), kind: x && (x.kind === 'booked' || x.kind === 'done') ? 'booked' : 'lead' })).filter(x => x.name) } : null;
+  const pipe = j.pipeline && s(j.pipeline.name) && Array.isArray(j.pipeline.stages) ? { name: s(j.pipeline.name).slice(0, 30), stages: j.pipeline.stages.slice(0, 20).map(x => ({ name: s(x && x.name != null ? x.name : x).slice(0, 40), kind: x && (x.kind === 'booked' || x.kind === 'done') ? 'booked' : 'lead', role: x && x.kind === 'lost' ? 'lost' : '' })).filter(x => x.name) } : null;
   (Array.isArray(j.projects) ? j.projects : []).slice(0, 5000).forEach(p => {
     const client = cl(p.client || p), own = pipe && pipe.stages.find(x => impKey(x.name) === impKey(p.stage)), st = own ? { stage: 'inquiry' } : impStage(p.stage) || { stage: 'inquiry' }; if (!client.name && !client.email) return;
     const fields = {}; if (p.fields && typeof p.fields === 'object') Object.keys(p.fields).slice(0, 30).forEach(k => { const v = s(p.fields[k]).slice(0, 500), l = s(k).slice(0, 40); if (l && v) { fields[l] = v; if (!labels.includes(l) && labels.length < 30) labels.push(l); } });
@@ -161,7 +161,7 @@ function impFromClose(leads, opt = {}) {
     const name = t(c.name) || t(l.display_name) || t(l.name), st = t(l.status_label), biz = t(l.display_name) || t(l.name);
     return { ref: t(l.id), history, tasks, client: { name, email: em(c), phone: ph(c) || (rung ? t(rung.remote_phone_formatted || rung.remote_phone) : ''), address: ad ? [ad.address_1, ad.address_2, ad.city, ad.state, ad.zipcode, ad.country].map(t).filter(Boolean).join(', ') : '' }, projectName: biz || name, type: opt.type || 'Other', stage: st, lost: lostName.includes(st), source: t(custom['Traffic Source'] || custom['Lead Source'] || custom['Source']) || '', created: day(l.date_created), booked: won ? day(won.date_won || won.date_created) : '', value: op && op.value ? Math.round(op.value) / 100 : 0, notes, fields };
   }).filter(x => x.client.name || x.client.email);
-  return { format: 'wedding-crm-import', version: 2, source: 'Close', pipeline: { name: opt.pipeline || 'Sales', stages: order.filter(n => !lostName.includes(n)).map(n => ({ name: n, kind: wonKind(n) ? 'booked' : 'lead' })) }, projects };
+  return { format: 'wedding-crm-import', version: 2, source: 'Close', pipeline: { name: opt.pipeline || 'Sales', stages: order.filter(n => !lostName.includes(n)).map(n => ({ name: n, kind: wonKind(n) ? 'booked' : 'lead' })).concat(lostName.slice(0, 1).map(n => ({ name: n, kind: 'lost' }))) }, projects };
 }
 
 /* One line of a lead's history in Close (a note, call, meeting, email or custom activity) as one line of history here.
@@ -218,7 +218,7 @@ function impPipeline(pipe, id) {
   if (!pl) { pl = { id: uid('pl'), name: pipe.name, own: true, stages: ['none'], names: {}, types: [], team: '', imp: id }; S.settings.pipelines.push(pl); made = true; }
   const ids = {}; st.filter(x => x.only === pl.id).forEach(x => { ids[impKey(x.name)] = x.id; });
   pipe.stages.forEach(x => { if (ids[impKey(x.name)] || st.length >= 40) return; const bk = st.findIndex(y => y.id === 'booked'), mine = st.map((y, i) => (y.only === pl.id && y.kind === x.kind ? i : -1)).filter(i => i >= 0).pop();
-    const at = mine != null ? mine + 1 : x.kind === 'booked' ? (bk < 0 ? st.length : bk + 1) : (bk < 0 ? st.length : bk), n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: pl.id, imp: id }; st.splice(at, 0, n); ids[impKey(x.name)] = n.id; });
+    const last = st.map((y, i) => (y.only === pl.id ? i : -1)).filter(i => i >= 0).pop(), at = x.role === 'lost' && last != null ? last + 1 : mine != null ? mine + 1 : x.kind === 'booked' ? (bk < 0 ? st.length : bk + 1) : (bk < 0 ? st.length : bk), n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: pl.id, imp: id, role: x.role || roleGuess(x.name, x.kind) }; st.splice(at, 0, n); ids[impKey(x.name)] = n.id; });
   return { pl, ids, made };
 }
 /* Your own fields the file names, made if they are missing. Returns field ids by label. */

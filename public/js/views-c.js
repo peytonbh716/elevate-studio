@@ -326,7 +326,7 @@ FORM['set.studio'] = v => { Object.assign(S.settings.studio, { name: v.name, own
 const STAGE_LOCK = { inquiry: 'Always the first stage', booked: 'Always in use' };
 function stgRead() { document.querySelectorAll('form[data-form="set.stages"] input[name="sname[]"]').forEach((el, i) => { if (el.value.trim() && S.settings.stages[i]) S.settings.stages[i].name = el.value.trim(); }); }
 // A step added by the studio counts as a lead step or a booked step depending on where it sits.
-function stgKinds() { S.settings.stages.forEach((x, i) => { if (x.custom) x.kind = i ? S.settings.stages[i - 1].kind === 'done' ? 'booked' : S.settings.stages[i - 1].kind : 'lead'; }); }
+function stgKinds() { S.settings.stages.forEach((x, i) => { if (x.custom) x.kind = x.role ? (x.role === 'won' ? 'booked' : 'lead') : i ? S.settings.stages[i - 1].kind === 'done' ? 'booked' : S.settings.stages[i - 1].kind : 'lead'; }); }
 // Clients sitting in a step that goes away move back to the nearest step still in use.
 function stgVacate(i) { const id = S.settings.stages[i].id; let j = i - 1; while (j > 0 && S.settings.stages[j].off) j--; const to = S.settings.stages[Math.max(0, j)].id; S.projects.forEach(p => { if (p.stage === id) p.stage = to; }); }
 FORM['set.stages'] = (v, f) => { stgRead(); if (f && f.id === 'stg-form') closeModal(); toast('Stages saved'); commit(); };
