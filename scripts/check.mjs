@@ -26,6 +26,9 @@ try {
   ok((await req('GET', '/api/signup-open')).json.open === false, 'sign-ups close after the first studio');
   let st = (await req('GET', '/api/state')).json;
   ok(st && st.docs.settings.v.studio.name === 'Check Studio' && st.docs.settings.v.studio.tz === 'America/Chicago' && st.docs.projects.v.length === 0, 'the studio starts empty, in its own time zone');
+  ok(st.docs.workflows.v.length > 0 && st.docs.workflows.v.every(w => !w.active), 'a new studio starts with every workflow switched off');
+  { const w1 = st.docs.workflows.v.find(w => w.trigger.type === 'lead_created'), vs = Object.fromEntries(Object.entries(st.docs).map(([k, d]) => [k, d.ver]));
+    await req('POST', '/api/sync', { vers: vs, docs: {}, patch: { workflows: { put: [{ b: w1, v: { ...w1, active: true } }], del: [] } } }); }
   const form = st.docs.forms.v.find(f => f.kind === 'lead'); ok(form && form.token, 'the inquiry form has a public link');
   const pub = await req('GET', '/api/public/form/' + form.token); ok(pub.status === 200 && pub.json.form.fields.length > 0, 'the inquiry form opens without a login');
   const future = new Date(Date.now() + 200 * 864e5).toISOString().slice(0, 10), answers = {};
