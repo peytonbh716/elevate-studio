@@ -920,6 +920,25 @@ app.post('/api/login', sameSite, limit('login', 30, 9e5), wrap(async (req, res) 
   }
   await q('delete from attempts where key=$1', [keys[0]]); await signedIn(req, res, u.id); res.json({ ok: true });
 }));
+/* A forgotten password. The owner proves the CRM is theirs by adding a secret named RESET_CODE to this Worker in Cloudflare
+   (12 characters or more, made up on the spot), then types it on the login page with a new password. Until that secret exists
+   this address does nothing. It does what scripts/reset-password.mjs does: new password, 2-step sign-in off, signed out
+   everywhere. Each code works once, and wrong tries are counted like wrong passwords. */
+app.post('/api/reset', sameSite, limit('reset', 20, 9e5), wrap(async (req, res) => {
+  const b = req.body || {}, email = String(b.email || '').trim().toLowerCase().slice(0, 200), want = String(VARS.RESET_CODE || ''), pw = String(b.password || ''), keys = attKeys('reset ' + email, req.ip);
+  if (want.length < 12) throw new HttpError(400, 'Reset is not switched on yet. Add the RESET_CODE secret in Cloudflare first, then try again.');
+  await attGuard(keys);
+  if (pw.length < 10 || pw.length > 200) throw new HttpError(400, 'Choose a new password of at least 10 characters.');
+  const used = 'u:' + sha('reset-code ' + want), [spent] = await q('select 1 as x from attempts where key=$1', [used]);
+  if (spent) throw new HttpError(400, 'That reset code has already been used. Change RESET_CODE in Cloudflare to a new one, then try again.');
+  const given = Buffer.from(sha(String(b.code || ''))), good = crypto.timingSafeEqual(given, Buffer.from(sha(want))), [u] = await q('select id from users where email=$1', [email]);
+  if (!good || !u) { await attStrike(keys); throw new HttpError(401, 'That email and reset code do not match.'); }
+  await q("update users set pass=$1, totp='', totp_on=0, totp_step=0, recovery='' where id=$2", [await hashPass(pw), u.id]);
+  for (const t of ['sessions', 'push_subs', 'oauth_tokens']) await q(`delete from ${t} where user_id=$1`, [u.id]);
+  await q('delete from attempts where key like $1 or key like $2', ['e:' + email + '%', 'p:' + email + '|%']);
+  await q('insert into attempts(key, n, reset_at) values($1, 1, $2) on conflict (key) do nothing', [used, '9999-12-31T00:00:00.000Z']);
+  res.json({ ok: true });
+}));
 app.post('/api/login/code', sameSite, limit('login2', 30, 9e5), wrap(async (req, res) => {
   const b = req.body || {}, id = sha(String(b.ticket || '')), [p] = await q('select user_id, tries from pending_login where id=$1 and expires_at > $2', [id, new Date().toISOString()]);
   if (!p) throw new HttpError(401, 'That took too long. Log in again.');
