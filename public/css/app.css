@@ -1249,3 +1249,9 @@ html:root[data-theme="prism-light"] :is(.subnav a:not(.on),.page-head .btn:not(.
 .pd-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(158px,1fr) auto auto;align-items:center;gap:8px} .pd-row:has(.pd-tick){grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr) auto}
 .pd-role{min-width:0} .pd-n{min-width:64px;text-align:right;white-space:nowrap}
 @media (max-width:700px){.pd-row{grid-template-columns:1fr 1fr auto} .pd-row .pd-n{display:none} .pipe-q{flex:none}}
+
+/* ---------- pipeline numbers and reordering stages ---------- */
+.pipe-nums{display:flex;gap:6px 26px;flex-wrap:wrap;align-items:baseline;margin:0 2px 14px} .pn{display:flex;align-items:baseline;gap:7px} .pn b{font:700 19px/1.2 var(--font-display,var(--font-body));font-variant-numeric:tabular-nums} .pn span{font-size:13px;color:var(--muted)}
+.pd-row.mine{grid-template-columns:auto minmax(0,1.3fr) minmax(158px,1fr) auto auto} .pd-grip{cursor:grab;color:var(--muted);padding:6px 4px;letter-spacing:-2px;user-select:none} .pd-grip:active{cursor:grabbing}
+.pd-row.dragging{opacity:.45} .pd-row.over{box-shadow:0 -2px 0 var(--accent)} .pd-mv{gap:2px} .pd-mv .btn{padding:6px 8px;min-width:0}
+@media (max-width:700px){.pipe-nums{gap:6px 16px;overflow-x:auto;flex-wrap:nowrap;margin:0 -14px 10px;padding:0 14px;scrollbar-width:none} .pn{flex:none} .pd-row.mine{grid-template-columns:auto 1fr 1fr auto}}
