@@ -62,6 +62,8 @@ that way.
 - Be extra careful with anything that touches money or signatures: `markPaid`, `payable`, `portalOp`, the checkout
   and confirm routes, autopay, and contract signing. Amounts must always come from the server's own records, never
   from what a browser sends.
+  The one amount a client chooses is a tip (`tipable`, `tipPaid`, the `/tip` route): the server sets the limits, a tip
+  never touches an invoice, and what is written down is the amount Stripe says it collected.
 
 ## Where things are
 
@@ -81,10 +83,14 @@ that way.
 | The public form page and the script studios paste into their website | `public/js/form-page.js`, `public/js/embed.js` |
 | One question at a time, and a form's calendar step | `cfSteps`, `cfBooking` and `cfMount` in `public/js/forms.js`; the calendar itself in `public/js/embed.js`; `public/q.html`; `formBooking` in `src/ctx-extra.js` |
 | Client portal | `public/js/portal.js` (screens) and `public/js/public.js` (talking to the server) |
+| Sunset, golden hour, the forecast and the day-of page | `public/js/sun.js` (the sun), `dayLight` in `public/js/extra.js` (the owner's card), `public/js/vendor.js` (the page), `nwsDay` in `src/worker.js` (the forecast) |
+| Tips and the "pay over time" line | `tipBlock` and `payBlock` in `public/js/portal.js`, `tipable` and `tipPaid` in `src/ctx-extra.js`, the `/tip` route in `src/worker.js`, the two tick boxes in `hostedSettingsCards` (`public/js/hosted.js`) |
+| A film to review, with comments pinned to the second | `reviewHtml` in `public/js/gallery.js`, the `/note` route in `src/gallery.js` (`gallery_notes.t`) |
+| Home: "Ready for your OK", the short menu, the morning briefing | `okCard` in `public/js/views-a.js`, `okItems` and `briefing` in `public/js/engine.js`, `NAV_CORE` and `simpleOn` in `public/js/customize.js`, `render` in `public/js/ui.js` |
 | The client portal's cover, sections and look (Customize, Client portal) | `CZ.portal` in `public/js/customize.js` (the editor), `portalHome`, `portalCover` and `portalVars` in `public/js/portal.js` (drawing) |
 | Instagram messages through ManyChat | `igRow` and `VIEWS.texts` in `public/js/extra.js`, `sendDm` in `public/js/engine.js`, `inboundDm` in `src/ctx-extra.js`, `deliverDms` and `/api/in/manychat` in `src/worker.js` |
 | Hosted-only settings (payments, email, team, brands) | `public/js/hosted.js` |
-| Texts, Email list and campaigns, Team hub, the vendor page card, bringing in a contract | `public/js/extra.js` (screens); `src/ctx-extra.js` and `src/worker.js` (rules and sending) |
+| Texts, Email list and campaigns, Team hub, the day-of page card, bringing in a contract | `public/js/extra.js` (screens); `src/ctx-extra.js` and `src/worker.js` (rules and sending) |
 | The pages for a new team member, the list sign-up and a vendor | `public/join.html`, `public/subscribe.html`, `public/vendor.html` and their scripts in `public/js/` |
 | Status page, backups and restore, 2-step sign-in screens | `public/js/status.js` (screens); "updates, backups and status" and "signing in" in `src/worker.js` |
 | Proposal builder (blocks, design, templates) and how a designed proposal is drawn | `public/js/proposalbuilder.js`; the client's steps are `proposalFlow` in `public/js/portal.js`; uploaded photos are the `assets` table in `src/worker.js` |
@@ -217,7 +223,7 @@ money lists, the mail lists, the team hub and Setup for a role without them. Onl
 (`lockRoles`). If you add a list to `KEYS`, add it in `public/js/core.js` AND at the top of `src/worker.js`, and decide which
 section guards it.
 
-## Texts, the email list, the team hub and the vendor page
+## Texts, the email list, the team hub and the day-of page
 
 These screens are in `public/js/extra.js`; their rules are in `src/ctx-extra.js` and "text messages" / "campaigns" in `src/worker.js`.
 
@@ -228,9 +234,16 @@ These screens are in `public/js/extra.js`; their rules are in `src/ctx-extra.js`
   campaign email ends with the studio's name, its mailing address and an unsubscribe link, and cannot be sent without the address.
   Do not remove those. The sign-up page is `/subscribe/<studio>`; the unsubscribe page works without a login.
 - Shared logins in the team hub are sealed with the other secrets (`hub_logins`), never in the synced lists.
-- The vendor page (`/v/<code>`, on only when the owner switches it on for a project) gets its data from `vendorSlice`, which sends
-  the date, place, timeline, vendor names and the message board. It must never send prices, payments, contracts or the client's
-  email, phone or address.
+- The day-of page (`/v/<code>`, the old vendor page; on only when the owner switches it on for a project) gets its data from
+  `vendorSlice`, which sends the date, place, timeline, vendor names, the place for sunset, the forecast and the message board.
+  It must never send prices, payments, contracts or the client's email, phone or address.
+- Sunset and golden hour are worked out in the browser by `public/js/sun.js` from `project.place` (latitude, longitude, time
+  zone). The owner sets the place with a ZIP code; the table is `public/data/zips.bin` (US Census ZIP areas: 3 bytes ZIP, then
+  latitude and longitude times 100 as two signed 16-bit numbers) and looking a ZIP up sends nothing anywhere.
+- The forecast is the one thing here that calls an outside service: the US National Weather Service (`nwsDay` and `wxRefresh` in
+  `src/worker.js`, `wxWanted` and `wxSave` in `src/ctx-extra.js`). It sends only the place, only when the studio's
+  `settings.studio.weather` is not false, only in the week before the date, and at most every three hours per project. Keep it
+  that way: no names, no dates, no other service without the owner asking.
 - A workflow step "Leave a job for Claude" only adds a task marked `forClaude`. Claude reads those with `list_jobs_for_claude`
   when the owner asks it to. Nothing here can wake Claude up.
 
