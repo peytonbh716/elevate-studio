@@ -70,6 +70,31 @@ One JSON file. Everything except `format` is optional.
   Replace the old CRM's own placeholders with these.
 - Up to 5,000 projects per file. Split larger moves into several files.
 
+## Moving a sales pipeline, not weddings (Close and similar)
+
+- **Close**: the owner exports once (Leads, the three dots, Export, Type: Leads, Format: JSON, All fields) and picks
+  "Close" in the import. Each lead becomes one project, its first contact is the client, its lead status is the stage,
+  its custom fields become the owner's own fields, and the deal value shows as an estimate. No invoices are made.
+  If you have API access to Close instead, `GET /api/v1/lead/` with `_limit=100` and `_skip` returns the same shape
+  (contacts and opportunities nested), 100 leads a call. Save the pages to files; do not read them into the chat.
+- A migration file can carry the same things for any CRM. These are optional:
+
+```json
+{
+  "pipeline": { "name": "Sales", "stages": [ { "name": "Applied" }, { "name": "Call booked" }, { "name": "Closed", "kind": "booked" } ] },
+  "projects": [ { "client": { "name": "Sam Lee", "email": "sam@example.com" }, "projectName": "Lee Films", "type": "Other",
+    "stage": "Call booked", "lost": false, "value": 5800, "booked": "2026-09-01",
+    "fields": { "Business level": "Full time", "Instagram": "@leefilms" } } ]
+}
+```
+
+- `pipeline` makes a pipeline of its own with those stages, in that order. A project whose `stage` is one of those names
+  lands in it. `kind: "booked"` marks a stage that means they are a client. Leave Main alone.
+- `lost: true` marks the project lost instead of giving it a stage.
+- `value` is what the deal is worth. It shows as an estimate and makes no invoice. Use `total` and `payments` only for
+  money you can see was actually billed or paid.
+- `fields` are the owner's own fields by name. Missing ones are made (up to 30), and they can be shown on pipeline cards.
+
 ## What the import does
 
 - Skips anyone already in the CRM (matched by email, then by wedding date or project name), so a file can be imported
