@@ -1160,3 +1160,14 @@ html:root[data-theme="prism-light"] .wl-kind{background:#fff;border-color:#8f97a
 .note.warn>span>.btn{display:flex;margin:10px 0 0;width:max-content}
 .mf-line{min-height:44px;display:block;white-space:nowrap;overflow:hidden;line-height:1.7;padding-top:8px;padding-bottom:8px} .mf-line br{display:none} .card .small .mf{font-size:.9em;padding:0 6px}
 @media(max-width:600px){.et-main{flex-direction:column;align-items:stretch;gap:10px}}
+/* form builder: three steps, one question at a time */
+.fb-steps{display:flex;gap:8px;align-items:center} .fb-steps .fb-tabs{flex:1;min-width:0} .fb-steps .fb-tabs button{display:flex;align-items:center;justify-content:center;gap:6px} .fb-steps .fb-tabs button i{font-style:normal;font-size:11px;font-weight:700;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,currentColor 14%,transparent);flex:none}
+.fb-adv{flex:none;white-space:nowrap} .btn.fb-adv.on{box-shadow:inset 0 0 0 2px var(--accent-text);font-weight:700;color:var(--ink)} .fb-adv-intro{margin-bottom:12px}
+.fb-one{display:block} .fb-one-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px} .fb-one .fb-set{border-top:0;padding:4px 0 0} .fb-one .fb-sec{margin-top:14px} .fb-one .fb-sec:first-of-type{border-top:1px solid var(--line);padding-top:12px}
+.fb-set-foot{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap} .fb-saves{margin-top:10px}
+.fb-pal-main{margin-top:10px} .fb-pal-main .btn{padding:10px 16px;font-size:15px} .fb-add-at{margin-bottom:2px} .fb-tip{margin:2px 0 12px}
+.fb-look-now{margin-bottom:10px} .fb-look-site{margin-bottom:12px} .fb-fine{margin:14px 0 2px;font-weight:600}
+.fb-share-step{border:1px solid var(--line);border-radius:var(--r-md);padding:14px;display:grid;gap:8px} .fb-share-step .howto{margin:0;padding-left:20px} .fb-code{width:100%;font:12px/1.4 ui-monospace,monospace;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--surface-2);color:var(--ink);resize:vertical}
+button.form-start{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer} button.form-start:hover{border-color:var(--accent-text)}
+@media(max-width:560px){.fb-steps{flex-wrap:wrap}.fb-steps .fb-tabs{flex-basis:100%}.fb-steps .fb-tabs button i{display:none}}
+.fb-pal-main+.fb-sec{margin-top:12px;border-top:0;padding-top:0} .fb-pal-main+.fb-sec>summary{font-size:14px;font-weight:600}
