@@ -102,16 +102,35 @@ One JSON file. Everything except `format` is optional.
 - In a pipeline of its own, the automatic moves still work: a booked call goes to the stage whose name mentions a call, a missed
   one to the stage that mentions no-show or canceled, and a first payment to the first `booked` stage.
 - `fields` are the owner's own fields by name. Missing ones are made (up to 30), and they can be shown on pipeline cards.
+- `ref` is the record's id in the old CRM (for Close, the lead id). Always include it. It is how a second file finds the same
+  project, even when two leads share a name or an email.
+- `history` is what happened on the lead, newest first, up to 80 lines: `{ "date": "2025-03-04T15:00:00+00:00", "kind": "call",
+  "text": "Outgoing call, answered, 12 min (Sam)" }`. Use `note`, `call`, `meeting`, `email` or the old CRM's own name for the
+  kind. For an email give the subject only, never the body. Leave out calendar notices that only repeat a meeting.
+- `tasks` are the open tasks on the lead: `{ "title": "Follow up", "due": "2025-03-10", "notes": "Assigned to Sam" }`.
+
+### Bringing the rest in a second file
+
+Large CRMs are easier in two passes: people and stages first, then history and tasks. A record about a project that is already
+here **adds to it and never changes it**: blank phone, address, estimated value and own fields are filled, new lines of notes,
+history and tasks are added, and anything the owner has typed since stays. The check screen shows how many projects get
+something new before anything is saved, and the same file can be imported again without doubling anything.
+
+For Close through its API, the leads list does not carry history. Read `/activity/note/`, `/activity/call/`,
+`/activity/meeting/`, `/activity/email/` (subject and direction only), `/activity/custom/` and `/task/?is_complete=false`,
+100 at a time, and put each lead's rows on it as `activities` and `tasks` before `impFromClose`. Pass `users` (id to name) so
+Lead Owner comes across as a name, and `activityTypes` (id to name and field labels) for custom activities.
 
 ## What the import does
 
-- Skips anyone already in the CRM (matched by email, then by wedding date or project name), so a file can be imported
-  twice without making duplicates.
+- Never makes a duplicate. Someone already in the CRM (matched by the old CRM's id, then by email, then by wedding date or
+  project name) is added to, not added again, so a file can be imported twice.
 - Adds each project in the right pipeline stage. A booked project whose date has passed goes to Delivered.
 - Records payments on an invoice titled "Imported from ...", so totals and reports are right.
 - **Sends nothing.** Imported projects do not get the automatic reply, workflows or payment reminders. Each one shows a
   "Turn them on" button on its page for when the owner is ready.
-- Can be undone in one press: Setup, Settings, Data, "Undo the last import".
+- Can be undone in one press: Setup, Settings, Data lists every past import with its own Undo. Undoing a second-pass file
+  takes away the history and tasks it added and leaves the projects.
 
 ## After the import
 
