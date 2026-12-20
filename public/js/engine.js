@@ -45,13 +45,29 @@ function upsertContact(d) {
 }
 /* What a stage means, whatever it is called. Reports, automatic moves and the Lost column go by this, not by the name. */
 const STAGE_ROLES = [['lead', 'Lead'], ['call', 'Call booked'], ['taken', 'Call taken'], ['noshow', 'No-show'], ['cancelled', 'Cancelled'], ['resched', 'Rescheduled'], ['followup', 'Follow up'], ['won', 'Closed'], ['lost', 'Lost']];
+// Each lead remembers the kinds of stage it has been through (p.reached), so a report can say "had a call" after the lead has moved on.
+function reachNote(p, id) { const r = (S.settings.stages.find(s => s.id === id) || {}).role; if (r && r !== 'lead' && r !== 'lost' && !(p.reached || []).includes(r)) p.reached = (p.reached || []).concat(r); }
+/* The numbers for one set of leads, by what their stages mean. For history from before leads kept track, it reads what is there:
+   the stage they sit in now, and calls or meetings on their record. */
+function pipeNumbers(list) {
+  const role = p => (S.settings.stages.find(s => s.id === p.stage) || {}).role || '', has = (p, r) => (p.reached || []).includes(r) || (p.status !== 'lost' && role(p) === r);
+  const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled').map(a => a.projectId)), talked = p => met.has(p.id) || (p.activity || []).some(a => a.type === 'meeting' || a.type === 'call notes');
+  const out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
+  list.forEach(p => {
+    const won = p.status !== 'lost' && (S.settings.stages.find(s => s.id === p.stage) || {}).kind !== 'lead', call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(r => has(p, r)) || talked(p);
+    const took = has(p, 'taken') || (call && (won || has(p, 'followup'))) || (p.activity || []).some(a => a.type === 'call notes'), miss = !took && (has(p, 'noshow') || has(p, 'cancelled'));
+    if (call) out.booked++; if (took) out.taken++; if (miss) out.missed++; if (won && took) out.wonCall++; if (won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++;
+  });
+  return out;
+}
 // A first guess at what a stage means from its name, for stages made before types existed and for imports. The owner can change it.
 function roleGuess(name, kind) { const k = String(name || '').toLowerCase(); return kind && kind !== 'lead' ? 'won' : /lost|dead|not a fit|unqualified/.test(k) ? 'lost' : /no.?show/.test(k) ? 'noshow' : /cancel/.test(k) ? 'cancelled' : /resched/.test(k) ? 'resched' : /follow/.test(k) ? 'followup' : /taken|showed|attended|held|completed call/.test(k) ? 'taken' : /call|meeting|consult|demo|appointment|booked/.test(k) ? 'call' : /won|closed|client|customer|signed up/.test(k) ? 'won' : 'lead'; }
 /* Where a new lead starts. A business that runs on one pipeline of its own, with nobody left in the standard one, starts leads there,
    and the standard pipelines drop out of sight. The owner can also say so outright (meta.homePipe). */
 function homePipe() {
   const ps = S.settings.pipelines || [], m = S.settings.meta || {}; if (m.homePipe === 'main') return null; const set = ps.find(x => x.id === m.homePipe); if (set) return set;
-  const own = ps.filter(x => x.own); return own.length === 1 && S.projects.length > 0 && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
+  // Not said: the first pipeline of your own, as long as nobody is left in the standard one.
+  const own = ps.filter(x => x.own); return own.length && S.projects.length > 0 && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
 }
 function createLead(d, opt = {}) {
   const c = upsertContact(d);
@@ -83,9 +99,9 @@ function pipeStageFor(p, id) {
 function setStage(p, id, opt = {}) {
   if (opt.auto && !opt.step && (S.settings.pipelines || []).some(x => x.id === p.pipe && x.auto === false)) return;   // this pipeline is moved by hand only
   id = pipeStageFor(p, id);
-  if (stageIdx(id) >= 0 && stage(id).role === 'lost') { if (p.status !== 'lost') markLost(p, ''); p.stage = id; p.stageAt = opt.ts || nowISO(); return; }   // the Lost column: marked lost, nothing else fires
+  if (stageIdx(id) >= 0 && stage(id).role === 'lost') { if (p.status !== 'lost') markLost(p, ''); reachNote(p, p.stage); p.stage = id; p.stageAt = opt.ts || nowISO(); return; }   // the Lost column: marked lost, nothing else fires
   if (p.stage === id || stageIdx(id) < 0 || stage(id).off) return;   // a step the studio switched off is skipped
-  const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id);
+  const from = p.stage; p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id); reachNote(p, id);
   const st = stage(id);
   log(p, 'stage', `Moved to ${st.name}${opt.auto ? ' automatically' : ''}`, opt.ts);
   if (st.kind !== 'lead' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }
@@ -110,7 +126,7 @@ function cancelAppt(a, opt = {}) {
   log(p, 'appt', `${a.title} cancelled${opt.by === 'client' ? ' by the client' : ''}`); emit('appointment.cancelled', p, { session: a.title, start: a.start, by: opt.by || 'studio', host: a.hostId || '' });
   if (p.status === 'active' && p.stage === 'consult') setStage(p, 'noshow', { auto: true });
 }
-function advance(p, id, opt) { if (stageIdx(id) > stageIdx(p.stage)) setStage(p, id, Object.assign({ auto: true }, opt)); }
+function advance(p, id, opt) { const to = pipeStageFor(p, id); if (stageIdx(to) > stageIdx(p.stage)) setStage(p, to, Object.assign({ auto: true }, opt)); }
 function markLost(p, reason) { p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); }
 function ensureDeliverables(p) {
   if (p.deliverables && p.deliverables.length) return;
