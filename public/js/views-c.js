@@ -2,19 +2,84 @@
 /* Workflows, templates, expenses, reports and settings. (The scheduler has its own file: scheduler.js.) */
 
 /* ---------- workflows ---------- */
+/* ---------- ready-made workflows: added switched off, so nothing is sent until the owner reads one and turns it on ---------- */
+const wfD = (n, anchor) => ({ n, unit: 'days', anchor: anchor || 'after_prev' });
+const wfE = (subject, body, delay, ask) => Object.assign({ type: 'email', tplId: '', subject, body }, delay ? { delay } : {}, ask ? { approve: true } : {});
+const wfT = (title, dueIn, delay) => Object.assign({ type: 'task', title, dueIn: dueIn || 0 }, delay ? { delay } : {});
+const WF_SIGN = '\n\n{{studio.owner}}\n{{studio.name}}';
+const WF_READY = [
+  { key: 'call_booked', group: 'Leads', name: 'Call booked: confirm and prepare', why: 'Sends what to expect on the call and reminds you to prepare.', trigger: { type: 'appointment_booked' }, stopWhenBooked: true, steps: [
+    wfE('Looking forward to our call', 'Hi {{client.firstName}},\n\nYour call is booked. It takes about 20 minutes. I will ask about your plans, walk you through how I work and answer anything you want to know.\n\nIf you need to move it, use this link: {{scheduler.link}}' + WF_SIGN),
+    wfT('Prepare for the call with {{client.names}}: read their inquiry and check the date', 0)] },
+  { key: 'call_cancelled', group: 'Leads', name: 'Call canceled: get it rebooked', why: 'Sends your booking link right away and reminds you to follow up.', trigger: { type: 'appointment_cancelled' }, stopWhenBooked: true, steps: [
+    wfE('Let us find another time', 'Hi {{client.firstName}},\n\nNo problem at all. When you are ready, pick a new time here: {{scheduler.link}}' + WF_SIGN),
+    wfT('Check that {{client.names}} rebooked their call', 0, wfD(2)),
+    wfE('Still want to talk?', 'Hi {{client.firstName}},\n\nI did not see a new time come through, so I wanted to check in once more. Here is the link again: {{scheduler.link}}\n\nIf your plans changed, just let me know and I will close this out.' + WF_SIGN, wfD(3), true)] },
+  { key: 'quiet_lead', group: 'Leads', name: 'Went quiet after you replied', why: 'Two check-ins, then a task to close the lead.', trigger: { type: 'stage_entered', stageId: 'responded' }, stopWhenBooked: true, stopOnLeave: true, steps: [
+    wfE('Checking in', 'Hi {{client.firstName}},\n\nI wanted to make sure my last message reached you. Do you have any questions I can answer?\n\nIf it is easier to talk, you can pick a time here: {{scheduler.link}}' + WF_SIGN, wfD(4), true),
+    wfE('Should I keep your date open?', 'Hi {{client.firstName}},\n\nI have not heard back, so I will stop following up after this. If you are still interested, reply to this email and I will pick it right back up.' + WF_SIGN, wfD(5), true),
+    wfT('No reply from {{client.names}}: mark as lost or try once by phone', 0, wfD(4))] },
+  { key: 'proposal_yes', group: 'Booking', name: 'Proposal accepted: contract next', why: 'Thanks them and reminds you to send the contract and first invoice.', trigger: { type: 'proposal_accepted' }, steps: [
+    wfE('Thank you. Here is what happens next', 'Hi {{client.firstName}},\n\nThank you for choosing {{studio.name}}. Next you will get the contract to sign and the first invoice. Once both are done, your date is officially yours.\n\nEverything lives at your private link: {{portal.link}}' + WF_SIGN),
+    wfT('Send the contract and first invoice to {{client.names}}', 0)] },
+  { key: 'contract_signed', group: 'Booking', name: 'Contract signed: countersign', why: 'Confirms you got it and reminds you to countersign.', trigger: { type: 'contract_signed' }, steps: [
+    wfE('Contract received', 'Hi {{client.firstName}},\n\nI have your signed contract. I will countersign it and you will find the finished copy at your private link: {{portal.link}}' + WF_SIGN),
+    wfT('Countersign the contract for {{client.names}}', 1)] },
+  { key: 'invoice_nudge', group: 'Money', name: 'Invoice sent: reminder if it sits', why: 'A reminder three days later. You approve it, so a paid invoice is never chased.', trigger: { type: 'invoice_sent' }, steps: [
+    wfE('A quick reminder about your invoice', 'Hi {{client.firstName}},\n\nA quick reminder that your invoice is waiting. You can view and pay it here: {{portal.link}}\n\nBalance: {{invoice.balance}}' + WF_SIGN, wfD(3), true),
+    wfT('Invoice for {{client.names}} still open: follow up personally', 0, wfD(4))] },
+  { key: 'payment_thanks', group: 'Money', name: 'Payment received: thank you', why: 'A short thank-you with the balance left and the next due date.', trigger: { type: 'payment_received' }, steps: [
+    wfE('Payment received. Thank you', 'Hi {{client.firstName}},\n\nYour payment came through. Thank you.\n\nBalance left: {{invoice.balance}}\nNext payment: {{invoice.nextAmount}} on {{invoice.nextDue}}\n\nYour receipts are always at {{portal.link}}' + WF_SIGN)] },
+  { key: 'payment_failed', group: 'Money', name: 'Payment failed: friendly fix', why: 'Lets them know kindly, with the link to try again, and reminds you to check.', trigger: { type: 'payment_failed' }, steps: [
+    wfE('Your payment did not go through', 'Hi {{client.firstName}},\n\nYour payment did not go through. This usually means the card expired or the bank blocked it. You can try again here: {{portal.link}}\n\nIf anything looks wrong, reply to this email and I will help.' + WF_SIGN),
+    wfT('Check that the payment from {{client.names}} went through', 0, wfD(2))] },
+  { key: 'form_back', group: 'Clients', name: 'Questionnaire back: thank and review', why: 'Thanks them and puts a review task on your list.', trigger: { type: 'form_submitted' }, steps: [
+    wfE('Got your answers', 'Hi {{client.firstName}},\n\nThank you for filling that out. I will read through it and come back to you if I have questions.' + WF_SIGN),
+    wfT('Read the questionnaire from {{client.names}}', 2)] },
+  { key: 'client_wrote', group: 'Clients', name: 'Client wrote: never miss a reply', why: 'No email. Adds a task the moment a client writes to you.', trigger: { type: 'message_received' }, steps: [
+    wfT('Reply to {{client.names}}', 0)] },
+  { key: 'event_week', group: 'Clients', wedding: true, name: 'Event week: final details', why: 'Final-details email a week before, a gear task two days before, a thank-you the day after.', trigger: { type: 'stage_entered', stageId: 'booked' }, steps: [
+    wfE('One week to go', 'Hi {{client.names}},\n\nOne week to go. Here is what I have:\n\nDate: {{event.date}}\nLocation: {{event.venue}}\n\nIf the timeline or any names have changed, reply to this email or update them at {{portal.link}}. I will see you there.' + WF_SIGN, wfD(7, 'before_event')),
+    wfT('Charge batteries, format cards and pack for {{client.names}}', 0, wfD(2, 'before_event')),
+    wfE('Thank you', 'Hi {{client.names}},\n\nThank you for having me. It was a wonderful day. I am backing everything up now and will be in touch as soon as your first images are ready.' + WF_SIGN, wfD(1, 'after_event'), true)] },
+  { key: 'delivered', group: 'After', name: 'Delivered: review, then referral', why: 'A review request after a week and a referral request after a month.', trigger: { type: 'stage_entered', stageId: 'delivered' }, steps: [
+    wfE('Would you share a few words?', 'Hi {{client.firstName}},\n\nI hope you are enjoying everything. If you have two minutes, a short review would mean a lot. Reply to this email with a few sentences and I will take it from there.' + WF_SIGN, wfD(7), true),
+    wfE('Know someone planning?', 'Hi {{client.firstName}},\n\nMost of my clients come from people like you. If a friend is planning something, I would love an introduction. Just reply with their name or pass along my details.' + WF_SIGN, wfD(30), true)] },
+  { key: 'anniversary', group: 'After', wedding: true, name: 'One year later: anniversary note', why: 'A short note one year after the date.', trigger: { type: 'stage_entered', stageId: 'delivered' }, steps: [
+    wfE('Happy anniversary', 'Hi {{client.names}},\n\nHappy first anniversary. I was looking back through your day and it still makes me smile. If you ever want an anniversary session, I would love to see you again.' + WF_SIGN, wfD(365, 'after_event'), true)] }
+];
+const wfReadyNow = () => WF_READY.filter(t => !(t.wedding && S.settings.studio.kind === 'other'));
+const wfSends = w => { const e = w.steps.filter(x => x.type === 'email' || x.type === 'text' || x.type === 'form'), ask = e.filter(x => x.approve).length, auto = e.length - ask; return [auto, ask]; };
+function wfSendsText(w) { const [auto, ask] = wfSends(w); if (!auto && !ask) return 'Sends nothing to clients'; return [auto ? auto + (auto === 1 ? ' message sent' : ' messages sent') + ' on its own' : '', ask ? ask + (ask === 1 ? ' asks' : ' ask') + ' you first' : ''].filter(Boolean).join(', '); }
+ACT['wf.ready'] = d => {
+  const t = WF_READY.find(x => x.key === d.k); if (!t) return; if (S.workflows.some(w => w.from === t.key)) return toast('You already added that one.');
+  const w = { id: uid('wf'), from: t.key, name: t.name, active: false, stopWhenBooked: !!t.stopWhenBooked, trigger: clone(t.trigger), steps: t.steps.map(x => Object.assign({ id: uid('ws'), delay: { n: 0, unit: 'minutes', anchor: 'after_prev' } }, clone(x))) };
+  if (t.stopOnLeave) w.stopOnLeave = true; if (w.trigger.stageId && !S.settings.stages.some(x => x.id === w.trigger.stageId)) w.trigger.stageId = (stagesOn()[0] || {}).id;
+  S.workflows.push(w); toast('Added, switched off. Read it, then switch it on.'); commit();
+};
+ACT['wf.allOff'] = () => confirmModal('Switch every workflow off', 'No workflow will start for anyone new. Workflows already running for a client keep going; stop those one by one under Running now.', 'wf.allOff2', {}, 'Switch all off');
+ACT['wf.allOff2'] = () => { S.workflows.forEach(w => { w.active = false; }); closeModal(); toast('Every workflow is off'); commit(); };
+ACT['wf.on2'] = d => { const w = S.workflows.find(x => x.id === d.id); if (w) w.active = true; closeModal(); toast('"' + (w ? w.name : 'Workflow') + '" is on'); commit(); };
 VIEWS.workflows = () => {
   const active = S.runs.filter(r => r.status === 'active' && proj(r.projectId));
-  return `<div class="page-head"><div><h1>Workflows</h1><p>Emails, texts and tasks that run automatically. Open a workflow to see it as a map.</p></div><div class="row"><button class="btn primary" data-act="seq.edit" data-id="">New email sequence</button><button class="btn" data-act="wf.open" data-id="" id="wf-new">New workflow</button></div></div>
+  return `<div class="page-head"><div><h1>Workflows</h1><p>Emails, texts and tasks that run automatically. Open a workflow to see it as a map.</p></div><div class="row">${S.workflows.some(w => w.active) ? '<button class="btn" data-act="wf.allOff" id="wf-alloff">Switch all off</button>' : ''}<button class="btn" data-act="wf.open" data-id="" id="wf-new">New workflow</button><button class="btn primary" data-act="seq.edit" data-id="">New email sequence</button></div></div>
+  <div class="note wf-safe" id="wf-safe"><b>${S.workflows.filter(w => w.active).length ? S.workflows.filter(w => w.active).length + ' of ' + S.workflows.length + ' switched on.' : 'Every workflow is off. Nothing is being sent.'}</b> A workflow only starts for someone who reaches its starting point after you switch it on. Nobody already in your pipeline is emailed, and imported leads stay quiet until you turn automation on for them one by one.</div>
   ${awayCard()}
-  <div class="grid g2">${S.workflows.map(w => `<div class="card"><div class="card-head"><h2>${esc(w.name)}</h2><label class="check small"><input type="checkbox" data-chg="wf.toggle" data-id="${w.id}" ${w.active ? 'checked' : ''}><span>${w.active ? 'On' : 'Off'}</span></label></div>
-    <p class="small muted" style="margin-bottom:10px">Starts when: ${esc(TRIGGERS[w.trigger.type].toLowerCase())}${w.trigger.type === 'stage_entered' ? ' (' + esc(stage(w.trigger.stageId).name) + ')' : ''}${w.stopWhenBooked ? '. Stops once they book.' : ''}${w.stopOnLeave && w.trigger.type === 'stage_entered' ? '. Stops if they move to another stage.' : ''}</p>
+  <h2 style="margin:4px 0 8px">Your workflows</h2>
+  <div class="grid g2">${S.workflows.map(w => `<div class="card wf-card${w.active ? ' on' : ''}"><div class="card-head"><h2>${esc(w.name)}</h2><label class="check small"><input type="checkbox" data-chg="wf.toggle" data-id="${w.id}" ${w.active ? 'checked' : ''} aria-label="${esc(w.name)} on or off"><span>${w.active ? 'On' : 'Off'}</span></label></div>
+    <p class="small muted" style="margin-bottom:10px">${esc(wfSendsText(w))}. Starts when: ${esc(TRIGGERS[w.trigger.type].toLowerCase())}${w.trigger.type === 'stage_entered' ? ' (' + esc(stage(w.trigger.stageId).name) + ')' : ''}${w.stopWhenBooked ? '. Stops once they book.' : ''}${w.stopOnLeave && w.trigger.type === 'stage_entered' ? '. Stops if they move to another stage.' : ''}</p>
     ${w.steps.map((s, i) => { const dp = wfDepth(w.steps, s); return `${i ? `<div class="wf-line" style="margin-left:${24 + dp * 18}px"></div>` : ''}<div class="wf-step" style="margin-left:${dp * 18}px"><span class="n">${i + 1}</span><div><b>${s.in ? `<span class="tag">${s.path === 'no' ? 'No' : 'Yes'}</span> ` : ''}${esc(stepText(s))}</b><div class="small muted">${esc(delayText(s.delay))}${s.approve ? ' · asks you first' : ''}</div></div></div>`; }).join('')}
     <div class="row" style="margin-top:12px"><button class="btn sm" data-act="wf.open" data-id="${w.id}">Open map</button>${w.kind === 'sequence' ? `<button class="btn sm" data-act="seq.edit" data-id="${w.id}">Edit emails</button>` : wfSimple(w) ? `<button class="btn sm" data-act="wf.edit" data-id="${w.id}">Quick edit</button>` : ''}<span class="small muted">${S.runs.filter(r => r.wfId === w.id && r.status === 'active').length} running</span></div></div>`).join('')}</div>
+  <h2 style="margin:22px 0 4px">Ready-made workflows</h2><p class="small muted" style="margin-bottom:10px">Add any of these. Each one is added switched off, with its emails written, so you can read and change it first.</p>
+  <div class="wf-ready">${['Leads', 'Booking', 'Money', 'Clients', 'After'].map(g => { const list = wfReadyNow().filter(t => t.group === g); return list.length ? `<div class="wf-ready-g"><h3>${g === 'After' ? 'After delivery' : g}</h3>${list.map(t => { const have = S.workflows.some(w => w.from === t.key); return `<div class="wf-ready-row"><div><b>${esc(t.name)}</b><div class="small muted">${esc(t.why)} ${esc(wfSendsText(t))}.</div></div>${have ? '<span class="pill">Added</span>' : `<button class="btn sm" data-act="wf.ready" data-k="${t.key}">Add</button>`}</div>`; }).join('')}</div>` : ''; }).join('')}</div>
   <h2 style="margin:20px 0 8px">Running now</h2><div class="card flush"><div class="tblwrap"><table class="tbl"><thead><tr><th>Client</th><th>Workflow</th><th>Next step</th><th>When</th><th></th></tr></thead><tbody>
   ${active.map(r => { const s = r.steps.find(x => x.status === 'pending' || x.status === 'approval'); return `<tr><td>${projLink(proj(r.projectId))}</td><td>${esc(r.name)}</td><td>${s ? esc(stepText(s)) : '—'}</td><td class="nowrap">${s ? (s.status === 'approval' ? pill('Needs approval', 'warn') : s.dueAt ? esc(fmtDT(s.dueAt)) : 'Needs event date') : ''}</td><td class="right nowrap">${s && s.status === 'approval' ? `<button class="btn sm primary" data-act="run.approve" data-id="${r.id}">Approve</button> <button class="btn sm" data-act="run.skip" data-id="${r.id}">Skip</button>` : `<button class="btn sm" data-act="run.now" data-id="${r.id}">Run now</button>`}</td></tr>`; }).join('') || `<tr><td colspan="5">${empty('Nothing running', 'Workflows start automatically at their trigger, or manually from a project.')}</td></tr>`}</tbody></table></div></div>
   ${HOSTED ? '' : '<div class="note" style="margin-top:14px">Steps run while this app is open, and catch up on anything that came due while it was closed. Always-on automation needs the hosted version.</div>'}`;
 };
-CHG['wf.toggle'] = (on, d) => { S.workflows.find(w => w.id === d.id).active = on; commit(); };
+// Switching a workflow on says plainly what it will send and to whom, and waits for a yes.
+CHG['wf.toggle'] = (on, d, el) => { const w = S.workflows.find(x => x.id === d.id); if (!w) return; if (!on) { w.active = false; toast('"' + w.name + '" is off'); return commit(); }
+  if (el) el.checked = false; const [auto, ask] = wfSends(w), when = TRIGGERS[w.trigger.type].toLowerCase() + (w.trigger.type === 'stage_entered' ? ' (' + stage(w.trigger.stageId).name + ')' : '');
+  confirmModal('Switch on "' + w.name + '"', 'From now on it starts each time this happens: ' + when + '. ' + (auto || ask ? 'For each of those people it sends ' + [auto ? auto + (auto === 1 ? ' message' : ' messages') + ' on its own' : '', ask ? ask + ' that wait for your OK' : ''].filter(Boolean).join(' and ') + '.' : 'It sends nothing to clients.') + ' Nobody already in your pipeline is included.', 'wf.on2', { id: w.id }, 'Switch it on'); };
 let WFD = null;
 /* ---------- email sequences: the simple way to line up emails for a step ---------- */
 let SEQ = null;
