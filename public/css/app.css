@@ -1243,3 +1243,9 @@ html:root[data-theme="prism-light"] :is(.subnav a:not(.on),.page-head .btn:not(.
 @media (prefers-reduced-motion:reduce){#modal-root.open,.modal.fresh,.kcard.landed{animation:none} .kcard{transition:none} .kcard:hover,.kcard:active{transform:none}}
 .kcard.landed.just-won{animation:card-won 1.6s ease-out both}
 @media (prefers-reduced-motion:reduce){.kcard.landed.just-won{animation:none}}
+
+/* ---------- pipeline: date range and sort on the page, stage meanings in the pipeline window ---------- */
+.pipe-q{width:auto;min-width:0;height:36px;padding:0 30px 0 12px;font-size:14px;border-radius:999px}
+.pd-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(158px,1fr) auto auto;align-items:center;gap:8px} .pd-row:has(.pd-tick){grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr) auto}
+.pd-role{min-width:0} .pd-n{min-width:64px;text-align:right;white-space:nowrap}
+@media (max-width:700px){.pd-row{grid-template-columns:1fr 1fr auto} .pd-row .pd-n{display:none} .pipe-q{flex:none}}
