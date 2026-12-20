@@ -296,8 +296,9 @@ function cfMount(host, form, opt) {
     btn.textContent = lastPg ? btn.dataset.send : 'Next'; if (top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   };
   const click = e => { const bk = e.target.closest && e.target.closest('.cf-back'); if (bk) { e.preventDefault(); if (o.pick) { if (o.onBack) o.onBack(); return; } if (trail.length && !busy) { const t = trail.pop(); show(bk.closest('form'), t[0], t[1], true); } return; }
-    if (!o.onPick) return; if (e.target.closest('select, option, input, textarea')) return;   // answer boxes work in the preview; click a question's label to select it
-    const el = e.target.closest('.cf-pick'); if (el) { e.preventDefault(); o.onPick(el.dataset.fid); } };
+    if (!o.onPick) return; const el = e.target.closest('.cf-pick'); if (!el) return;
+    if (!e.target.closest('select, option, input, textarea')) e.preventDefault();   // answer boxes still work in the builder; a click anywhere on a question picks it
+    o.onPick(el.dataset.fid); };
   // One question at a time: picking a single choice moves on by itself.
   const change = e => { if (!steps || o.pick) return; const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
   root.addEventListener('change', change);
