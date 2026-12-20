@@ -66,7 +66,7 @@ The Dashboard has a **Setup checklist**. It walks you through:
 ## Finding your way around
 
 Six places down the left side (along the bottom on a phone): **Home** (dashboard and tasks), **Pipeline** (board, leads table, contacts, documents), **Calendar**,
-**Messages**, **Finances** and **Setup**. Each project page shows its pipeline stage and one suggested next action.
+**Messages**, **Money** and **Setup**. Each project page shows its pipeline stage and one suggested next action.
 
 Every page is on from the start. To switch one off or back on, open Setup, then Customize, then Menu.
 
@@ -160,8 +160,8 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
     your Calendly link, and the Scheduler page is hidden. Connecting fills in your links for you; with a free Calendly
     account you can paste your link and skip the token.
   - **Calendar** and **Text messages** (texting is not built in yet; the row says how to add it).
-- **Bookkeeping.** Finances, then Expenses: log a drive by its miles (the rate per mile is yours to set), and add a
-  photo of a receipt. Finances, then Reports: profit and loss by month, hours logged, and "Download for QuickBooks",
+- **Bookkeeping.** Money, then Expenses: log a drive by its miles (the rate per mile is yours to set), and add a
+  photo of a receipt. Money, then Reports: profit and loss by month, hours logged, and "Download for QuickBooks",
   a file in the three columns QuickBooks asks for when you upload transactions.
 - **Pipeline views.** Board, List, Funnel, Journey, By month or Table, from the View menu at the top right of the
   Pipeline page. Your choice is remembered.
@@ -190,8 +190,10 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
   one any time, download one as a file, and restore one with a click. A restore can itself be undone.
 - **Is it working?** Setup, then Status, shows whether email, payments and automations are running, which version
   you have, and whether a new one is ready.
-- **Locked out?** Run `node scripts/reset-password.mjs you@yourstudio.com "a new password"` in this folder and
-  follow what it prints.
+- **Locked out?** On the login page press "Forgot your password?" and follow the three steps: you add a secret named
+  `RESET_CODE` to the CRM in your Cloudflare account, then type it with a new password. It works from a phone, each code
+  works once, and it turns 2-step sign-in off so a lost phone cannot keep you out. (From this folder,
+  `node scripts/reset-password.mjs you@yourstudio.com "a new password"` does the same.)
 - **Contracts.** The contract templates are starting points, not legal advice. Have a lawyer in your state review
   yours, and ask about saving cards before turning on autopay.
 - **Your own domain.** In Cloudflare, open your Worker, then Settings, then Domains & Routes, to use an address like
