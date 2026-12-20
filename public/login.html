@@ -14,12 +14,13 @@
 <main class="auth">
   <div class="logo" role="img" aria-label="Elevate, by Peyton Helm"><span class="logo-word" aria-hidden="true">Elevate</span><span class="logo-by" aria-hidden="true">by Peyton Helm</span></div>
   <div class="card">
-    <div class="tabs" id="auth-tabs"><button class="on" data-mode="login">Log in</button><button data-mode="signup" id="tab-signup" class="hide">Create your studio</button></div>
+    <div class="tabs" id="auth-tabs"><button class="on" data-mode="login">Log in</button><button data-mode="signup" id="tab-signup" class="hide">Create your account</button></div>
     <form id="auth-form" class="stack">
-      <label class="field signup-only hide"><span>Studio name</span><input id="a-studio" name="studio" autocomplete="organization"></label>
+      <label class="field signup-only hide"><span>Business name</span><input id="a-studio" name="studio" autocomplete="organization"></label>
       <label class="field signup-only hide"><span>Your name</span><input id="a-name" name="name" autocomplete="name"></label>
       <label class="field pw-only"><span>Email</span><input id="a-email" name="email" type="email" autocomplete="email" required></label>
       <label class="field pw-only"><span>Password</span><input id="a-password" name="password" type="password" autocomplete="current-password" required minlength="10"><small class="signup-only hide">At least 10 characters.</small></label>
+      <button type="button" class="btn sm ghost pw-only" id="pw-show" style="align-self:flex-start;margin-top:-6px" aria-pressed="false">Show password</button>
       <label class="field code-only hide"><span>6-digit code from your authenticator app</span><input id="a-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456"><small>Lost your phone? Type one of your recovery codes instead.</small></label>
       <p id="auth-error" class="small" style="color:var(--bad)" role="alert"></p>
       <div id="reset-box" class="stack hide">
