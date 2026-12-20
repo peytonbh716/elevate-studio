@@ -64,6 +64,7 @@ try {
   ok((await req('GET', '/js/sun.js')).status === 200 && (await fetch(B + '/data/zips.bin')).status === 200, 'the sunset maths and the ZIP table are in place');
   cookie = ''; ok((await req('GET', '/api/state')).status === 401, 'data needs a login');
   ok((await req('POST', '/api/login', { email: 'owner@check.test', password: 'wrong-password-here' })).status === 401, 'a wrong password is refused');
+  ok((await req('POST', '/api/reset', { email: 'owner@check.test', code: 'anything-at-all-here', password: 'a-brand-new-password' })).status === 400, 'a password cannot be reset until the owner adds a reset code in Cloudflare');
   let locked = 0; for (let i = 0; i < 9; i++) locked = (await req('POST', '/api/login', { email: 'nobody@check.test', password: 'guess-' + i })).status; ok(locked === 429, 'repeated wrong passwords are locked out');
   const li = await req('POST', '/api/login', { email: 'owner@check.test', password: 'a-long-check-password' }); ok(li.status === 200 && /sid=/.test(li.headers.get('set-cookie') || ''), 'logging in works');
   console.log(`\nAll ${n} checks passed. Safe to deploy.`); stop(0);
