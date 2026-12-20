@@ -50,7 +50,7 @@ const cnComposio = (h, c) => {
     <div class="cn-sub"><b>Your apps</b>
       <form data-form="h.cmpFind" class="row nowrap" style="margin:8px 0 10px"><input class="inp grow" name="q" id="cmp-q" value="${esc(CMP.find || '')}" placeholder="Find an app" aria-label="Find an app"><button class="btn">Find</button></form>
       ${CMP.err ? `<div class="note">${esc(CMP.err)}</div>` : !CMP.apps ? '<p class="small muted">Loading apps…</p>' : apps.length ? `<div class="cn-apps">${apps.map(a => `<div class="cn-app">${a.logo ? `<img src="${esc(a.logo)}" alt="" loading="lazy">` : '<i></i>'}<span class="grow">${esc(a.name)}${a.easy || a.account ? '' : '<small class="muted" style="display:block">Needs setup in Composio first</small>'}</span>${a.account ? `<button type="button" class="btn sm ghost" data-act="h.cmpDrop" data-id="${esc(a.account)}">Disconnect</button>` : `<button type="button" class="btn sm" data-act="h.cmpLink" data-app="${esc(a.slug)}">Connect</button>`}</div>`).join('')}</div>` : '<p class="small muted">No apps match.</p>'}</div>
-    <p class="small muted" style="margin-top:12px">To use a connected app: Setup, then Workflows, and add the step "Do something in another app".</p>
+    <p class="small muted" style="margin-top:12px">To use a connected app: Tools, then Workflows, and add the step "Do something in another app".</p>
     <div class="row" style="margin-top:10px"><button type="button" class="btn danger" data-act="h.composioOff">Disconnect Composio</button></div>`; };
 VIEWS.connections = () => {
   try { const back = sessionStorage.getItem('cn-open'); if (back) { sessionStorage.removeItem('cn-open'); V.cnOpen = back; } } catch (e) { /* coming back from an app's sign-in page: reopen the row it was started from */ }

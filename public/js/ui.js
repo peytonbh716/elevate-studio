@@ -7,6 +7,7 @@ const ICON = {
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   messages: '<path d="M4.5 4.5h15A1.5 1.5 0 0 1 21 6v9a1.5 1.5 0 0 1-1.5 1.5H12l-5 4v-4H4.5A1.5 1.5 0 0 1 3 15V6a1.5 1.5 0 0 1 1.5-1.5z"/>',
   money: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.4c-.4-.9-1.4-1.5-2.8-1.5-1.6 0-2.8.8-2.8 2 0 2.8 5.7 1.2 5.7 4.1 0 1.2-1.2 2.1-2.9 2.1-1.5 0-2.6-.6-3-1.6M12 6v1.9M12 16.1V18"/>',
+  tools: '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/><path d="M16.75 3.5v7.5M13 7.25h7.5M3.5 16.75H11"/>',
   setup: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>'
 };
 const icon = k => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
@@ -17,11 +18,13 @@ const NAV = [
   ['calendar', 'Calendar', [['calendar', 'Calendar'], ['scheduler', 'Scheduler']]],
   ['messages', 'Messages', [['inbox', 'Emails']]],
   ['money', 'Money', [['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
-  ['setup', 'Setup', [['setup-home', 'All setup'], ['forms', 'Forms'], ['workflows', 'Workflows'], ['templates', 'Templates'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
+  // What you build and reuse is its own section, so the builders are one click away and Setup is only what you set once.
+  ['tools', 'Tools', [['forms', 'Forms'], ['workflows', 'Workflows'], ['templates', 'Templates']]],
+  ['setup', 'Setup', [['setup-home', 'All setup'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
 const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit']);
-const sectionOf = r => r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' ? NAV.find(g => g[0] === 'setup') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const sectionOf = r => r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
 const tabKey = t => TAB_ALIAS[t] || t;
 

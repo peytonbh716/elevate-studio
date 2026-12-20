@@ -360,9 +360,6 @@ ACT['nav.show'] = d => { const c = czEdit(); c.shown = Object.assign({}, c.shown
 VIEWS['setup-home'] = () => {
   const on = S.workflows.filter(w => w.active).length, cfg = (typeof ME !== 'undefined' && ME && ME.config) || {}, linked = HOSTED ? ['gmail', 'email', 'stripe', 'paypal', 'square', 'calendly', 'meta', 'twilio', 'manychat', 'composio'].filter(k => cfg[k]).length : 0;
   const cards = [
-    ['forms', 'doc', 'Forms', 'Your inquiry form and questionnaires.', `${S.forms.length} ${S.forms.length === 1 ? 'form' : 'forms'}`],
-    ['workflows', 'flow', 'Workflows', 'Emails and tasks that run by themselves.', `${on} switched on`],
-    ['templates', 'doc', 'Templates', 'Emails, contracts, proposals, packages and payment plans.', `${S.emailTpls.length} emails, ${S.contractTpls.length} contracts, ${S.packages.length} packages`],
     ['customize', 'brush', 'Customize', 'Your look, your logo, the menu and the words Elevate uses.', lookOf(S.settings.studio.look).name],
     ['connections', 'plug', 'Integrations', 'Claude, email, payments, calendar, texts and other apps.', HOSTED ? `${linked} connected` : ''],
     ['studio-settings', 'gear', 'Settings', 'Business details, payments, email, calendar, team and security.', S.settings.studio.name || ''],

@@ -343,7 +343,7 @@ FORM['h.paypal'] = v => { const b = { paypal_sandbox: !!v.paypal_sandbox }; if (
 FORM['h.square'] = v => { const b = { square_sandbox: !!v.square_sandbox }; if (v.square_token) b.square_token = v.square_token; if (v.square_location) b.square_location = v.square_location; hostedCall(() => api('POST', '/api/secrets', b), 'Square settings saved'); };
 FORM['h.cal'] = v => { if (!v.ics_in) return toast('Paste your calendar address first.', 'bad'); hostedCall(() => api('POST', '/api/secrets', { ics_in: v.ics_in }), 'Calendar connected').then(() => flush()); };
 /* ---------- team logins and roles ---------- */
-const ROLE_PAGES = () => NAV.map(g => [g[0], g[1]]);
+const ROLE_PAGES = () => NAV.filter(g => g[0] !== 'tools').map(g => [g[0], g[0] === 'setup' ? 'Tools and Setup' : g[1]]);
 const ROLE_PRESETS = [['Assistant', ['home', 'pipeline', 'calendar', 'messages', 'hub']], ['Closer', ['home', 'pipeline', 'calendar', 'messages', 'money', 'hub']], ['Setter', ['home', 'pipeline', 'messages', 'hub']]];
 const rolesNow = () => (S.settings.roles = S.settings.roles || []);
 const roleName = r => ({ owner: 'Owner', manager: 'Manager', crew: 'Crew' }[r] || (rolesNow().find(x => 'role:' + x.id === r) || { name: 'Role removed' }).name);

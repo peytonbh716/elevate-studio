@@ -43,7 +43,7 @@ function navNow(all) {
     .filter(s => all || (s[2].length && (!hid['s:' + s[0]] || NAV_LOCK.includes('s:' + s[0]))))
     .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
 }
-const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section)); };
+const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section === 'tools' ? 'setup' : section)); };   // Tools follows Setup: the server guards them as one
 function tabsNow(all) { const c = czGet().tabs || {}, hid = c.hidden || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!hid[t[0]] && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
 function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
 function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }

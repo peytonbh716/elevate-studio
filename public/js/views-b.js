@@ -242,7 +242,7 @@ FORM['task.save'] = v => {
 /* Smart reminders: the studio switches each one on or off and sets how many days to wait. */
 ACT['task.rules'] = () => openModal('Smart reminders', `<form data-form="task.rules"><p class="small muted" style="margin-bottom:12px">The CRM adds a task to your list when one of these happens, and clears it when the reason goes away (for example, the contract gets signed).</p>
   <div class="stack tight">${TASK_RULES.map(r => { const c = taskRule(r.id); return `<div class="rule-row"><label class="check"><input type="checkbox" name="on_${r.id}" id="f-on_${r.id}" value="1" ${c.on ? 'checked' : ''}><span>${esc(r.label)}</span></label>${r.unit ? `<span class="rule-days"><input class="inp" type="number" min="0" max="365" name="days_${r.id}" id="f-days_${r.id}" value="${c.days}" aria-label="Days"><span class="small muted">${esc(r.unit)}</span></span>` : ''}</div>`; }).join('')}</div>
-  <p class="small muted" style="margin-top:12px">For a reminder at another point, add a task step to a workflow (Setup, then Workflows).</p>
+  <p class="small muted" style="margin-top:12px">For a reminder at another point, add a task step to a workflow (Tools, then Workflows).</p>
   ${foot('Save reminders', '<button type="button" class="btn" data-act="task.rulesReset">Use the defaults</button>')}</form>`, { noFocus: true });
 FORM['task.rules'] = v => { const out = {}; TASK_RULES.forEach(r => { out[r.id] = { on: !!v['on_' + r.id], days: r.unit ? Math.max(0, Number(v['days_' + r.id]) || 0) : 0 }; }); S.settings.taskRules = out; closeModal(); toast('Smart reminders saved'); commit(); };
 ACT['task.rulesReset'] = () => { S.settings.taskRules = {}; closeModal(); toast('Smart reminders set to the defaults'); commit(); };
