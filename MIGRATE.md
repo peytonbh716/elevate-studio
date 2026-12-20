@@ -93,6 +93,14 @@ One JSON file. Everything except `format` is optional.
 - `lost: true` marks the project lost instead of giving it a stage.
 - `value` is what the deal is worth. It shows as an estimate and makes no invoice. Use `total` and `payments` only for
   money you can see was actually billed or paid.
+- `forms` rebuilds an inquiry or application form: `{ "name": "Application", "toPipeline": true, "questions": [ { "label":
+  "Your Instagram", "type": "text", "required": true, "help": "So I can message you", "saveTo": "Instagram" } ] }`. Types are
+  `text`, `long`, `email`, `phone`, `choice` (with `options`), `dropdown`, `multiple`, `date`, `number`. `saveTo` is `name`,
+  `email`, `phone`, `notes`, `source`, or the name of one of the owner's own fields. A form that already exists by name is left alone.
+- `callTypes` adds kinds of call to the scheduler: `{ "name": "Discovery call", "minutes": 30, "buffer": 15, "location": "Zoom" }`.
+  Booking stays paused until the owner sets their hours.
+- In a pipeline of its own, the automatic moves still work: a booked call goes to the stage whose name mentions a call, a missed
+  one to the stage that mentions no-show or canceled, and a first payment to the first `booked` stage.
 - `fields` are the owner's own fields by name. Missing ones are made (up to 30), and they can be shown on pipeline cards.
 
 ## What the import does
