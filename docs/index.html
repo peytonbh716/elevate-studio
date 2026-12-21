@@ -26,7 +26,8 @@ p{margin:0}button{font:inherit;cursor:pointer}
 .intro{width:min(100%,600px);text-align:center;padding:40px 0 24px}
 .intro h1{font-size:clamp(34px,7vw,50px)}
 .intro p{color:var(--muted);margin-top:10px}
-.video{display:block;width:min(100%,600px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--line);background:#000}
+.video iframe{width:100%;height:100%;border:0;display:block}
+.video{overflow:hidden;display:block;width:min(100%,600px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--line);background:#000}
 .steps{width:min(100%,600px);margin:0;padding:0;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:22px}
 .steps li{display:grid;grid-template-columns:44px 1fr auto;gap:6px 16px;align-items:center;padding:22px 24px}
 .steps li+li{border-top:1px solid var(--line)}
@@ -48,7 +49,7 @@ p{margin:0}button{font:inherit;cursor:pointer}
   <h1>Install Elevate</h1>
   <p>Three steps. It takes a few minutes, and you only do it once.</p>
 </div>
-<video class="video" controls playsinline preload="metadata" poster="install.jpg" src="install.mp4"></video>
+<div class="video"><iframe src="https://www.loom.com/embed/fa36210ed8d546a2b6585ca9951169ef?hideEmbedTopBar=true" title="How to install Elevate" allowfullscreen loading="lazy"></iframe></div>
 <ol class="steps">
   <li>
     <span class="num" aria-hidden="true">1</span>
@@ -67,7 +68,7 @@ p{margin:0}button{font:inherit;cursor:pointer}
     <p class="tip"><b>See an empty page called "Select a repository"?</b> That happens once, right after you connect GitHub. Come back here and press Install Elevate again.</p>
   </li>
 </ol>
-<p class="after">When Cloudflare shows your address, open it and choose <b>Create your studio</b>.</p>
+<p class="after">When the build says Success, Cloudflare shows your address (it ends in workers.dev). Open it and choose <b>Create your account</b>. Do it right away: the first person to do it is the owner.</p>
 <p class="help">Stuck on a step? <a href="report.html">Tell us what happened</a>.</p>
 </body>
 </html>
