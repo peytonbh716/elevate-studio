@@ -267,7 +267,10 @@ function cfMount(host, form, opt) {
   const sel = box => (box || root).querySelectorAll('.cf-opt').forEach(l => { const i = l.querySelector('input'); l.classList.toggle('cf-sel', !!(i && i.checked)); });
   const draw = html => { root.innerHTML = css + html; sel(); if (o.onDraw) o.onDraw(root); };
   if (!o.pick && o.paged == null) o.paged = true;   // a live form shows one page at a time; the builder's preview shows them all
-  let pg = 0, stp = 0, booked = false, resume = '', busy = false; const trail = [];
+  let pg = 0, stp = 0, booked = false, resume = '', busy = false, earlyDone = false; const trail = [];
+  // "Save their details as soon as they give them": once an email or phone number has been answered and they move on, what they
+  // have typed so far is saved as a lead. It happens once; the finished form is added to the same lead.
+  const early = async (a, hp) => { if (!form.early || resume || earlyDone || !o.onSubmit || cfBooking(form, o) === 'middle') return; if (!(form.fields || []).some(fl => (fl.type === 'email' || fl.type === 'phone' || fl.type === 'tel') && a[fl.id])) return; earlyDone = true; try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the form carries on; everything is sent at the end */ } };
   const steps = cfIsSteps(form, o), groups = steps ? cfSteps(form) : null, book = cfBooking(form, o);
   draw(cfHTML(form, o));
   if (root.__cf) root.removeEventListener('submit', root.__cf.submit), root.removeEventListener('click', root.__cf.click), root.removeEventListener('change', root.__cf.change);
@@ -282,7 +285,7 @@ function cfMount(host, form, opt) {
     const bad = Array.from(box.querySelectorAll('.cf-input,input[type=radio],input[type=checkbox]')).find(x => !x.checkValidity());
     if (miss.length || bad) { err.textContent = miss.length ? (steps ? 'Please answer this one.' : 'Please answer: ' + miss.join(', ')) : 'Check the highlighted answer.'; err.hidden = false; if (bad && !miss.length && bad.reportValidity) bad.reportValidity(); return; }
     err.hidden = true;
-    if (steps && stp < groups[pg].length - 1) { trail.push([pg, stp]); show(f, pg, stp + 1); return; }
+    if (steps && stp < groups[pg].length - 1) { busy = true; try { await early(a, hp); } finally { busy = false; } trail.push([pg, stp]); show(f, pg, stp + 1); return; }
     busy = true;
     try {
       if (o.paged) {
@@ -293,7 +296,7 @@ function cfMount(host, form, opt) {
             if (!(await calendar(f, a, true))) return; booked = true;
             try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the booking is made; the full form is sent at the end */ }
           }
-          trail.push([pg, stp]); show(f, n, 0); return;
+          await early(a, hp); trail.push([pg, stp]); show(f, n, 0); return;
         }
       }
       if (!o.paged) { const pth = cfPath(form, a); if (pth.ended) { const e = cfEnding(form, a, pth.pages[pth.pages.length - 1]); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; } }   // a form on one page ends here, before anything is sent
@@ -303,7 +306,8 @@ function cfMount(host, form, opt) {
       try {
         const r = await o.onSubmit(a, hp, resume ? { resume: resume } : {}); if (r && r.keep) { btn.disabled = false; return; }
         if (o.onSaved) o.onSaved(a, r || {});
-        if (book === 'after') { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait">Pick a time to finish.</div></div>`); await o.onCalendar(a, { back: false }); }
+        // Someone a rule sends elsewhere (not a fit, say) goes straight there and is never shown the calendar.
+        if (book === 'after' && !(r && r.ruled)) { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait">Pick a time to finish.</div></div>`); await o.onCalendar(a, { back: false }); }
         draw(cfDoneHTML(form, o, r && r.thanks, r && r.note)); if (o.onDone) o.onDone(a, r || {});
       } catch (x) { err.textContent = x.message || 'That did not work. Try again.'; err.hidden = false; btn.disabled = false; }
     } finally { busy = false; }
