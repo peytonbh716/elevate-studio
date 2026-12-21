@@ -494,9 +494,9 @@ select,.field select,select.inp{appearance:none;-webkit-appearance:none;backgrou
 .cn p{margin:0 0 10px;max-width:68ch} .cn-steps{margin:0 0 10px 18px;padding:0;display:flex;flex-direction:column;gap:4px} .cn code{font-size:13px;background:var(--surface-2);padding:1px 5px;border-radius:4px}
 .cn-list{max-width:760px}
 .frow{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap} .frow .grow{min-width:180px} .frow b{font-size:16px} .card.cn{padding:0}
-.cn-head{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:12px 16px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:inherit}
+.cn-head{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:7px 14px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:inherit}
 .cn-head:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.cn-name{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0} .cn-name b{font-size:16px}
+.cn-name{display:flex;flex-direction:column;gap:0;flex:1;min-width:0} .cn-name b{font-size:15px} .cn-name .small{font-size:13px;line-height:1.3}
 .cn-chev{width:9px;height:9px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);opacity:.55;margin:0 4px 4px 2px;flex:none}
 .cn.open .cn-chev{transform:rotate(225deg);margin-bottom:-4px}
 .cn-body{padding:2px 16px 16px} .cn-ask{margin:14px 0 10px} .cn-ask li{color:var(--ink-2)} .plain-list{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
@@ -1412,3 +1412,7 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 .fp .fp-phone{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:6px;background:var(--surface-2)}
 .fp .fp-list{display:grid;gap:4px}.fp .fp-item{display:flex;gap:8px;align-items:baseline;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;font:inherit;color:var(--ink)}.fp .fp-item:hover{border-color:var(--accent)}.fp .fp-item span{color:var(--muted);font-size:12.5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .fp .fp-back{align-self:flex-start}
+
+/* Integrations: slim rows. The look gives every card roomy padding; a row here is one line and a status, so it gets less. */
+#content .cn-list .card.cn{padding:2px 8px;border-radius:16px}
+#content .cn-list .card.cn.open{padding-bottom:10px}
