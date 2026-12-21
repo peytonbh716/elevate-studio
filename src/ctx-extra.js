@@ -370,6 +370,8 @@ function publicFormSubmit(token, raw, x) {
   const a = cleanAnswers(f, raw), o = x || {}, bk = formBooking(f);
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
   if (formPath(f, a).ended || formEndRule(f, a)) return { error: 'This form ended early for these answers, so nothing was sent.' };   // an early ending is never a lead
+  // Before the calendar of a "must pick a time" form: does a rule send this person somewhere else? Nothing is saved by asking.
+  if (o.peek) return { ruled: !!formRuled(f, a) };
   const fakeLead = () => { const why = leadLooksFake(f, a); if (why) f.blocked = (Number(f.blocked) || 0) + 1; return why; };
   /* "Save their details as soon as they give them" (form.early): the answers so far are saved as a lead the moment the person
      moves past their email or phone, so someone who never finishes can still be followed up. The rest is added to the same

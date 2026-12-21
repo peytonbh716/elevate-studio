@@ -1986,9 +1986,9 @@ app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res
   if (!st && !loose) throw new HttpError(400, 'This page is out of date. Reload it and send the form again.');
   const bot = !!b.website_url || (!loose && st.age < 1500);   // the hidden field only bots fill in, or sent faster than a person can
   if (!bot && st && st.ph && typeof answers[st.ph] === 'string' && answers[st.ph].trim() && !(await phoneLookup(await studioCfg(sid), answers[st.ph]))) throw new HttpError(400, 'That phone number does not look right. Please check it.');
-  const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { bot, part: b.part === true, resume: String(b.resume || '').slice(0, 80) } }));
+  const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { bot, part: b.part === true, peek: b.peek === true, resume: String(b.resume || '').slice(0, 80) } }));
   if (r.out.error) throw new HttpError(400, r.out.error);
-  if (!bot && !b.part) await q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, req.params.token, new Date().toISOString().slice(0, 10), 'done']).catch(() => { });   // a sent form, for the Results page
+  if (!bot && !b.part && !b.peek) await q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, req.params.token, new Date().toISOString().slice(0, 10), 'done']).catch(() => { });   // a sent form, for the Results page
   res.json(r.out);
 }));
 
