@@ -316,7 +316,7 @@ async function runStudio(studioId, base, fn, incoming, opts) {
   }
   await commitDocs(studioId, changes);
   const alerts = cfg.email || cfg.push ? api.call('ownerAlerts()') : [];
-  if (alerts.length && cfg.email) bg(sendAlerts(cfg, api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), alerts).catch(e => console.error('alerts', e.message)));
+  if (alerts.length && cfg.email) { const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'); bg(alertsTo(studioId, alerts, st.email).then(list => sendAlerts(cfg, st, list)).catch(e => console.error('alerts', e.message))); }
   if (alerts.length && cfg.push) bg(pushAlerts(studioId, cfg, alerts.filter(x => !x.noPush)).catch(e => console.error('notifications', e.message)));
   const events = api.call('enrich(EVENTS.splice(0).concat(a))', api.extraEvents);
   if (events.length) bg(dispatch(studioId, events).catch(e => console.error('webhook dispatch', e.message)));
@@ -391,6 +391,10 @@ async function pushAlerts(studioId, cfg, alerts) {
   for (const a of alerts.slice(0, 4)) await pushTo(v, subs, { title: a.subject, body: String(a.body || '').split('\n')[0], url: a.url });
 }
 // "Alerts to your phone": a short email to the studio itself when a client does something.
+// An alert meant for one person on the team goes to their own address. Only someone who can sign in to this studio is ever looked up.
+async function alertsTo(studioId, alerts, studioEmail) { if (!alerts.some(a => a.toUser)) return alerts; const by = {}, low = s => String(s || '').toLowerCase(); (await q('select u.id, u.email from memberships m join users u on u.id = m.user_id where m.studio_id=$1', [studioId])).forEach(r => { by[r.id] = r.email; });
+  // A copy for a lead's owner is dropped when that person is gone or reads the studio's own inbox, so nobody gets the same news twice.
+  return alerts.map(a => (!a.toUser ? a : by[a.toUser] ? Object.assign({}, a, { to: by[a.toUser] }) : a.copy ? null : a)).filter(a => a && !(a.copy && a.toUser && low(a.to) === low(studioEmail))); }
 async function sendAlerts(cfg, st, list) { for (const a of list) if (isEmail(a.to) && !/@example\.(com|org|net)$/i.test(a.to)) await sendOne(cfg, st, { to: a.to, subject: a.subject, body: a.body }); }
 /* ---------- Microsoft 365 and Outlook.com email ----------
    Microsoft no longer lets an app sign in to a mailbox with a password, so Outlook is reached through the studio's own Composio
@@ -959,11 +963,13 @@ app.post('/api/logout', sameSite, wrap(async (req, res) => { const sid = cookies
 
 async function mePayload(req, cfgHave) {
   const sid = req.user.studio_id, isOwner = req.user.role === 'owner';
-  const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]]];
-  if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]);
-  const [[studio], brands, secretRows, hooks, keys, hookLog, team] = await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
-  const me = { studio, user: { email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
+  const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]];
+  if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]]);
+  const [[studio], brands, secretRows, team, hooks, keys, hookLog] = await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
+  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
+  // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
+  me.people = (team || []).map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], owner: u.role === 'owner' }));
   if (!isOwner) return me;
   me.update = await updateFor();
   if (!cfg.feedToken) { cfg.feedToken = rid(24); await putSecret(sid, 'feed_token', cfg.feedToken); }

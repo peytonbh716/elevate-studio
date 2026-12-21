@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.64.0";
+export const VERSION = "2.65.0";
 // The email markup from core.js, on its own, for sendOne in worker.js.
 
 /* Email text carries a little markup, so one string works as plain text and as a designed email:
@@ -411,6 +411,8 @@ function createLead(d, opt = {}) {
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
+  // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
+  const own = opt.ownerId !== undefined ? opt.ownerId : !opt.silent ? leadOwnerNext() : ''; if (own) p.ownerId = own;
   S.projects.push(p);
   log(p, 'lead', `New lead via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
@@ -527,6 +529,7 @@ function invStatus(inv) {
 }
 function dueFor(rule, p, base) {
   if (rule.type === 'after_booking') return addDays(base, rule.days || 0);
+  if (rule.type === 'months_after') return addMonths(base, rule.months || 0);   // the same day each month, for a plan that runs 6 or 12 months
   if (rule.type === 'before_event') { const d = p.eventDate ? addDays(p.eventDate, -(rule.days || 0)) : addDays(base, 30); return d < base ? base : d; }
   if (rule.type === 'on_event') return p.eventDate || addDays(base, 30);
   return base;
@@ -801,12 +804,21 @@ function receiveMessage(p, body) {
 }
 
 /* ---------- tasks ---------- */
-function addTask(d) { const t = { id: uid('t'), title: d.title, projectId: d.projectId || '', due: d.due || '', done: false, auto: !!d.auto, created: nowISO(), notes: d.notes || '', remindAt: d.remindAt || '', repeat: d.repeat || '' }; S.tasks.push(t); return t; }
+/* People. A lead can have an owner and a task can be for one person. A person is someone who can sign in, or someone on the
+   team list who cannot (settings.team). Both are plain ids here; the screens turn them into names. */
+// Who a new lead goes to: nobody, one person, or the next person in turn.
+function leadOwnerNext() { const m = S.settings.meta || {}, to = m.leadsTo || ''; if (!to) return ''; if (to !== 'turns') return to; const who = (m.turnWho || []).filter(Boolean); if (!who.length) return ''; const i = (Number(m.turnAt) || 0) % who.length; m.turnAt = i + 1; return who[i]; }
+// Giving a lead to a person, or to nobody. Open tasks on that lead that were the old owner's go with it.
+function setOwner(p, id, name) { const was = p.ownerId || ''; id = id || ''; if (was === id) return false; if (id) p.ownerId = id; else delete p.ownerId; S.tasks.forEach(t => { if (t.projectId === p.id && !t.done && (t.who || '') === was) { if (id) t.who = id; else delete t.who; } }); log(p, 'edit', id ? 'Owner: ' + (name || 'changed') : 'Owner removed'); return true; }
+// Someone left the team: their leads and tasks go back to nobody, and they leave the rota for new leads.
+function personGone(id) { if (!id) return; S.projects.forEach(p => { if (p.ownerId === id) delete p.ownerId; }); S.tasks.forEach(t => { if (t.who === id) delete t.who; }); const m = S.settings.meta || {}; if (m.leadsTo === id) m.leadsTo = ''; if (m.turnWho) m.turnWho = m.turnWho.filter(x => x !== id); }
+// A task on a lead is for that lead's owner unless it names someone else.
+function addTask(d) { const lead = d.projectId ? proj(d.projectId) : null, who = d.who != null ? d.who : (lead && lead.ownerId) || ''; const t = { id: uid('t'), title: d.title, projectId: d.projectId || '', due: d.due || '', done: false, auto: !!d.auto, created: nowISO(), notes: d.notes || '', remindAt: d.remindAt || '', repeat: d.repeat || '' }; if (who) t.who = who; S.tasks.push(t); return t; }
 /* Ticking off a repeating task adds the next one. */
 function setTaskDone(t, on) {
   t.done = !!on; if (!on || !t.repeat || t.repeated) return;
   const step = s => t.repeat === 'daily' ? addDays(s, 1) : t.repeat === 'weekly' ? addDays(s, 7) : addMonths(s, 1);
-  t.repeated = true; addTask({ title: t.title, projectId: t.projectId, notes: t.notes, repeat: t.repeat, due: step(t.due || today()), remindAt: t.remindAt ? step(t.remindAt.slice(0, 10)) + t.remindAt.slice(10) : '' });
+  t.repeated = true; addTask({ title: t.title, projectId: t.projectId, who: t.who || '', notes: t.notes, repeat: t.repeat, due: step(t.due || today()), remindAt: t.remindAt ? step(t.remindAt.slice(0, 10)) + t.remindAt.slice(10) : '' });
 }
 
 /* ---------- smart reminders: to-dos the CRM adds by itself ---------- */
@@ -851,7 +863,7 @@ function smartWanted(td) {
 function smartTasks(td) {
   const want = smartWanted(td), keys = new Set(want.map(w => w.key)), have = new Set(); let changed = false;
   S.tasks.forEach(t => { if (t.smart) have.add(t.smart); });
-  want.forEach(w => { if (have.has(w.key)) return; have.add(w.key); S.tasks.push({ id: uid('t'), title: w.title, projectId: w.projectId, due: w.due, done: false, auto: true, smart: w.key, created: nowISO(), notes: '', remindAt: '', repeat: '' }); changed = true; });
+  want.forEach(w => { if (have.has(w.key)) return; have.add(w.key); const lead = w.projectId ? proj(w.projectId) : null, t = { id: uid('t'), title: w.title, projectId: w.projectId, due: w.due, done: false, auto: true, smart: w.key, created: nowISO(), notes: '', remindAt: '', repeat: '' }; if (lead && lead.ownerId) t.who = lead.ownerId; S.tasks.push(t); changed = true; });
   // The reason went away (it was signed, paid or answered) or the reminder was switched off: clear the task so the list stays true.
   const off = t => !taskRule(t.smart.split(':')[0]).on, n0 = S.tasks.length;
   S.tasks = S.tasks.filter(t => !(t.smart && !t.done && !keys.has(t.smart) && off(t)));   // switched off: its open reminders go away
@@ -865,8 +877,8 @@ function taskReminders() {
   const d = new Date(), nl = `${today()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; let changed = false;
   S.tasks.forEach(t => {
     if (t.done || t.hidden || !t.remindAt || t.reminded || t.remindAt > nl) return;
-    t.reminded = true; changed = true; emit('task.reminder', proj(t.projectId) || null, { taskId: t.id, title: t.title, due: t.due || '' });
-    if (typeof document !== 'undefined' && typeof toast === 'function') toast('Reminder: ' + t.title);
+    t.reminded = true; changed = true; emit('task.reminder', proj(t.projectId) || null, { taskId: t.id, title: t.title, due: t.due || '', who: t.who || '' });
+    if (typeof document !== 'undefined' && typeof toast === 'function' && (typeof taskMine !== 'function' || taskMine(t))) toast('Reminder: ' + t.title);
   });
   return changed;
 }
@@ -1391,11 +1403,13 @@ function otherSetup(s) {
     { id: 'pk2', name: 'Premium offer', svc: 'photo', price: 10000, desc: 'Everything in the main offer, plus the extra access or done-for-you work you charge more for' },
     { id: 'pk3', name: 'Monthly retainer', svc: 'photo', price: 1500, desc: 'Ongoing work billed each month. Use a repeating invoice for this one' }
   ];
+  // Equal payments, one each month on the same day.
+  const monthly = (id, name, n) => ({ id, name, parts: Array.from({ length: n }, (_, i) => ({ label: `Payment ${i + 1} of ${n}`, pct: 100 / n, rule: i ? { type: 'months_after', months: i } : { type: 'on_booking' } })) });
   s.addons = [{ id: 'ad1', name: 'Extra one-to-one call', price: 300 }, { id: 'ad2', name: 'Rush delivery', price: 500 }, { id: 'ad3', name: 'Extra month of support', price: 1000 }];
   s.planTpls = [
     { id: 'pl1', name: 'Paid in full', parts: [{ label: 'Paid in full', pct: 100, rule: { type: 'on_booking' } }] },
     { id: 'pl2', name: 'Half now, half in 30 days', parts: [{ label: 'First payment', pct: 50, rule: { type: 'on_booking' } }, { label: 'Second payment', pct: 50, rule: { type: 'after_booking', days: 30 } }] },
-    { id: 'pl3', name: 'Three monthly payments', parts: [{ label: 'Payment 1 of 3', pct: 34, rule: { type: 'on_booking' } }, { label: 'Payment 2 of 3', pct: 33, rule: { type: 'after_booking', days: 30 } }, { label: 'Payment 3 of 3', pct: 33, rule: { type: 'after_booking', days: 60 } }] }
+    monthly('pl3', 'Three monthly payments', 3), monthly('pl4', 'Six monthly payments', 6), monthly('pl5', 'Twelve monthly payments', 12)
   ];
   const copy = {
     e1: ['Application auto-reply', 'Got your application, {{client.firstName}}', 'Hey {{client.firstName}},\n\nI got your application. Thank you for taking the time.\n\nThe next step is a short call so I can hear where you are and what you want. Pick a time that works here: {{scheduler.link}}\n\nIf you have a question first, just reply to this email.' + o],
@@ -2034,10 +2048,13 @@ function ownerAlerts() {
   const a = S.settings.alerts || {}, to = S.settings.studio.email || ''; if (a.on === false) return [];   // each alert goes out by email, as a notification, or both
   const out = [];
   EVENTS.forEach(e => {
-    if (e.type === 'task.reminder') { if (a.task !== false) { const tp = proj(e.projectId); out.push({ to, subject: `Reminder: ${(e.data || {}).title}`, body: `${(e.data || {}).title}${tp ? '\n\nProject: ' + tp.name : ''}${(e.data || {}).due ? '\nDue: ' + fmtD(e.data.due) : ''}\n\nOpen your tasks: ${PORTAL_BASE}/app#tasks`, url: '/app#tasks' }); } return; }
+    if (e.type === 'task.reminder') { if (a.task !== false) { const tp = proj(e.projectId), w = (e.data || {}).who || '', cm = w ? (S.settings.team || []).find(x => x.id === w) : null; out.push({ to: cm && cm.email ? cm.email : to, toUser: cm ? '' : w, subject: `Reminder: ${(e.data || {}).title}`, body: `${(e.data || {}).title}${tp ? '\n\nProject: ' + tp.name : ''}${(e.data || {}).due ? '\nDue: ' + fmtD(e.data.due) : ''}\n\nOpen your tasks: ${PORTAL_BASE}/app#tasks`, url: '/app#tasks' }); } return; }
     if (e.type === 'briefing.daily') { const d = e.data || {}; out.push({ to, subject: d.subject || 'Your morning briefing', body: (d.lines || []).map(x => '- ' + x).join('\n') + `\n\nOpen Elevate: ${PORTAL_BASE}/app`, url: '/app' }); return; }
     const p = proj(e.projectId); if (!p) return; const hh = /^appointment\./.test(e.type) && (e.data || {}).host && (e.data || {}).host !== HOST_ME ? hostById(e.data.host) : null; const n0 = out.length, c = contactOf(p), who = coupleName(c), link = `\n\nOpen in your CRM: ${PORTAL_BASE}/app#project-${p.id}`, d = e.data || {};
-    if (e.type === 'lead.created' && a.inquiry !== false) out.push({ to, subject: `New lead: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + fmtLong(p.eventDate) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` });
+    if (e.type === 'lead.created' && a.inquiry !== false) { out.push({ to, subject: `New lead: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + fmtLong(p.eventDate) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` });
+      // The lead has an owner: that person hears about it too, at their own address. Never twice to the same address.
+      const cm = p.ownerId ? (S.settings.team || []).find(x => x.id === p.ownerId) : null, same = cm && (!cm.email || String(cm.email).toLowerCase() === String(to).toLowerCase());
+      if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New lead for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` }); }
     else if (e.type === 'appointment.booked' && a.booked !== false) out.push({ to, subject: `Call booked: ${who}`, body: `${who} booked a time with you.${link}` });
     else if (e.type === 'appointment.cancelled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking cancelled: ${who}`, body: `${who} cancelled their ${d.session || 'booking'}${d.start ? ' on ' + fmtD(d.start.slice(0, 10)) : ''}.${link}` });
     else if (e.type === 'appointment.rescheduled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking moved: ${who}`, body: `${who} moved their ${d.session || 'booking'} to ${d.start ? fmtLong(d.start.slice(0, 10)) + ' at ' + hm12(hm(d.start.slice(11))) : 'a new time'}.${link}` });
