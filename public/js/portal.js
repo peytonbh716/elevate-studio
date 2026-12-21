@@ -234,13 +234,21 @@ function welcomeKind() {
    wedding business uses (galleries, the event-day tab and timeline). Those stay one tick away on the Customize page. Stages,
    templates, workflows, packages and clients are left exactly as they are. */
 const KIND_STAGE = { wedding: { inquiry: 'New', responded: 'Replied', consult: 'Call booked', showed: 'Showed up', proposal: 'Proposal sent', signed: 'Contract signed', booked: 'Booked', editing: 'Editing', delivered: 'Delivered' }, other: { inquiry: 'Applied', responded: 'Contacted', consult: 'Call booked', showed: 'Showed up', proposal: 'Offer sent', signed: 'Agreement signed', booked: 'Closed', editing: 'In progress', delivered: 'Completed' } };
-const KIND_WORDS = { 'Event date': 'Start date', Venue: 'Location' }, KIND_PAGES = { nav: ['delivery', 'production'], tabs: ['day'], portal: ['timeline', 'delivery'] };
+const KIND_WORDS = { 'Event date': 'Start date', Venue: 'Location' }, KIND_PAGES = { nav: ['delivery', 'production', 'crew', 'store'], tabs: ['day'], portal: ['timeline', 'delivery'] };
 function kindWording(k) {
   const to = k === 'other' ? 'other' : 'wedding', from = to === 'other' ? 'wedding' : 'other', c = (S.settings.custom = S.settings.custom || {});
   S.settings.studio.kind = to;
   S.settings.stages.forEach(st => { if (KIND_STAGE[from][st.id] && st.name === KIND_STAGE[from][st.id]) st.name = KIND_STAGE[to][st.id]; });
   c.words = Object.assign({}, c.words); Object.keys(KIND_WORDS).forEach(t => { if (to === 'other') { if (!c.words[t]) c.words[t] = KIND_WORDS[t]; } else if (c.words[t] === KIND_WORDS[t]) delete c.words[t]; });
   Object.keys(KIND_PAGES).forEach(g => { c[g] = Object.assign({}, c[g]); const hid = (c[g].hidden = Object.assign({}, c[g].hidden)), auto = (c.kindHid = Object.assign({}, c.kindHid)); KIND_PAGES[g].forEach(r => { const key = g + ':' + r; if (to === 'other') { if (!hid[r]) { hid[r] = true; auto[key] = true; } } else if (auto[key]) { delete hid[r]; delete auto[key]; } }); });
+}
+// Accounts set up before a page joined the "weddings only" list get it hidden once, unless they already use it.
+function ensureKindPages() {
+  const st = S.settings; if (!st || !st.studio || st.studio.kind !== 'other' || (st.custom && st.custom.kindV === 2)) return false;
+  const cz = (st.custom = st.custom || {}); cz.nav = Object.assign({}, cz.nav); const hid = (cz.nav.hidden = Object.assign({}, cz.nav.hidden)), auto = (cz.kindHid = Object.assign({}, cz.kindHid)), shown = cz.shown || {};
+  const used = { crew: (st.team || []).length > 1, store: !!(st.store || {}).on || ((st.store || {}).products || []).length > 0 };
+  ['crew', 'store'].forEach(r => { if (!hid[r] && !used[r] && !shown[r]) { hid[r] = true; auto['nav:' + r] = true; } });
+  cz.kindV = 2; return true;
 }
 // With clients of their own, only the words change. With none yet, the whole starter setup can be swapped too, as on the first run.
 ACT['set.kind'] = d => {

@@ -84,7 +84,7 @@ function applyCustom() {
   const text = css.join('\n'); if (el.textContent !== text) el.textContent = text;
 }
 /* Swaps the studio's own words into headings, buttons and labels. Names and other saved data are left alone. */
-const WORD_SEL = 'h1,h2,h3,h4,th,label>span,.check>span,button,a.btn,a.back,.subnav a,#nav a>span,summary,.page-head p,legend,.kv>span,.empty,.empty b,small,p.small,.pill,option';
+const WORD_SEL = 'h1,h2,h3,h4,th,label>span,.check>span,button,a.btn,a.back,.subnav a,#nav a>span,summary,.page-head p,legend,.kv>span,.empty,.empty b,small,p.small,.pill,option,.kpi>span,.hs>span,.hf-row>span,.pn>span';
 /* A business that is not weddings does not "book projects": it closes clients. These phrases are swapped for it on every screen.
    The first group is listed only so the longer phrase wins and stays as it is ("Leads who booked a call" must not become "closed"). */
 const KIND_SAY = { other: [

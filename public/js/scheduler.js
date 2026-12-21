@@ -13,6 +13,16 @@ const ET_PRESETS = [
   ['group', 'Group session or workshop', 'Several people book the same time, up to a limit.', { kind: 'group', duration: 120, buffer: 30, step: 60, capacity: 10, location: 'Studio', projType: 'Other', desc: '' }],
   ['blank', 'Start from blank', 'Set everything yourself.', {}]
 ];
+// The same list for a business that is not weddings: calls and sessions, no shoots.
+const ET_PRESETS_OTHER = [
+  ['call', 'Intro call', 'A 30 minute video call with a new lead.', { kind: 'one', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about where you are, where you want to be, and whether we can help.' }],
+  ['strategy', 'Strategy call', '45 minutes to map out a plan.', { kind: 'one', duration: 45, buffer: 15, location: 'Video call', desc: 'We look at where you are now and lay out the next steps.' }],
+  ['kickoff', 'Kickoff call', 'An hour with a new client.', { kind: 'one', duration: 60, buffer: 15, location: 'Video call', desc: 'We set the plan and the first steps together.' }],
+  ['coaching', 'Coaching session', 'A regular one-to-one session.', { kind: 'one', duration: 60, buffer: 15, location: 'Video call', desc: '' }],
+  ['group', 'Group call or workshop', 'Several people book the same time, up to a limit.', { kind: 'group', duration: 90, buffer: 30, step: 60, capacity: 20, location: 'Video call', desc: '' }],
+  ['blank', 'Start from blank', 'Set everything yourself.', {}]
+];
+const etPresets = () => ((S.settings.studio || {}).kind === 'other' ? ET_PRESETS_OTHER : ET_PRESETS);
 const etBlank = () => ({ id: '', name: '', slug: '', kind: 'one', duration: 30, buffer: 15, step: 30, location: 'Video call', desc: '', capacity: 6, price: '', invoice: false, projType: '', dates: [], questions: [], secret: false, off: false, redirect: '' });
 const etMoney = t => (Number(t.price) > 0 ? money(Number(t.price)) : '');
 const etSummary = t => [`${t.duration} min`, t.zoom ? 'Zoom' : t.location, hostsOf(t).length > 1 ? `${hostsOf(t).length} hosts, shared out` : hostsOf(t)[0] !== HOST_ME ? 'Host: ' + hostName(hostsOf(t)[0]) : '', t.kind === 'group' ? `Group, up to ${typeCap(t)} per time` : t.kind === 'mini' ? 'Mini sessions' : '', etMoney(t)].filter(Boolean).join(' · ');
@@ -114,13 +124,13 @@ ACT['sched.toHours'] = () => { const el = document.getElementById('hours-card');
 
 /* ---------- event type editor ---------- */
 let ET = null;
-ACT['et.new'] = () => openModal('New event type', `<p class="muted" style="margin-bottom:10px">Pick a starting point. You can change everything after.</p><div class="grid g2 et-presets">${ET_PRESETS.map(([k, n, hint]) => `<button class="pkg" data-act="et.preset" data-k="${k}"><b>${esc(n)}</b><div class="small muted">${esc(hint)}</div></button>`).join('')}</div>`, { wide: true });
-ACT['et.preset'] = d => { const pr = ET_PRESETS.find(x => x[0] === d.k) || ET_PRESETS[ET_PRESETS.length - 1]; ET = Object.assign(etBlank(), clone(pr[3]), { name: d.k === 'blank' ? '' : pr[1] }); etModal(); };
+ACT['et.new'] = () => openModal('New event type', `<p class="muted" style="margin-bottom:10px">Pick a starting point. You can change everything after.</p><div class="grid g2 et-presets">${etPresets().map(([k, n, hint]) => `<button class="pkg" data-act="et.preset" data-k="${k}"><b>${esc(n)}</b><div class="small muted">${esc(hint)}</div></button>`).join('')}</div>`, { wide: true });
+ACT['et.preset'] = d => { const pr = etPresets().find(x => x[0] === d.k) || etPresets()[etPresets().length - 1]; ET = Object.assign(etBlank(), clone(pr[3]), { name: d.k === 'blank' ? '' : pr[1] }); etModal(); };
 ACT['et.edit'] = d => { const t = S.settings.sessionTypes.find(x => x.id === d.id); if (!t) return ACT['et.new'](); ET = Object.assign(etBlank(), clone(t)); etModal(); };
 function etModal() {
   const t = ET, mini = t.kind === 'mini', group = t.kind === 'group', rows = (t.dates || []).concat(mini && !(t.dates || []).length ? [{ date: '', start: '10:00', end: '14:00' }] : []);
   openModal(t.id ? 'Edit event type' : 'New event type', `<form data-form="et.save" id="et-form"><input type="hidden" name="id" value="${esc(t.id)}"><div class="fgrid">
-    ${fld('Name', 'name', t.name, { req: 1 })}${sel('How it is booked', 'kind', ET_KINDS, t.kind, { attrs: 'data-chg="et.kind"' })}
+    ${fld('Name', 'name', t.name, { req: 1 })}${sel('How it is booked', 'kind', (S.settings.studio || {}).kind === 'other' && t.kind !== 'mini' ? ET_KINDS.filter(x => x[0] !== 'mini') : ET_KINDS, t.kind, { attrs: 'data-chg="et.kind"' })}
     ${fld('Length, minutes', 'duration', t.duration, { type: 'number', attrs: 'min="5" max="720" step="5"', req: 1 })}
     ${group ? fld('People per time', 'capacity', t.capacity || 6, { type: 'number', attrs: 'min="2" max="500"' }) : ''}
     ${fld('Where', 'location', t.location)}
