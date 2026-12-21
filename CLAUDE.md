@@ -107,6 +107,12 @@ that way.
 | Status page, backups and restore, 2-step sign-in screens | `public/js/status.js` (screens); "updates, backups and status" and "signing in" in `src/worker.js` |
 | Proposal builder (blocks, design, templates) and how a designed proposal is drawn | `public/js/proposalbuilder.js`; the client's steps are `proposalFlow` in `public/js/portal.js`; uploaded photos are the `assets` table in `src/worker.js` |
 | Integrations page; Claude, Composio (apps, ready-made connections), Gmail shortcut, Meta, Calendly, calendar, texting | `public/js/connections.js` (the page, one closed row each), `hostedConnect` in `public/js/hosted.js` (the forms), "connections" and "workflow steps that reach outside" in `src/worker.js`, `externalBooking` and `addRecording` in `public/js/engine.js` |
+| Leads table: more filters, saved views, pages, "Email them" | `leadMore`, `leadViews`, `leadBody`, `leads.mail` in `public/js/views-a.js` |
+| Settings, Lists (sources, project types, expense categories, deliverables) | `listsCard` in `public/js/views-c.js`; `projTypes` in `public/js/engine.js` |
+| The owner's own smart reminders | `taskRulesOwn` in `smartWanted` (`public/js/engine.js`) and `task.rules` (`public/js/views-b.js`) |
+| Workflow starts on a tag, a lost lead, days with no reply, a date coming up | `TRIGGERS`, `trigger`, `timeTriggers` in `public/js/engine.js`; the settings are in `wfcSide` in `public/js/views-c.js` |
+| Board cards (quick look, the dot, initials), undo on a move, Previous and Next on a lead | `leadCard`, `card.peek`, `V.walk` in `public/js/views-a.js` |
+| The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
 | A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
 | Business rules: stages, invoices, contracts, workflows, reminders | `public/js/engine.js` |
 | Lead owners and who a task is for | `peopleAll` and the helpers under it in `public/js/ui.js` (who the people are), `leadOwnerNext`, `setOwner`, `personGone` in `public/js/engine.js`, the "Lead owners" card in `public/js/views-c.js`, `alertsTo` in `src/worker.js` (a reminder goes to that person) |
