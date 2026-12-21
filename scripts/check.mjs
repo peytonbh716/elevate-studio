@@ -63,6 +63,12 @@ try {
   ok((await req('GET', '/api/public/vendor/' + p.portalToken)).status === 404, 'the day-of page stays closed until the owner switches it on');
   ok(book.json.state.settings.availability.hoursSet === false && st.docs.packages.v.every(k => k.example === true), 'a new studio gives out no booking times and marks its packages as examples until the owner sets them');
   ok((await req('GET', '/js/sun.js')).status === 200 && (await fetch(B + '/data/zips.bin')).status === 200, 'the sunset maths and the ZIP table are in place');
+  { // tutorial videos: a phone asks for one piece of the file at a time, and gets exactly that piece
+    const whole = await fetch(B + '/help-video/tour.mp4'), all = new Uint8Array(await whole.arrayBuffer());
+    const part = await fetch(B + '/help-video/tour.mp4', { headers: { Range: 'bytes=100-299' } }), bytes = new Uint8Array(await part.arrayBuffer());
+    const tail = await fetch(B + '/help-video/tour.mp4', { headers: { Range: 'bytes=-50' } }), past = await fetch(B + '/help-video/tour.mp4', { headers: { Range: 'bytes=99999999-' } });
+    ok(whole.status === 200 && all.length > 100000 && whole.headers.get('accept-ranges') === 'bytes' && part.status === 206 && bytes.length === 200 && part.headers.get('content-range') === `bytes 100-299/${all.length}` && bytes.every((v, i) => v === all[100 + i]) && tail.status === 206 && (await tail.arrayBuffer()).byteLength === 50 && past.status === 416
+      && (await fetch(B + '/help-video/nothere.mp4')).status === 404 && (await fetch(B + '/help-video/..%2Fapp.html')).status === 404, 'a tutorial video is sent in the pieces a phone asks for'); }
   { // how updates arrive: a folder install says so, and a one-click copy on GitHub is recognised from Cloudflare's build without keeping its sign-in token
     const { buildInfo } = await import('./build-info.mjs'), fsx = await import('node:fs'), os = await import('node:os'), pth = await import('node:path');
     const job = fsx.readFileSync(new URL('../.github/workflows/update-elevate.yml', import.meta.url), 'utf8'), spare = fsx.readFileSync(new URL('./update-elevate.yml', import.meta.url), 'utf8');
