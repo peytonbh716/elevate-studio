@@ -123,7 +123,7 @@ that way.
 | Workflow starts on a tag, a lost lead, days with no reply, a date coming up | `TRIGGERS`, `trigger`, `timeTriggers` in `public/js/engine.js`; the settings are in `wfcSide` in `public/js/views-c.js` |
 | Board cards (quick look, the dot, initials), undo on a move, Previous and Next on a lead | `leadCard`, `card.peek`, `V.walk` in `public/js/views-a.js` |
 | How Status knows the way updates arrive (one-click copy or folder) and the "Turn on automatic updates" button | `buildInfo` in `scripts/build.mjs` (runs when Cloudflare builds; keeps only the owner and repository names), `GIT` in `src/worker.js`, `updatesBlock` in `public/js/status.js`, the last step of `startSteps` in `public/js/views-a.js`. The job itself is `.github/workflows/update-elevate.yml`; `scripts/update-elevate.yml` is the same text, kept where Cloudflare's import can copy it |
-| Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4` |
+| Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4`, sent by `/help-video/:id` in `src/worker.js` |
 | The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
 | A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
 | Business rules: stages, invoices, contracts, workflows, reminders | `public/js/engine.js` |
@@ -932,7 +932,8 @@ section it belongs to; do not bring tabs back.
 - Starting setups: `baseState()` is the wedding one; `otherSetup()` in `public/js/seed.js` swaps in the one for a business that
   sells by application and a call. `applyKind` in `portal.js` only ever applies it to a studio with no real clients.
 - Tutorials: `TUTORIALS` in `public/js/portal.js`. Each has written steps and plays `public/help/<id>.mp4` (`tour.mp4` is the
-  first-run tour). A tutorial with no file shows its steps only. The videos show a made-up sample studio, never a real
+  first-run tour). The player asks `/help-video/<id>.mp4` in `src/worker.js`, not the file itself: an iPhone only plays a
+  video from a server that sends the part it asks for, and Cloudflare's file store sends the whole file every time. A tutorial with no file shows its steps only. The videos show a made-up sample studio, never a real
   client. When a screen changes, change the written steps too, so the steps and the video say the same thing.
 - Website fonts: `ownFonts` in `src/site.js` (any Google Font by name, plus the studio's own uploaded fonts). The site's
   Content-Security-Policy allows fonts from Google and from the CRM's own address only: see "Uploaded fonts". Do not loosen it.
