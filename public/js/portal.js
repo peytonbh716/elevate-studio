@@ -216,7 +216,7 @@ ACT['portal.pay'] = d => { const inv = S.invoices.find(x => x.id === d.inv); pay
 /* ---------- first run ----------
    Short on purpose: the studio's name (only where sign-up did not already ask), one question about the kind of business,
    then the tutorial video. Everything else (moving data over, email, payments, packages) waits on the Setup checklist on Home. */
-const TOUR_VIDEO = '/help/tour.mp4', REPORT_URL = 'https://peytonbh716.github.io/elevate-studio/report.html';
+const TOUR_VIDEO = '/help-video/tour.mp4', REPORT_URL = 'https://peytonbh716.github.io/elevate-studio/report.html';
 const welcomeFoot = (skip, next) => `<div class="modal-foot">${skip ? '<button type="button" class="btn" data-act="welcome.skip">Skip for now</button>' : ''}${next}</div>`;
 const WL_AUTO = typeof navigator !== 'undefined' && !!navigator.webdriver;
 function maybeWelcome(force) {
@@ -305,7 +305,7 @@ function tutsNow() { const shown = new Set(); try { navNow().forEach(sec => sec[
 function tutorialHTML(id) {
   const TUTS = tutsNow(), t = TUTS.find(x => x[0] === id) || TUTS[0];
   return `<div class="tut" data-nowords><nav class="tut-list" aria-label="Tutorials">${TUTS.map(x => `<button type="button" class="tut-item${x[0] === t[0] ? ' on' : ''}" data-act="help.open" data-id="${x[0]}">${esc(x[1])}</button>`).join('')}</nav>
-    <div class="tut-main"><h3 id="tut-title">${esc(t[1])}</h3><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="/help/${t[0]}.mp4"${HOSTED ? '' : ' hidden'}></video><ol class="howto tut-steps" id="tut-steps">${t[2].map(s => `<li>${esc(s)}</li>`).join('')}</ol></div></div>`;
+    <div class="tut-main"><h3 id="tut-title">${esc(t[1])}</h3><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="/help-video/${t[0]}.mp4"${HOSTED ? '' : ' hidden'}></video><ol class="howto tut-steps" id="tut-steps">${t[2].map(s => `<li>${esc(s)}</li>`).join('')}</ol></div></div>`;
 }
 function welcomeTour(first, id) {
   openModal(first ? 'How to use Elevate' : 'Tutorials', `${tutorialHTML(id || 'tour')}${first ? '<p class="small muted" style="margin-top:10px">These are always under Setup, "Tutorials". Elevate is in beta. If something looks wrong: Setup, then "Report a problem".</p>' : ''}${welcomeFoot(false, `<button type="button" class="btn primary" data-act="welcome.done">${first ? 'Start using Elevate' : 'Close'}</button>`)}`, { wide: true });
