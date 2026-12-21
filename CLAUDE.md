@@ -16,7 +16,11 @@ not technical. Use plain words, do one step at a time, and tell them what you ar
 6. Run `npm run lock-keys`. It makes a long random key on this computer, stores it in Cloudflare as the secret
    `APP_SECRET`, and never shows it. From then on, the passwords and API keys the owner saves in the CRM are locked
    with a key that is not in the database. Run it once only; it refuses to run twice.
-7. Walk them through the "Setup checklist" on the Dashboard. When they connect Gmail, check first that 2-Step Verification is
+7. Ask whether they will deliver photos or films to clients from the CRM (galleries). If yes, run `npm run galleries` now,
+   then `npm run check` and `npx wrangler deploy` again. Cloudflare asks them to add a card before its storage (R2) can
+   be used; the first 10 GB each month is free. They do that part themselves. If they are not sure, skip it: the Galleries
+   page says how to turn it on later.
+8. Walk them through the "Setup checklist" on the Dashboard. When they connect Gmail, check first that 2-Step Verification is
    on for their Google account (myaccount.google.com/security). Google will not show the app password page without it, and
    its message ("The setting you are looking for is not available for your account") does not say why. They type the app
    password into the CRM themselves. The last step turns on 2-step sign-in. Encourage it,
@@ -96,6 +100,7 @@ that way.
 | Proposal builder (blocks, design, templates) and how a designed proposal is drawn | `public/js/proposalbuilder.js`; the client's steps are `proposalFlow` in `public/js/portal.js`; uploaded photos are the `assets` table in `src/worker.js` |
 | Integrations page; Claude, Composio (apps, ready-made connections), Gmail shortcut, Meta, Calendly, calendar, texting | `public/js/connections.js` (the page, one closed row each), `hostedConnect` in `public/js/hosted.js` (the forms), "connections" and "workflow steps that reach outside" in `src/worker.js`, `externalBooking` and `addRecording` in `public/js/engine.js` |
 | Business rules: stages, invoices, contracts, workflows, reminders | `public/js/engine.js` |
+| Lead owners and who a task is for | `peopleAll` and the helpers under it in `public/js/ui.js` (who the people are), `leadOwnerNext`, `setOwner`, `personGone` in `public/js/engine.js`, the "Lead owners" card in `public/js/views-c.js`, `alertsTo` in `src/worker.js` (a reminder goes to that person) |
 | Starter content: stages, packages, email and contract templates | `public/js/seed.js` (new studios only) |
 | Server routes, payments, email sending, the every-minute job | `src/worker.js` |
 | Gmail: sending (SMTP) and reading replies (IMAP) | `src/mail.js` |

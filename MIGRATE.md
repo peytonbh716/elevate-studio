@@ -44,6 +44,7 @@ One JSON file. Everything except `format` is optional.
       "venue": "Cedar Hollow Farm",
       "services": "photo",
       "source": "Instagram",
+      "owner": "Sam Okafor",
       "stage": "booked",
       "created": "2026-11-02",
       "notes": "Sunset ceremony. Planner is Jo.",
@@ -62,6 +63,8 @@ One JSON file. Everything except `format` is optional.
 - `stage` is one of: `new`, `replied`, `call`, `proposal`, `signed`, `booked`, `editing`, `delivered`, `lost`.
   The old CRM's own status words usually work too.
 - `services` is `photo`, `video` or `both`.
+- `owner` is optional: the person the lead belongs to, by name or email. Someone already on the team is matched; anyone
+  else is added to the team list by name (nobody needs a login for that). A task can carry `"who"` the same way.
 - Dates are `YYYY-MM-DD`. Amounts are plain numbers in the studio's currency.
 - `payments` are payments already made. `upcoming` are payments still owed. If `total` is more than both together,
   the rest is added as a balance with no due date.
