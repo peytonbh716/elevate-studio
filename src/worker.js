@@ -320,8 +320,12 @@ async function runStudio(studioId, base, fn, incoming, opts) {
   }
   await commitDocs(studioId, changes);
   const alerts = cfg.email || cfg.push ? api.call('ownerAlerts()') : [];
-  if (alerts.length && cfg.email) { const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'); bg(alertsTo(studioId, alerts, st.email).then(list => sendAlerts(cfg, st, list)).catch(e => console.error('alerts', e.message))); }
-  if (alerts.length && cfg.push) bg(pushAlerts(studioId, cfg, alerts.filter(x => !x.noPush)).catch(e => console.error('notifications', e.message)));
+  // The owner chooses how alerts reach them: by email, on their devices, or both (Settings, Notifications). With email switched
+  // off, only an alert addressed to one teammate (a lead given to them, say) is still emailed, because that is their only copy.
+  const how = alerts.length ? api.call('({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })') : { e: true, p: true };
+  const mailed = how.e ? alerts : alerts.filter(a => a.toUser && !a.copy);
+  if (mailed.length && cfg.email) { const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'); bg(alertsTo(studioId, mailed, st.email).then(list => sendAlerts(cfg, st, list)).catch(e => console.error('alerts', e.message))); }
+  if (alerts.length && cfg.push && how.p) bg(pushAlerts(studioId, cfg, alerts.filter(x => !x.noPush)).catch(e => console.error('notifications', e.message)));
   const events = api.call('enrich(EVENTS.splice(0).concat(a))', api.extraEvents);
   if (events.length) bg(dispatch(studioId, events).catch(e => console.error('webhook dispatch', e.message)));
   return { out, vers, docs, rejected, cfg };
@@ -1699,7 +1703,7 @@ async function composioReq(key, method, path, body) {
   const r = await fetch(composioUrl() + path, { method, headers: { 'x-api-key': key, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(String((j.error && (j.error.message || j.error.suggested_fix)) || j.message || 'Composio said no.').slice(0, 200)), { code: r.status }); return j;
 }
-const composioSay = e => new HttpError(400, e.code === 401 ? 'Composio did not accept that key. Copy it again from Composio.' : e.code === 402 ? 'Your Composio plan has run out of calls. Check your Composio account.' : e.code === 429 ? 'Composio is busy. Try again in a minute.' : 'Composio: ' + String(e.message || 'could not be reached').slice(0, 160));
+const composioSay = e => new HttpError(400, e.code === 401 ? 'Composio did not accept that key. It has to be a project API key: in Composio choose Platform, open your project, then API Keys. The key on the "Sessions & API Key" page (it starts with ck_) is a different kind and does not work here.' : e.code === 402 ? 'Your Composio plan has run out of calls. Check your Composio account.' : e.code === 429 ? 'Composio is busy. Try again in a minute.' : 'Composio: ' + String(e.message || 'could not be reached').slice(0, 160));
 const needComposio = async req => { const c = await studioCfg(req.user.studio_id); if (!c.composioKey) throw new HttpError(400, 'Connect Composio first.'); return c; };
 const slugOk = v => /^[A-Za-z0-9_-]{1,80}$/.test(String(v || ''));
 // A workflow step "Do something in another app". Text values were filled in by the workflow; numbers and yes/no are turned into their real kind.
@@ -1711,7 +1715,8 @@ async function composioRun(sid, cfg, d) {
   catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
 app.post('/api/connect/composio', auth, owner, sameSite, limit('cmpkey', 20, 6e5), wrap(async (req, res) => {
-  const sid = req.user.studio_id, key = String((req.body || {}).key || '').trim(), base = baseUrl(req); if (key.length < 12 || key.length > 300 || /\s/.test(key)) throw new HttpError(400, 'Paste your Composio API key.');
+  // Composio's own page copies the key as a whole line for a settings file (COMPOSIO_API_KEY=...). The name in front and any quotes are taken off.
+  const sid = req.user.studio_id, key = String((req.body || {}).key || '').trim().replace(/^(export\s+)?[A-Z_]*API_KEY\s*=\s*/i, '').replace(/^["'`]+|["'`;]+$/g, '').trim(), base = baseUrl(req); if (key.length < 12 || key.length > 300 || /\s/.test(key)) throw new HttpError(400, 'Paste your Composio API key.');
   try { await composioReq(key, 'GET', '/toolkits?limit=1'); } catch (e) { throw composioSay(e); }
   await putSecret(sid, 'composio_key', key);
   // Events coming in need Composio to know this CRM's address. A Composio project has one such address; if this project already has
