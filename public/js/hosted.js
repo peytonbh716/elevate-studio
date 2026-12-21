@@ -17,7 +17,10 @@ async function api(method, url, body) {
 /* ---------- storage: replace the Claude/browser storage with the server ---------- */
 initCaps = async () => { };
 loadState = async () => {
-  const r = await api('GET', '/api/state'); setMe(r.me); CAP.storage = 'server'; if (typeof pushInit === 'function') setTimeout(pushInit, 1500);
+  // One busy moment on the server should not stop the app from opening: the first load is tried four times before giving up.
+  let r, err; for (let i = 0; i < 4 && !r; i++) { try { r = await api('GET', '/api/state'); } catch (e) { err = e; if (e && e.status && e.status < 500 && e.status !== 429) break; if (i < 3) await new Promise(z => setTimeout(z, [700, 1500, 3000][i])); } }
+  if (!r) throw Object.assign(err || new Error('The server did not answer.'), { loading: true });
+  setMe(r.me); CAP.storage = 'server'; if (typeof pushInit === 'function') setTimeout(pushInit, 1500);
   const data = {}; for (const [k, d] of Object.entries(r.docs)) { data[k] = d.v; VERS[k] = d.ver; setBase(k, d.v); }
   // The server works in the studio's own time zone. If it was never set, use this browser's and save it.
   try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz && data.settings && data.settings.studio && !data.settings.studio.tz && r.me.user.role === 'owner') { data.settings.studio.tz = tz; setTimeout(save, 1500); } } catch (e) { /* keep the server default */ }
@@ -31,10 +34,16 @@ function setBase(k, list, text) {
   lastJSON[k] = text !== undefined ? text : JSON.stringify(list);
   if (k !== 'settings' && isRecList(list)) BASE[k] = { recs: new Map(list.map(r => [r.id, JSON.stringify(r)])), ids: list.map(r => r.id) }; else delete BASE[k];
 }
-let syncWarned = false;
+/* A browser with nothing to save used to make the server load the whole studio every 20 seconds. Now it asks only for the version
+   numbers, and does the full save-and-fetch when something changed here or there, once just after opening, and every five
+   minutes so automations still run where the every-minute job is not set up. A save that fails is tried again after 2 and 5
+   seconds before anyone is told. */
+let syncWarned = false, syncFails = 0, fullOkAt = 0, fullTryAt = 0; const openedAt = Date.now();
+const fullDue = () => { const now = Date.now(); return now - openedAt > 3000 && now - fullTryAt > 60000 && (!fullOkAt || now - fullOkAt > 300000); };
+if (typeof document !== 'undefined') setTimeout(() => { if (ME) flush(); }, 4500);
 flush = async () => {
   if (flushing) { dirtyAgain = true; return; }
-  flushing = true;
+  flushing = true; let dirty = false;
   try {
     ensureTokens();
     const docs = {}, patch = {}, sent = {}, next = {};
@@ -46,7 +55,13 @@ flush = async () => {
       if (c) { patch[k] = { put: c.put, del: c.del }; if (c.order) patch[k].order = c.order; next[k] = c; }
       else docs[k] = { v: JSON.parse(j), base: VERS[k] || 0 };
     }
+    dirty = Object.keys(sent).length > 0 || EVENTS.length > 0;
+    let go = dirty || fullDue();
+    if (!go) { const v = await api('GET', '/api/vers'); go = !Object.keys(v.vers || {}).every(k => v.vers[k] === VERS[k]); }
+    if (go) {
+    if (!dirty) fullTryAt = Date.now();
     const r = await api('POST', '/api/sync', { vers: VERS, docs, patch, events: EVENTS.splice(0) });
+    fullOkAt = Date.now(); syncFails = 0;
     Object.assign(VERS, r.vers); if (ME && r.config) Object.assign(ME.config, r.config);
     for (const k of Object.keys(sent)) if (!r.docs[k] && !r.rejected.includes(k)) { lastJSON[k] = sent[k]; if (next[k]) BASE[k] = { recs: next[k].recs, ids: next[k].ids }; else if (k !== 'settings') setBase(k, JSON.parse(sent[k]), sent[k]); }
     const changed = Object.keys(r.docs); let lost = r.rejected.length > 0, more = false;
@@ -62,7 +77,11 @@ flush = async () => {
     const a = document.activeElement, typing = a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable) && a.id !== 'search';   // the email editor counts as typing
     if (changed.length && !typing && !$('#modal-root').classList.contains('open')) render();
     syncWarned = false; if (more) dirtyAgain = true;
-  } catch (e) { if (!syncWarned) { syncWarned = true; toast(e.status === 413 ? 'That change is too large to save.' : 'Could not reach the server. Your changes will save when the connection returns.', 'bad'); } dirtyAgain = false; }
+    }
+  } catch (e) {
+    // Nothing of ours was waiting: say nothing, the next look will do. Something was: try again shortly, and only then tell them.
+    if (dirty) { syncFails++; if (e.status === 413) { if (!syncWarned) { syncWarned = true; toast('That change is too large to save.', 'bad'); } } else if (syncFails < 3) setTimeout(flush, syncFails === 1 ? 2000 : 5000); else if (!syncWarned) { syncWarned = true; toast('Could not reach the server. Your changes will save when the connection returns.', 'bad'); } }
+    dirtyAgain = false; }
   flushing = false;
   if (dirtyAgain) { dirtyAgain = false; flush(); }
 };

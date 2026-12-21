@@ -331,4 +331,12 @@ async function boot() {
   render(); save(); maybeWelcome();
   setInterval(() => { if (!tick()) return; save(); const a = document.activeElement; if (!$('#modal-root').classList.contains('open') && !(a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable))) render(); }, 60000);
 }
-if (!(typeof window !== 'undefined' && window.__PUBLIC__)) boot().catch(e => { console.error(e); const a = document.getElementById('app'); if (a) a.innerHTML = '<div style="padding:40px;max-width:520px"><h1>The app could not start</h1><p>Reload the page. If it keeps happening, your saved data may be damaged: ' + esc(e && e.message) + '</p></div>'; });
+/* The app did not open. When the server simply did not answer (it was busy, or the connection dropped) the data is untouched, so
+   say that, try again by itself, and offer a button. Only a fault while reading the data gets the older, graver wording. */
+ACT['app.reload'] = () => location.reload();
+if (!(typeof window !== 'undefined' && window.__PUBLIC__)) boot().then(() => { try { sessionStorage.removeItem('bootTry'); } catch (e) { } }).catch(e => { console.error(e); const a = document.getElementById('app'); if (!a) return;
+  if (!(e && e.loading)) { a.innerHTML = '<div style="padding:40px;max-width:520px"><h1>The app could not start</h1><p>Reload the page. If it keeps happening, your saved data may be damaged: ' + esc(e && e.message) + '</p></div>'; return; }
+  let n = 0; try { n = Number(sessionStorage.getItem('bootTry')) || 0; sessionStorage.setItem('bootTry', String(n + 1)); } catch (x) { n = 9; }
+  const again = n < 2;   // twice by itself, then it waits for the button
+  a.innerHTML = `<div style="padding:40px;max-width:520px" id="boot-fail"><h1>Elevate did not open just now</h1><p>Your data is safe. The server was busy, or the connection dropped for a moment.${again ? ' Trying again in a few seconds.' : ''}</p><p style="margin-top:16px"><button class="btn primary" data-act="app.reload">Try again</button></p><p class="small muted" style="margin-top:16px">${e.status ? 'The server answered ' + esc(String(e.status)) + '.' : 'No answer from the server.'}</p></div>`;
+  if (again) setTimeout(() => location.reload(), 6000); });
