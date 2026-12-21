@@ -1377,3 +1377,8 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 .txr-audio{width:100%;max-width:360px}
 .txr-row{justify-content:center;margin-top:16px}
 @media (prefers-reduced-motion:reduce){.txr-btn i{transition:none}}
+
+/* roles: which leads a role sees */
+.role-leads{margin:10px 0 6px;display:grid;gap:8px;max-width:520px}
+.role-leads .field{max-width:260px}
+.role-own{display:grid;gap:6px}
