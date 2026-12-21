@@ -1354,3 +1354,26 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 .sw-say{font-size:12.5px;font-weight:600;color:var(--muted);min-width:24px} .sw-say.on{color:var(--accent-text,var(--ink))}
 .news-list{margin:0;padding-left:18px} .news-list li{margin:4px 0}
 #home-calls{margin-bottom:14px}
+
+/* form builder: "Send some people somewhere else" */
+.fb-go{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px;background:var(--surface)}
+.fb-go.on{border-color:var(--accent)}
+.fb-go-head{display:flex;gap:10px;align-items:flex-start}
+.fb-go-n{flex:none;width:22px;height:22px;border-radius:50%;background:var(--surface-2);font-size:12px;font-weight:600;display:grid;place-items:center}
+.fb-go-if{font-size:13.5px;line-height:1.45}
+.fb-go-if i{font-style:normal;opacity:.6}
+.fb-go-miss{color:var(--bad)}
+.fb-go-body{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* recording a voice or video message for a text */
+.txr{text-align:center;padding:6px 0 4px}
+.txr-seg{display:inline-flex;margin-bottom:18px}
+.txr-btn{width:76px;height:76px;border-radius:50%;border:3px solid var(--line-2);background:var(--surface);display:grid;place-items:center;margin:4px auto 12px;cursor:pointer;padding:0}
+.txr-btn i{display:block;width:52px;height:52px;border-radius:50%;background:var(--bad);transition:all .15s ease}
+.txr-btn.on i{width:26px;height:26px;border-radius:6px}
+.txr-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.txr-line{font-size:17px;margin-bottom:4px}
+.txr-video{display:block;width:100%;max-width:360px;margin:0 auto 14px;border-radius:12px;background:#000;aspect-ratio:4/3}
+.txr-audio{width:100%;max-width:360px}
+.txr-row{justify-content:center;margin-top:16px}
+@media (prefers-reduced-motion:reduce){.txr-btn i{transition:none}}
