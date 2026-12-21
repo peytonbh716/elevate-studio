@@ -210,7 +210,8 @@ const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; opt = Object
 /* The whole form: logo, title, intro, fields and button. */
 function cfHTML(form, opt) {
   const o = opt || {}, st = cfStyle(form, o.look), logo = cfUrl(st.logo);
-  const label = st.btnLabel || (form.kind === 'questionnaire' ? 'Submit' : 'Send'), steps = cfIsSteps(form, o), many = o.paged && (cfPages(form).length > 1 || (steps && cfSteps(form)[0].length > 1));
+  const calNext = ['gate', 'after'].includes(cfBooking(form, o));   // a calendar follows the last question: the button says so
+  const label = calNext ? 'Next: pick a time' : st.btnLabel || (form.kind === 'questionnaire' ? 'Submit' : 'Send'), steps = cfIsSteps(form, o), many = o.paged && (cfPages(form).length > 1 || (steps && cfSteps(form)[0].length > 1));
   return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box${steps ? ' cf-steps' : ''}">${steps ? '<div class="cf-prog" aria-hidden="true"><i></i></div>' : ''}
     ${logo ? `<img class="cf-logo" src="${cfEsc(logo)}" alt="">` : ''}${st.titleOn === true && form.name ? `<h1 class="cf-title">${cfEsc(form.name)}</h1>` : ''}${st.showIntro !== false && form.intro ? `<p class="cf-intro">${cfEsc(form.intro)}</p>` : ''}
     <form class="cf-form" data-form="${cfEsc(o.formAttr || 'pub.form')}" novalidate><div class="cf-grid">${cfFieldsHTML(form, o.answers, o) || (o.pick ? '<div class="cf-empty">Add a field to get started.</div>' : '')}
@@ -301,7 +302,8 @@ function cfMount(host, form, opt) {
       }
       if (!o.paged) { const pth = cfPath(form, a); if (pth.ended) { const e = cfEnding(form, a, pth.pages[pth.pages.length - 1]); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; } }   // a form on one page ends here, before anything is sent
       if (!o.onSubmit) return;
-      if (book === 'gate' && !booked) { if (!(await calendar(f, a, true))) return; booked = true; }
+      // "Must pick a time": people a rule sends elsewhere (not a fit, say) skip the calendar and are sent straight on.
+      if (book === 'gate' && !booked) { let ruled = false; try { const pk = await o.onSubmit(a, hp, { peek: true }); ruled = !!(pk && pk.ruled); } catch (x) { /* could not ask: show the calendar */ } if (!ruled) { if (!(await calendar(f, a, true))) return; booked = true; } }
       btn.disabled = true;
       try {
         const r = await o.onSubmit(a, hp, resume ? { resume: resume } : {}); if (r && r.keep) { btn.disabled = false; return; }
@@ -330,7 +332,13 @@ function cfMount(host, form, opt) {
     if (!e.target.closest('select, option, input, textarea')) e.preventDefault();   // answer boxes still work in the builder; a click anywhere on a question picks it
     o.onPick(el.dataset.fid); };
   // One question at a time: picking a single choice moves on by itself.
-  const change = e => { const t0 = e.target; if (t0 && (t0.type === 'radio' || t0.type === 'checkbox') && t0.closest) sel(t0.closest('.cf-field')); if (!steps || o.pick) return; const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
+  /* All questions on one page, with a calendar after them: picking an answer to the last question moves on by itself, as long as
+     everything asked for is filled in. Nobody has to find the button. A typed last answer still uses the button. */
+  const lastPick = e => { const t = e.target, f = t && t.closest && t.closest('form.cf-form'); if (!f || busy || !book || book === 'middle' || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return;
+    if (o.paged && pg < cfPages(form).length - 1) return; const qs = Array.from(f.querySelectorAll('.cf-pg:not([hidden]) .cf-field, .cf-grid > .cf-field')).filter(x => !/cf-t-(hidden|heading|paragraph|image|divider)/.test(x.className) && !x.hidden && x.offsetParent !== null);
+    if (!qs.length || qs[qs.length - 1] !== t.closest('.cf-field')) return; const a = cfRead(f, form); if (cfMissing(form, a, o.paged ? pg : null).length) return;
+    setTimeout(() => { if (!busy && f.isConnected && f.requestSubmit) f.requestSubmit(); }, 350); };
+  const change = e => { const t0 = e.target; if (t0 && (t0.type === 'radio' || t0.type === 'checkbox') && t0.closest) sel(t0.closest('.cf-field')); if (o.pick) return; if (!steps) return lastPick(e); const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
   root.addEventListener('change', change);
   root.addEventListener('submit', submit); root.addEventListener('click', click); root.__cf = { submit, click, change };
   return root;

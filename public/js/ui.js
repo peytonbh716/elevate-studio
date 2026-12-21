@@ -220,6 +220,8 @@ function render() {
   if (typeof ensureKindPages === 'function' && S.settings && ensureKindPages()) save();
   const c = $('#content'); if (!c) return;
   const key = [V.route, V.id, V.tab, V.mode].join('|'); const keep = key === lastKey ? c.scrollTop : 0; lastKey = key;
+  // The form builder's settings panel scrolls by itself. A redraw keeps it where it was, so changing a setting does not jump to the top.
+  const side0 = V.route === 'form-edit' ? document.querySelector('.fbx .fb-side') : null, sideKeep = side0 && typeof FBX !== 'undefined' ? [FBX.tab || '', side0.scrollTop] : null;
   const counts = navCounts();
   { const br = (S.settings.custom || {}).brand || {}, name = S.settings.studio.name || 'Your studio', box = $('#brand');   // the Elevate logo, drawn by the theme (app.css, "the logo"), then the studio this is
     // On a hosted CRM the name is a button: one login can hold several businesses, each with its own leads, pipeline and numbers.
@@ -255,7 +257,7 @@ function render() {
   try { html = (VIEWS[V.route] || VIEWS.dashboard)(); } catch (e) { console.error(e); html = `<div class="card">${empty('This screen hit a problem', e.message)}</div>`; }
   c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', sub) : sub + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
   const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
-  if (V.route === 'form-edit' && typeof fbPreview === 'function') fbPreview();
+  if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
   if (typeof homeAfter === 'function') homeAfter();
   if (typeof applyWords === 'function') applyWords(document.getElementById('app'));

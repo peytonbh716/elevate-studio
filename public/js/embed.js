@@ -68,8 +68,9 @@
     calBox = document.createElement('div'); calBox.className = 'crm-form-calendar';
     calBox.style.cssText = full ? 'position:fixed;inset:0;background:' + (calKind === 'calendly' ? '#fff' : 'transparent') : 'width:100%';
     if (who.back) { var bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Back to the questions'; bb.style.cssText = (full ? 'position:fixed;left:12px;bottom:12px;z-index:2;box-shadow:0 6px 20px rgba(0,0,0,.25);' : 'display:block;margin:0 0 8px;') + 'font:600 14px system-ui,sans-serif;padding:10px 15px;border:1px solid #c9cedb;border-radius:999px;background:#fff;color:#111;cursor:pointer'; bb.addEventListener('click', function () { answer(false); }); calBox.appendChild(bb); }
+    var bar = null; if (full) { bar = document.createElement('div'); bar.textContent = 'Last step: pick a time'; bar.style.cssText = 'position:absolute;left:0;right:0;top:0;height:52px;display:flex;align-items:center;justify-content:center;font:600 16px system-ui,sans-serif;color:#111;background:#fff;border-bottom:1px solid #e3e6ee;z-index:1'; calBox.appendChild(bar); }
     cal = document.createElement('iframe'); cal.src = u; cal.title = 'Pick a time';
-    cal.style.cssText = full ? 'position:absolute;inset:0;width:100%;height:100%;border:0;display:block' : 'width:100%;border:0;display:block;min-height:700px;height:' + (calKind === 'calendly' ? '1000px' : '700px') + ';background:transparent';
+    cal.style.cssText = full ? 'position:absolute;left:0;right:0;top:52px;bottom:0;width:100%;height:calc(100% - 52px);border:0;display:block' : 'width:100%;border:0;display:block;min-height:700px;height:' + (calKind === 'calendly' ? '1000px' : '700px') + ';background:transparent';
     calBox.appendChild(cal); f.parentNode.insertBefore(calBox, f.nextSibling); f.style.display = 'none';
     try { calBox.scrollIntoView({ block: 'nearest' }); } catch (x) { /* older browsers */ }
   };
