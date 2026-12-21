@@ -59,7 +59,8 @@ export function mountGalleries(app, d) {
   const home = async (sid, base) => { const h = (await q('select host from site_domains where studio_id=$1 and live=1', [sid]).catch(() => []))[0]; return h ? 'https://' + h.host : base; };
   const unlockKey = g => crypto.createHmac('sha256', g.pass_hash + '|' + g.token).update('gallery').digest('hex').slice(0, 40);
   const sections = g => { try { const s = JSON.parse(g.sections || '[]'); return Array.isArray(s) ? s.filter(x => x && idOk(x.id)).map(x => ({ id: x.id, name: cut(x.name, 60) })).slice(0, 30) : []; } catch (e) { return []; } };
-  const mine = async (req, id) => { const g = (await q('select * from galleries where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0]; if (!g) throw new HttpError(404, 'That gallery was not found.'); return g; };
+  // A login limited to its own leads reaches only the galleries of those leads (d.seeSet gives their ids, or null for everyone else).
+  const mine = async (req, id) => { const g = (await q('select * from galleries where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0], see = g && d.seeSet ? await d.seeSet(req) : null; if (!g || (see && !see.has(g.project_id))) throw new HttpError(404, 'That gallery was not found.'); return g; };
   const stats = async gid => (await q('select count(*) as n, coalesce(sum(size),0) as bytes, coalesce(sum(fav),0) as favs, coalesce(sum(dl),0) as dls from gallery_items where gallery_id=$1 and ready=1', [gid]))[0] || {};
   const outG = async (g, base) => { const s = await stats(g.id), ls = await q('select items, sent_at from gallery_lists where gallery_id=$1', [g.id]); s.favs = new Set(ls.flatMap(l => ids(l.items))).size; s.sent = ls.filter(l => l.sent_at).length; s.people = Number(((await q('select count(*) as n from gallery_visitors where gallery_id=$1', [g.id]))[0] || {}).n) || 0; s.notes = Number(((await q('select count(*) as n from gallery_notes where gallery_id=$1', [g.id]))[0] || {}).n) || 0; return { id: g.id, projectId: g.project_id, name: g.name, url: `${await home(g.studio_id, base)}/g/${g.token}`, pin: !!g.pin_hash, proof: !!g.proof, approved: approval(g.approved), music: !!g.music, notes: s.notes, password: !!g.pass_hash, expires: g.expires, downloads: DL[g.downloads] || 'off', design: design(g.design), askEmail: !!g.ask_email, sent: s.sent, people: s.people, live: !!g.live, cover: g.cover, sections: sections(g), views: g.views, lastView: g.last_view, count: Number(s.n) || 0, bytes: Number(s.bytes) || 0, favs: Number(s.favs) || 0, dls: Number(s.dls) || 0 }; };
   const outI = r => ({ id: r.id, pos: r.pos, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.size, dl: r.dl, title: r.title || '', price: (r.price || 0) / 100, paid: !!r.paid });
@@ -68,13 +69,13 @@ export function mountGalleries(app, d) {
 
   /* ---------- the studio's side ---------- */
   app.get('/api/galleries', auth, staff, wrap(async (req, res) => {
-    const pid = cut(req.query.project, 60), rows = await q(`select * from galleries where studio_id=$1${pid ? ' and project_id=$2' : ''} order by created_at desc`, pid ? [req.user.studio_id, pid] : [req.user.studio_id]);
+    const pid = cut(req.query.project, 60), see = d.seeSet ? await d.seeSet(req) : null, rows = (await q(`select * from galleries where studio_id=$1${pid ? ' and project_id=$2' : ''} order by created_at desc`, pid ? [req.user.studio_id, pid] : [req.user.studio_id])).filter(g => !see || see.has(g.project_id));
     const used = Number(((await q('select coalesce(sum(size),0) as n from gallery_items where studio_id=$1 and ready=1', [req.user.studio_id]))[0] || {}).n) || 0;
     res.json({ storage: !!bucket(), used, galleries: await Promise.all(rows.map(g => outG(g, baseUrl(req)))) });
   }));
   app.post('/api/galleries', auth, staff, sameSite, wrap(async (req, res) => {
     need(); const b = req.body || {}, pid = cut(b.projectId, 60), name = cut(b.name, 120); if (!pid || name.length < 2) throw new HttpError(400, 'Give the gallery a name.');
-    if (!(await projectOk(req.user.studio_id, pid))) throw new HttpError(400, 'That project was not found.');
+    const see = d.seeSet ? await d.seeSet(req) : null; if (!(await projectOk(req.user.studio_id, pid)) || (see && !see.has(pid))) throw new HttpError(400, 'That project was not found.');
     const g = { id: 'g' + rid(9).replace(/[^a-z0-9]/gi, '').toLowerCase().padEnd(8, '0'), token: req.user.studio_id + '.' + rid(24) };
     await q('insert into galleries(id, studio_id, project_id, name, token, created_at) values($1,$2,$3,$4,$5,$6)', [g.id, req.user.studio_id, pid, name, g.token, now()]);
     res.status(201).json(await outG(await mine(req, g.id), baseUrl(req)));

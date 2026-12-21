@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.73.0";
+export const VERSION = "2.74.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -2229,9 +2229,64 @@ function vendorNote(a) {
   p.vendorNotes.push({ id: uid('vn'), by: 'vendor', from: name, text, ts: nowISO() }); log(p, 'note', 'Message on the vendor page from ' + name); emit('message.received', p, { via: 'vendor' }); return { ok: true };
 }
 // What a login with one of the studio's own roles may open. A role that was deleted leaves the person with Home only.
-function roleOf(role) { const m = /^role:(.+)$/.exec(role || ''); if (!m) return null; const r = (S.settings.roles || []).find(x => x && x.id === m[1]); return { name: r ? String(r.name || 'Role').slice(0, 60) : 'Limited', pages: r && Array.isArray(r.pages) ? r.pages.filter(p => typeof p === 'string').slice(0, 20) : ['home'] }; }
-function applyPatch(patch, same) {
-  const holds = {};
+function roleOf(role) { const m = /^role:(.+)$/.exec(role || ''); if (!m) return null; const r = (S.settings.roles || []).find(x => x && x.id === m[1]); return { name: r ? String(r.name || 'Role').slice(0, 60) : 'Limited', pages: r && Array.isArray(r.pages) ? r.pages.filter(p => typeof p === 'string' && !(p === 'setup' && r.leads === 'own')).slice(0, 20) : ['home'], own: !!r && r.leads === 'own', unowned: !r || r.unowned !== false, reassign: !r || r.reassign !== false, calendar: !r || r.calendar !== false }; }
+
+/* ---------- "Only their own leads" ----------
+   A role the owner makes can be limited to the leads that person owns. Everything below runs on the server: what such a login
+   is sent (seeDocs) and what it may change (seeGuard, used by applyPatch). The browser is never trusted to hide anything.
+   u is the login: { id, email, role }. A lead's owner is a login's id, or the id of a name on the team list with the same email. */
+const SEE_BY_PROJECT = ['invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts'], SEE_LISTS = ['projects', 'contacts'].concat(SEE_BY_PROJECT, ['agreements']);
+function seeFor(u) {
+  const r = u && roleOf(u.role); if (!r || !r.own) return null;
+  const mail = String(u.email || '').trim().toLowerCase(), mine = new Set([u.id].concat((S.settings.team || []).filter(t => t && t.email && String(t.email).trim().toLowerCase() === mail).map(t => t.id)));
+  const ids = new Set(), contacts = new Set(), held = new Set();
+  S.projects.forEach(p => { if (!p) return; held.add(p.contactId); if (p.ownerId ? mine.has(p.ownerId) : r.unowned) { ids.add(p.id); contacts.add(p.contactId); } });
+  if (r.unowned) S.contacts.forEach(c => { if (c && !held.has(c.id)) contacts.add(c.id); });   // someone with no lead at all counts as having no owner
+  return { ids, contacts, mine, me: u.id, unowned: r.unowned, reassign: r.reassign, calendar: r.calendar };
+}
+// May this login see this record of list k?
+function seeOne(k, r, see) {
+  if (!r) return false; const pid = r.projectId || '';
+  if (k === 'projects') return see.ids.has(r.id);
+  if (k === 'contacts') return see.contacts.has(r.id);
+  if (k === 'agreements') return false;   // agreements with the studio's own hires are the owner's business
+  if (k === 'appts') return see.calendar || (pid ? see.ids.has(pid) : (r.hostId ? see.mine.has(r.hostId) : see.unowned));
+  if (k === 'tasks') return pid ? see.ids.has(pid) : (!r.who || see.mine.has(r.who));
+  if (k === 'expenses' || k === 'time' || k === 'orders') return !!pid && see.ids.has(pid);   // the studio's own costs stay with the owner
+  return pid ? see.ids.has(pid) : see.unowned;   // an email or text that belongs to no lead yet counts as having no owner
+}
+// Seeing the whole calendar is not the same as changing it: a booking is theirs to change when it is on one of their leads, or on no lead and hosted by them or by nobody.
+const seeMine = (k, r, see) => (k === 'appts' ? (r.projectId ? see.ids.has(r.projectId) : (!r.hostId || see.mine.has(r.hostId))) : seeOne(k, r, see));
+// May this login work on this lead? Also true for a lead that no longer exists when goneOk is set (clearing up after a delete).
+function seeCan(a) { const see = seeFor(a.u); return !see || see.ids.has(a.pid) || (!!a.goneOk && !S.projects.some(p => p && p.id === a.pid)); }
+// Every list this login is sent, as text, with the records it may not see taken out.
+function seeDocs(u) { const see = seeFor(u); if (!see) return null; const out = {}; SEE_LISTS.forEach(k => { if (Array.isArray(S[k])) out[k] = JSON.stringify(S[k].filter(r => seeOne(k, r, see))); }); return out; }
+function seeIds(u) { const see = seeFor(u); return see ? { ids: [...see.ids] } : null; }
+/* What such a login may change. Returns a checker for one list: ok(was, now) says whether a record may go from "was" (null when
+   it is new) to "now" (null when it is being deleted), and may correct "now" (a lead keeps its owner when the role may not
+   hand leads over). Leads and people added earlier in the same save count as their own. */
+function seeGuard(u) {
+  const see = seeFor(u); if (!see) return null;
+  return k => !SEE_LISTS.includes(k) ? null : (was, now) => {
+    if (was && !seeMine(k, was, see)) return false;   // not theirs to touch, or not there as far as they know
+    if (!now) return k !== 'agreements';
+    if (k === 'projects') {
+      if (!was) {   // a lead they add: for a person they can see, and theirs unless the role may hand leads to others
+        if (!see.contacts.has(now.contactId)) return false;
+        if (!see.reassign || (!now.ownerId && !see.unowned)) now.ownerId = see.me;
+        see.ids.add(now.id); return true;
+      }
+      if (!see.reassign) { if (was.ownerId) now.ownerId = was.ownerId; else if (now.ownerId && !see.mine.has(now.ownerId)) delete now.ownerId; }
+      if (now.contactId !== was.contactId && !see.contacts.has(now.contactId)) return false; return true;
+    }
+    if (k === 'contacts') { if (!was) see.contacts.add(now.id); return true; }
+    if (k === 'agreements') return false;
+    if (!was) return k === 'tasks' && !now.projectId ? true : seeMine(k, now, see);   // a task for a teammate, on no lead, is fine
+    return (now.projectId || '') === (was.projectId || '') || (!!now.projectId && see.ids.has(now.projectId));   // it may move to another of their leads, not onto someone else's
+  };
+}
+function applyPatch(patch, same, who) {
+  const holds = {}, guard = who ? seeGuard(who) : null;
   for (const k of Object.keys(patch || {})) {
     const p = patch[k]; if (!KEYS.includes(k) || !isPlainObj(p)) continue;
     const before = JSON.stringify(S[k]); let clean = !!same[k];
@@ -2243,12 +2298,14 @@ function applyPatch(patch, same) {
       holds[k] = clean ? JSON.stringify(p.v) : null; continue;
     }
     if (!Array.isArray(S[k])) continue;
-    const list = S[k], at = new Map(list.map((r, i) => [r && r.id, i])), gone = new Set();
-    for (const id of (Array.isArray(p.del) ? p.del : []).slice(0, 5000)) if (at.has(id)) gone.add(id); else clean = false;
+    const list = S[k], at = new Map(list.map((r, i) => [r && r.id, i])), gone = new Set(), may = guard ? guard(k) : null;
+    if (may) { clean = false; delete p.order; }   // a login that sees part of a list never sets the order of the whole list
+    for (const id of (Array.isArray(p.del) ? p.del : []).slice(0, 5000)) if (at.has(id) && (!may || may(list[at.get(id)], null))) gone.add(id); else clean = false;
     const added = [];
     for (const c of (Array.isArray(p.put) ? p.put : []).slice(0, 5000)) {
       if (!isPlainObj(c) || !isPlainObj(c.v) || c.v.id == null) continue;
       const id = c.v.id, i = at.get(id);
+      if (may && !may(i === undefined ? null : list[i], c.v)) continue;   // not theirs: left as it is
       if (i === undefined) { if (c.b == null) added.push(c); else clean = false; continue; }     // changed here but deleted on the server: it stays deleted
       if (c.b == null || JSON.stringify(c.b) !== JSON.stringify(list[i])) { clean = false; list[i] = merge3(isPlainObj(c.b) ? c.b : {}, c.v, list[i]); } else list[i] = c.v;
     }
@@ -2598,6 +2655,9 @@ function composioEvent(a) {
     "publicFormSubmit(a.t, a.answers, a.x)": function (a) { return (publicFormSubmit(a.t, a.answers, a.x)); },
     "publicFormView(a)": function (a) { return (publicFormView(a)); },
     "roleOf(a)": function (a) { return (roleOf(a)); },
+    "seeCan(a)": function (a) { return (seeCan(a)); },
+    "seeDocs(a)": function (a) { return (seeDocs(a)); },
+    "seeIds(a)": function (a) { return (seeIds(a)); },
     "setAutopay(a.p, a.card)": function (a) { return (setAutopay(a.p, a.card)); },
     "setExternal([])": function (a) { return (setExternal([])); },
     "setExternal(a)": function (a) { return (setExternal(a)); },

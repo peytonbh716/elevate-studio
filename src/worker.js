@@ -300,7 +300,7 @@ async function runStudio(studioId, base, fn, incoming, opts) {
   const tz = /"tz":"([A-Za-z0-9_+\/-]+)"/.exec(text.settings || ''); if (tz && validZone(tz[1])) zone.tz = tz[1];
   eng.load('{' + Object.keys(text).map(k => JSON.stringify(k) + ':' + text[k]).join(',') + '}', cfg.email);
   // The usual way a browser saves: only the records it changed, merged into what is here now.
-  if (incoming && incoming.patch) { const r = eng.patch(incoming.patch, same); Object.assign(has, r.holds); if (validZone(r.tz)) zone.tz = r.tz; }
+  if (incoming && incoming.patch) { const r = eng.patch(incoming.patch, same, (opts && opts.see) || null); Object.assign(has, r.holds); if (validZone(r.tz)) zone.tz = r.tz; }
   const api = { cfg, studio, zone, extraEvents: [], call: (expr, args) => eng.run(expr, args) };
   const out = await fn(api);
   if (opts && opts.autopay) await runAutopay(api, studioId).catch(e => console.error('autopay', studioId, e.message));
@@ -308,11 +308,13 @@ async function runStudio(studioId, base, fn, incoming, opts) {
   await deliverMail(api);
   await deliverTexts(api);
   await deliverDms(api);
-  const after = eng.dump(), docs = {}, changes = [];
+  // A login that only sees its own leads is sent its own cut of every list, every time: which leads are theirs can change
+  // without a list they already hold changing at all (a lead handed to them brings its person, tasks and emails with it).
+  const after = eng.dump(), docs = {}, changes = [], view = opts && opts.see ? api.call('seeDocs(a)', opts.see) : null;
   for (const k of KEYS) {
     const j = after[k]; if (j === undefined) continue;
     if (j !== before[k]) { changes.push({ k, ver: vers[k] || 0, parts: j.length > PART_MAX && k !== 'settings' ? eng.parts(k, PART_MAX) : [j], old: parts[k] || [] }); vers[k] = (vers[k] || 0) + 1; }
-    if (incoming && has[k] !== j) docs[k] = { j, ver: vers[k] };
+    if (view && view[k] !== undefined) docs[k] = { j: view[k], ver: vers[k] }; else if (incoming && has[k] !== j) docs[k] = { j, ver: vers[k] };
   }
   await commitDocs(studioId, changes);
   const alerts = cfg.email || cfg.push ? api.call('ownerAlerts()') : [];
@@ -823,6 +825,16 @@ async function accessOf(req) {
   if (!/^role:/.test(req.user.role)) return null; if (req._access) return req._access;
   const r = await withStudio(req.user.studio_id, null, api => api.call('roleOf(a)', req.user.role)); return (req._access = r.out || { name: 'Limited', pages: ['home'] });
 }
+// A role limited to its own leads: who is asking, for the engine's seeFor.
+const seeOf = (req, acc) => (acc && acc.own ? { id: req.user.id, email: req.user.email, role: req.user.role } : null);
+const SEE_LISTS = ['projects', 'contacts', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'agreements'];
+// Stops a request about one lead when the login's role does not let it see that lead.
+async function seeGate(req, projectId, goneOk) {
+  const acc = await accessOf(req); if (!acc || !acc.own) return; const pid = String(projectId || '').slice(0, 60);
+  const r = await withStudio(req.user.studio_id, null, api => api.call('seeCan(a)', { u: seeOf(req, acc), pid, goneOk: !!goneOk })); if (!pid || r.out !== true) throw new HttpError(403, 'Your role only includes your own leads.');
+}
+// The leads such a login may see, as a set of ids; null for everyone else.
+async function seeSet(req) { const acc = await accessOf(req); if (!acc || !acc.own) return null; const r = await withStudio(req.user.studio_id, null, api => api.call('seeIds(a)', seeOf(req, acc))); return new Set((r.out && r.out.ids) || []); }
 const hidden = acc => (acc ? [].concat(acc.pages.includes('money') ? [] : MONEY_LISTS, acc.pages.includes('messages') ? [] : MAIL_LISTS, acc.pages.includes('hub') ? [] : ['hub']) : []);
 const limitDocs = (docs, acc) => { for (const k of hidden(acc)) if (docs[k]) docs[k] = { j: '[]', ver: docs[k].ver }; return docs; };
 function limitPatch(patch, req, acc) {
@@ -1000,7 +1012,11 @@ const docsJson = docs => '{' + Object.entries(docs).map(([k, d]) => `${JSON.stri
    browser's first save a moment later (/api/sync) and on the every-minute job, as they always have. */
 app.get('/api/state', auth, staff, wrap(async (req, res) => {
   const sid = req.user.studio_id, [docRows, secretRows] = await qAll([['select key, body, ver from docs where studio_id=$1', [sid]], [SECRETS_SQL, [sid]]]);
-  const { vers, text } = readDocs(docRows);
+  const { vers, text } = readDocs(docRows), acc0 = await accessOf(req);
+  if (acc0 && acc0.own && text.settings !== undefined && text.projects !== undefined) {   // only their own leads: the lists are cut down on the server before anything is sent
+    const r = await withStudio(sid, baseUrl(req), () => true, { vers: {}, docs: {} }, { see: seeOf(req, acc0) });
+    return res.sendRaw('{"docs":' + docsJson(limitDocs(r.docs, acc0)) + ',"me":' + JSON.stringify(await mePayload(req, r.cfg)) + '}');
+  }
   if (text.settings === undefined || text.projects === undefined) {   // nothing saved yet: set the studio up the long way, once
     const r = await withStudio(sid, baseUrl(req), api => api.call('(ensureTokens(mkToken), tick(), true)'), { vers: {}, docs: {} }, { autopay: true });
     return res.sendRaw('{"docs":' + docsJson(limitDocs(r.docs, await accessOf(req))) + ',"me":' + JSON.stringify(await mePayload(req, r.cfg)) + '}');
@@ -1011,16 +1027,17 @@ app.get('/api/state', auth, staff, wrap(async (req, res) => {
 // "Has anything changed?" Version numbers only. A browser with nothing to save asks this instead of loading the whole studio.
 app.get('/api/vers', auth, staff, wrap(async (req, res) => { const vers = {}; for (const r of await q('select key, ver from docs where studio_id=$1', [req.user.studio_id])) if (r.key.indexOf('#') < 0 && KEYS.includes(r.key)) vers[r.key] = r.ver; res.json({ vers }); }));
 app.post('/api/sync', auth, staff, sameSite, wrap(async (req, res) => {
-  const b = req.body || {}, acc = await accessOf(req); if (b.patch && typeof b.patch === 'object') limitPatch(b.patch, req, acc);
+  const b = req.body || {}, acc = await accessOf(req), see = seeOf(req, acc); if (b.patch && typeof b.patch === 'object') limitPatch(b.patch, req, acc);
+  if (see && b.docs && typeof b.docs === 'object') for (const k of SEE_LISTS) delete b.docs[k];   // a login that holds part of a list never replaces the whole list
   const evs = (Array.isArray(b.events) ? b.events : []).slice(0, 60).filter(e => e && typeof e.type === 'string').map(e => ({ type: e.type.slice(0, 60), projectId: String(e.projectId || '').slice(0, 40), at: String(e.at || new Date().toISOString()).slice(0, 40), data: e.data && typeof e.data === 'object' ? e.data : {} }));
-  const r = await withStudio(req.user.studio_id, baseUrl(req), api => { api.extraEvents = evs; try { api.call('(ensureTokens(mkToken), tick(), true)'); } catch (e) { console.error('tick failed for', req.user.studio_id, e.message); } }, { vers: b.vers && typeof b.vers === 'object' ? b.vers : {}, docs: b.docs && typeof b.docs === 'object' ? b.docs : {}, patch: b.patch && typeof b.patch === 'object' ? b.patch : null }, { autopay: true });
+  const r = await withStudio(req.user.studio_id, baseUrl(req), api => { api.extraEvents = evs; if (see) { const mine = api.call('seeIds(a)', see); if (mine) api.extraEvents = evs.filter(e => !e.projectId || mine.ids.includes(e.projectId)); } try { api.call('(ensureTokens(mkToken), tick(), true)'); } catch (e) { console.error('tick failed for', req.user.studio_id, e.message); } }, { vers: b.vers && typeof b.vers === 'object' ? b.vers : {}, docs: b.docs && typeof b.docs === 'object' ? b.docs : {}, patch: b.patch && typeof b.patch === 'object' ? b.patch : null }, { autopay: true, see });
   res.sendRaw('{"docs":' + docsJson(limitDocs(r.docs, acc)) + ',' + JSON.stringify({ vers: r.vers, rejected: r.rejected, config: pubCfg(r.cfg) }).slice(1));
   if (r.cfg.composio && b.patch && b.patch.appts) bg(zoomSync(req.user.studio_id, r.cfg).catch(() => { }));   // a booking was made, moved or cancelled in the CRM: bring its Zoom meeting in line
 }));
 
 /* settings that hold secrets: write-only from the browser */
 /* The owner's Day tab asks for this after a place is saved, and when the forecast shown is old. */
-app.post('/api/wx/:id', auth, sameSite, limit('wx', 60, 36e5), wrap(async (req, res) => res.json({ changed: await wxRefresh(req.user.studio_id, baseUrl(req), { id: String(req.params.id || '').slice(0, 40) }) })));
+app.post('/api/wx/:id', auth, sameSite, limit('wx', 60, 36e5), wrap(async (req, res) => { if (req.user.role !== 'crew') await seeGate(req, req.params.id); res.json({ changed: await wxRefresh(req.user.studio_id, baseUrl(req), { id: String(req.params.id || '').slice(0, 40) }) }); }));
 app.post('/api/secrets', auth, owner, sameSite, wrap(async (req, res) => {
   const b = req.body || {}, sid = req.user.studio_id, put = (k, v) => putSecret(sid, k, v);
   if (typeof b.stripe_key === 'string') {
@@ -1370,7 +1387,7 @@ app.post('/api/public/agreement/:token/sign', limit('asign', 12, 36e5), wrap(asy
 }));
 // Marks an agreement as sent and emails its link, when the studio's email is connected. Without email, the owner copies the link.
 app.post('/api/agreements/:id/send', auth, staff, sameSite, limit('agsend', 40, 36e5), wrap(async (req, res) => {
-  const acc = await accessOf(req); if (acc && !acc.pages.includes('money')) throw new HttpError(403, 'Your role does not include team agreements.');
+  const acc = await accessOf(req); if (acc && (!acc.pages.includes('money') || acc.own)) throw new HttpError(403, 'Your role does not include team agreements.');
   const o = (await withStudio(req.user.studio_id, baseUrl(req), api => api.call('agreementSend(a)', { id: String(req.params.id), base: baseUrl(req) }))).out; if (!o || o.error) throw new HttpError(400, (o && o.error) || 'That agreement was not found.');
   let emailed = false; try { const cfg = await studioCfg(req.user.studio_id), [st] = await q('select id, name, slug from studios where id=$1', [req.user.studio_id]);
     if (cfg.email || cfg.gmail) { const r = await sendOne(cfg, Object.assign({}, st, { email: req.user.email }), { to: o.to, subject: `${st.name}: ${o.title} to sign`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nHere is the agreement for our work together. Please read it and sign at this link:\n\n${o.link}\n\nThank you,\n${req.user.name || st.name}` }); emailed = !!(r && r.ok !== false); } } catch (e) { console.error('agreement email', e.message); }
@@ -1448,11 +1465,13 @@ async function sendFile(res, studio, id, project) {
   const bytes = Buffer.concat(parts.map(p => Buffer.from(p.data instanceof ArrayBuffer ? new Uint8Array(p.data) : p.data)));
   res.set({ 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store' }).sendBytes(bytes);
 }
-app.get('/api/files', auth, staff, wrap(async (req, res) => { res.json({ files: await filesOf(req.user.studio_id, String(req.query.project || '')) }); }));
-app.get('/api/files/:id', auth, staff, wrap(async (req, res) => sendFile(res, req.user.studio_id, req.params.id)));
+// A login limited to its own leads reaches only the files of those leads (seeGate).
+const fileGate = async (req, id) => { const acc = await accessOf(req); if (!acc || !acc.own) return; const f = (await q('select project_id from files where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id); };
+app.get('/api/files', auth, staff, wrap(async (req, res) => { await seeGate(req, req.query.project); res.json({ files: await filesOf(req.user.studio_id, String(req.query.project || '')) }); }));
+app.get('/api/files/:id', auth, staff, wrap(async (req, res) => { await fileGate(req, req.params.id); return sendFile(res, req.user.studio_id, req.params.id); }));
 app.post('/api/files', auth, staff, sameSite, raw({ limit: FILE_MAX }), wrap(async (req, res) => {
   const studio = req.user.studio_id, project = String(req.query.project || '').slice(0, 60), name = fileName(req.query.name), buf = req.body;
-  if (!project || !name || !buf || !buf.length) throw new HttpError(400, 'Choose a file to upload.');
+  if (!project || !name || !buf || !buf.length) throw new HttpError(400, 'Choose a file to upload.'); await seeGate(req, project);
   const used = Number(((await q('select coalesce(sum(size), 0) as n from files where studio_id=$1', [studio]))[0] || {}).n) || 0;
   if (used + buf.length > FILE_QUOTA) throw new HttpError(400, 'Your file storage is full. Delete some files, or add large files as links instead.');
   const id = newId('f'); await q('insert into files(id, studio_id, project_id, name, size) values($1,$2,$3,$4,$5)', [id, studio, project, name, buf.length]);
@@ -1462,21 +1481,21 @@ app.post('/api/files', auth, staff, sameSite, raw({ limit: FILE_MAX }), wrap(asy
 }));
 app.post('/api/files/link', auth, staff, sameSite, wrap(async (req, res) => {
   const b = req.body || {}, project = String(b.project || '').slice(0, 60), name = fileName(b.name), url = String(b.url || '').trim();
-  if (!project || !name || !/^https:\/\/[^\s"'<>]+$/i.test(url) || url.length > 1000) throw new HttpError(400, 'Give the link a name and an address that starts with https://');
+  if (!project || !name || !/^https:\/\/[^\s"'<>]+$/i.test(url) || url.length > 1000) throw new HttpError(400, 'Give the link a name and an address that starts with https://'); await seeGate(req, project);
   await q('insert into files(id, studio_id, project_id, name, url) values($1,$2,$3,$4,$5)', [newId('f'), req.user.studio_id, project, name, url]); res.json({ files: await filesOf(req.user.studio_id, project) });
 }));
 app.post('/api/files/:id/share', auth, staff, sameSite, wrap(async (req, res) => {
-  const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.');
+  const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id);
   await q('update files set shared=$1 where id=$2 and studio_id=$3', [(req.body || {}).shared ? 1 : 0, req.params.id, req.user.studio_id]); res.json({ files: await filesOf(req.user.studio_id, f.project_id) });
 }));
 // A project was deleted: remove its uploaded files and its saved card too.
 app.delete('/api/files/project/:pid', auth, staff, sameSite, wrap(async (req, res) => {
-  const sid = req.user.studio_id, pid = String(req.params.pid).slice(0, 60);
+  const sid = req.user.studio_id, pid = String(req.params.pid).slice(0, 60); await seeGate(req, pid, true);
   await q('delete from file_chunks where file_id in (select id from files where studio_id=$1 and project_id=$2)', [sid, pid]); await q('delete from files where studio_id=$1 and project_id=$2', [sid, pid]);
   await q('delete from autopay where studio_id=$1 and project_id=$2', [sid, pid]); res.json({ ok: true });
 }));
 app.delete('/api/files/:id', auth, staff, sameSite, wrap(async (req, res) => {
-  const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.');
+  const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id);
   await q('delete from file_chunks where file_id=$1', [req.params.id]); await q('delete from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); res.json({ files: await filesOf(req.user.studio_id, f.project_id) });
 }));
 
@@ -1981,7 +2000,7 @@ app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => 
 
 /* ---------- galleries (src/gallery.js). The storage bucket is optional: without it the rest of the CRM is unchanged. ---------- */
 mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft) => (await withStudio(sid, base, draft ? api => api.call('siteData(true)') : api => api.call('siteData()'))).out });
-mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, bucket: () => VARS.GALLERY || null,
+mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, bucket: () => VARS.GALLERY || null,
   projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
   studioFace: async sid => { const face = (await withStudio(sid, null, api => api.call('galleryFace()'))).out, cfg = await studioCfg(sid); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected
   shop: { film: async (sid, base, d) => (await withStudio(sid, base, api => api.call('filmOrder(a)', d))).out, films: async (sid, d) => (await withStudio(sid, null, api => api.call('filmsPaid(a)', d))).out || [],
