@@ -11,7 +11,7 @@ not technical. Use plain words, do one step at a time, and tell them what you ar
 4. `npx wrangler deploy`. The first time, this opens a browser window so they can sign in to Cloudflare and approve
    access. They do that part themselves. Wrangler creates the D1 database named in `wrangler.jsonc` and may ask to
    register a workers.dev address; let them choose the name.
-5. Give them the address wrangler prints. Tell them to open it and choose "Create your studio". The first person to
+5. Give them the address wrangler prints. Tell them to open it and choose "Create your account". The first person to
    do that becomes the owner, and sign-ups then close.
 6. Run `npm run lock-keys`. It makes a long random key on this computer, stores it in Cloudflare as the secret
    `APP_SECRET`, and never shows it. From then on, the passwords and API keys the owner saves in the CRM are locked
@@ -23,7 +23,7 @@ not technical. Use plain words, do one step at a time, and tell them what you ar
 8. Walk them through the "Setup checklist" on the Dashboard. When they connect Gmail, check first that 2-Step Verification is
    on for their Google account (myaccount.google.com/security). Google will not show the app password page without it, and
    its message ("The setting you are looking for is not available for your account") does not say why. They type the app
-   password into the CRM themselves. The last step turns on 2-step sign-in. Encourage it,
+   password into the CRM themselves. 2-step sign-in for the CRM is not on that list: it is under Setup, then Security. Encourage it,
    and encourage turning on 2-step sign-in for their Cloudflare account too: whoever can get into that account can
    read their clients' details.
 
@@ -922,7 +922,8 @@ section it belongs to; do not bring tabs back.
   video (`/help/tour.mp4`; a line of text shows until that file exists). A studio that was already in use is never asked.
   Automated tests (`navigator.webdriver`) skip these screens and open them with `maybeWelcome(true)`.
 - **New studios start on Neon, light** (`look: 'prism-light'` in `baseState`). Studios that already exist keep their look.
-- **Setup checklist** (`startSteps` in `views-a.js`): moving data over comes first and says their Claude or ChatGPT can do it.
+- **Setup checklist** (`startSteps` in `views-a.js`): kept short on purpose, with no time estimates: prices, email, card payments, a form,
+  moving data over, Elevate on their phone, and automatic updates. Their Claude or ChatGPT can do most of it with them.
   Keys and passwords are still typed by the owner; an assistant can only walk them through it.
 - **Help**: Setup has "How to use Elevate" (the video again) and "Report a problem", which opens the public report page.
   That page sends only what the person types to the team's channel. It never reads the studio's data.
