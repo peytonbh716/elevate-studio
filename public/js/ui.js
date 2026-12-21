@@ -54,6 +54,8 @@ const peopleNow = () => { const a = peopleAll(); return a.logins.concat(a.crew.f
 // One id for one person: a team-list entry that is really a login answers to that login.
 function personKey(id) { if (!id) return ''; const a = peopleAll(), c = a.crew.find(x => x.id === id); return c && c.is ? c.is : id; }
 function personName(id) { if (!id) return ''; const a = peopleAll(), x = a.logins.find(t => t.id === id) || a.crew.find(t => t.id === id); return x ? x.name : 'Someone who left'; }
+// A login whose role is kept to its own leads, and may not hand them to someone else. The server holds this line; the screen only stops offering it.
+const ownOnly = () => !!(typeof ME !== 'undefined' && ME && ME.user && ME.user.access && ME.user.access.own), canReassign = () => !ownOnly() || ME.user.access.reassign !== false;
 const meId = () => (typeof ME !== 'undefined' && ME && ME.user && ME.user.id) || '';
 const isMe = id => !!id && !!meId() && personKey(id) === meId();
 const ownerOf = p => (p.ownerId ? personName(p.ownerId) : '');

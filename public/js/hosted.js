@@ -64,9 +64,12 @@ flush = async () => {
     fullOkAt = Date.now(); syncFails = 0;
     Object.assign(VERS, r.vers); if (ME && r.config) Object.assign(ME.config, r.config);
     for (const k of Object.keys(sent)) if (!r.docs[k] && !r.rejected.includes(k)) { lastJSON[k] = sent[k]; if (next[k]) BASE[k] = { recs: next[k].recs, ids: next[k].ids }; else if (k !== 'settings') setBase(k, JSON.parse(sent[k]), sent[k]); }
-    const changed = Object.keys(r.docs); let lost = r.rejected.length > 0, more = false;
+    const changed = Object.keys(r.docs); let lost = r.rejected.length > 0, more = false, real = 0;
     for (const k of changed) {
       const theirs = r.docs[k].v, was = sent[k] !== undefined ? sent[k] : lastJSON[k], now = JSON.stringify(S[k]);
+      // A login kept to its own leads is sent its lists on every save. One that is the same as what is on screen changes nothing.
+      if (JSON.stringify(theirs) === now) { setBase(k, theirs); continue; }
+      real++;
       // Something typed here while the save was on its way is kept: it is merged over what the server sent back, and saved on the next pass.
       const merged = now === was || was === undefined ? theirs : merge3(JSON.parse(was), S[k], theirs);
       if (now !== was && was !== undefined) more = true;
@@ -75,7 +78,7 @@ flush = async () => {
     }
     if (lost) toast('New activity came in while you were editing. Check that your last change is still there.', 'bad');
     const a = document.activeElement, typing = a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable) && a.id !== 'search';   // the email editor counts as typing
-    if (changed.length && !typing && !$('#modal-root').classList.contains('open')) render();
+    if (real && !typing && !$('#modal-root').classList.contains('open')) render();
     syncWarned = false; if (more) dirtyAgain = true;
     }
   } catch (e) {
@@ -372,10 +375,14 @@ FORM['h.square'] = v => { const b = { square_sandbox: !!v.square_sandbox }; if (
 FORM['h.cal'] = v => { if (!v.ics_in) return toast('Paste your calendar address first.', 'bad'); hostedCall(() => api('POST', '/api/secrets', { ics_in: v.ics_in }), 'Calendar connected').then(() => flush()); };
 /* ---------- team logins and roles ---------- */
 const ROLE_PAGES = () => NAV.filter(g => g[0] !== 'tools').map(g => [g[0], g[0] === 'setup' ? 'Tools and Setup' : g[1]]);
-const ROLE_PRESETS = [['Assistant', ['home', 'pipeline', 'calendar', 'messages', 'hub']], ['Closer', ['home', 'pipeline', 'calendar', 'messages', 'money', 'hub']], ['Setter', ['home', 'pipeline', 'messages', 'hub']]];
+// A third entry marks a sales role: it starts on "only their own leads", with every extra switched on.
+const ROLE_PRESETS = [['Assistant', ['home', 'pipeline', 'calendar', 'messages', 'hub']], ['Closer', ['home', 'pipeline', 'calendar', 'messages', 'money', 'hub'], 'own'], ['Setter', ['home', 'pipeline', 'messages', 'hub'], 'own']];
+// Which leads a role sees, and the three extras that go with "only their own". Each extra is on unless the owner unticks it. The server enforces all of it (seeFor in src/ctx-extra.js).
+const ROLE_OWN = [['unowned', 'Also leads with no owner yet'], ['reassign', 'Can give a lead to someone else'], ['calendar', 'Sees everyone on the calendar']];
+const roleLeads = (r, i) => `<div class="role-leads"><label class="field"><span>Leads they see</span><select class="inp" data-chg="h.roleLeads" data-i="${i}" id="role-leads-${i}">${opts([['', 'Every lead'], ['own', 'Only their own leads']], r.leads === 'own' ? 'own' : '')}</select></label>${r.leads === 'own' ? `<div class="role-own">${ROLE_OWN.map(x => `<label class="check"><input type="checkbox" data-chg="h.roleOwn" data-i="${i}" data-k="${x[0]}" ${r[x[0]] !== false ? 'checked' : ''}><span>${x[1]}</span></label>`).join('')}</div><p class="small muted">A lead is theirs when they are its owner. They see its emails, texts, tasks and documents, and nothing from anyone else's leads. Untick Money above to hide prices and payments too. A role kept to its own leads cannot open Tools and Setup.</p>` : ''}</div>`;
 const rolesNow = () => (S.settings.roles = S.settings.roles || []);
 const roleName = r => ({ owner: 'Owner', manager: 'Manager', crew: 'Crew' }[r] || (rolesNow().find(x => 'role:' + x.id === r) || { name: 'Role removed' }).name);
-const roleChoices = () => [['crew', 'Crew: only their assigned projects, no prices'], ['manager', 'Manager: everything except keys, team and brands']].concat(rolesNow().map(r => ['role:' + r.id, r.name + ': ' + (ROLE_PAGES().filter(p => r.pages.includes(p[0])).map(p => p[1]).join(', ') || 'Home only')]));
+const roleChoices = () => [['crew', 'Crew: only their assigned projects, no prices'], ['manager', 'Manager: everything except keys, team and brands']].concat(rolesNow().map(r => ['role:' + r.id, r.name + ': ' + (ROLE_PAGES().filter(p => r.pages.includes(p[0])).map(p => p[1]).join(', ') || 'Home only') + (r.leads === 'own' ? ', own leads only' : '')]));
 function teamCard() {
   return `<div class="card" id="team-card"><div class="card-head"><h2>People who can sign in</h2></div><p class="small muted" style="margin-bottom:8px">Each person gets their own login and sees only what their role allows. Invite someone with the form below.</p>
     <div class="list">${ME.team.map(t => `<div class="item"><div class="grow"><b>${esc(t.name || t.email)}</b><div class="small muted">${esc(t.email)}</div></div>${t.role === 'owner' ? pill('Owner', 'accent') : `<select class="inp sm" data-chg="h.teamRole" data-id="${esc(t.id)}" aria-label="Role for ${esc(t.name || t.email)}" style="max-width:190px">${opts(roleChoices().map(c => [c[0], c[1].split(':')[0]]), t.role)}</select><button class="btn sm ghost" data-act="h.teamInvite" data-id="${esc(t.id)}">New invite link</button><button class="btn sm ghost" data-act="h.teamDel" data-id="${esc(t.id)}" aria-label="Remove login">✕</button>`}</div>`).join('')}</div>
@@ -383,13 +390,15 @@ function teamCard() {
     <p class="small muted" style="margin-top:8px">They get a link to choose their own password. You never see it.</p></div>`;
 }
 function rolesCard() {
-  return `<div class="card" id="roles-card"><div class="card-head"><h2>Roles</h2></div><p class="small muted" style="margin-bottom:10px">A role is a manager who only gets the parts of the menu you tick. Without Money they see no invoices, payments or expenses. Without Setup they cannot change templates, workflows or settings.</p>
-    ${rolesNow().map((r, i) => `<div class="role-row" data-i="${i}"><input class="inp" value="${esc(r.name)}" data-chg="h.roleName" data-i="${i}" aria-label="Role name" maxlength="40"><div class="role-pages">${ROLE_PAGES().map(p => `<label class="check"><input type="checkbox" data-chg="h.rolePage" data-i="${i}" data-p="${p[0]}" ${r.pages.includes(p[0]) ? 'checked' : ''} ${p[0] === 'home' ? 'disabled' : ''}><span>${esc(p[1])}</span></label>`).join('')}</div><button class="btn sm ghost" data-act="h.roleDel" data-i="${i}">Remove role</button></div>`).join('') || '<p class="small muted">No roles yet.</p>'}
+  return `<div class="card" id="roles-card"><div class="card-head"><h2>Roles</h2></div><p class="small muted" style="margin-bottom:10px">A role is a manager who only gets the parts of the menu you tick. Without Money they see no invoices, payments or expenses. Without Setup they cannot change templates, workflows or settings. A sales role can also be kept to its own leads.</p>
+    ${rolesNow().map((r, i) => `<div class="role-row" data-i="${i}"><input class="inp" value="${esc(r.name)}" data-chg="h.roleName" data-i="${i}" aria-label="Role name" maxlength="40"><div class="role-pages">${ROLE_PAGES().map(p => `<label class="check"><input type="checkbox" data-chg="h.rolePage" data-i="${i}" data-p="${p[0]}" ${r.pages.includes(p[0]) && !(p[0] === 'setup' && r.leads === 'own') ? 'checked' : ''} ${p[0] === 'home' || (p[0] === 'setup' && r.leads === 'own') ? 'disabled' : ''}><span>${esc(p[1])}</span></label>`).join('')}</div>${roleLeads(r, i)}<button class="btn sm ghost" data-act="h.roleDel" data-i="${i}">Remove role</button></div>`).join('') || '<p class="small muted">No roles yet.</p>'}
     <div class="row" style="margin-top:10px"><span class="small muted">Add a role:</span>${ROLE_PRESETS.map((p, k) => `<button class="btn sm" data-act="h.roleAdd" data-k="${k}">${p[0]}</button>`).join('')}<button class="btn sm" data-act="h.roleAdd" data-k="-1">Blank role</button></div></div>`;
 }
-ACT['h.roleAdd'] = d => { const p = ROLE_PRESETS[Number(d.k)], have = NAV.map(g => g[0]); if (rolesNow().length >= 12) return toast('That is the most roles a studio can have.', 'bad'); rolesNow().push({ id: uid('r').replace(/[^A-Za-z0-9_-]/g, ''), name: p ? p[0] : 'New role', pages: (p ? p[1] : ['home']).filter(x => have.includes(x)) }); commit(); };
+ACT['h.roleAdd'] = d => { const p = ROLE_PRESETS[Number(d.k)], have = NAV.map(g => g[0]); if (rolesNow().length >= 12) return toast('That is the most roles a studio can have.', 'bad'); const r = { id: uid('r').replace(/[^A-Za-z0-9_-]/g, ''), name: p ? p[0] : 'New role', pages: (p ? p[1] : ['home']).filter(x => have.includes(x)) }; if (p && p[2] === 'own') r.leads = 'own'; rolesNow().push(r); commit(); };
 ACT['h.roleDel'] = d => { const r = rolesNow()[Number(d.i)]; if (r && ME.team.some(t => t.role === 'role:' + r.id)) return toast('Someone still has this role. Change their role first.', 'bad'); rolesNow().splice(Number(d.i), 1); commit(); };
 CHG['h.roleName'] = (v, d) => { const r = rolesNow()[Number(d.i)]; if (r && v.trim()) { r.name = v.trim().slice(0, 40); commit(); } };
+CHG['h.roleLeads'] = (v, d) => { const r = rolesNow()[Number(d.i)]; if (!r) return; if (v === 'own') { r.leads = 'own'; r.pages = r.pages.filter(x => x !== 'setup'); } else { delete r.leads; ROLE_OWN.forEach(x => delete r[x[0]]); } commit(); };
+CHG['h.roleOwn'] = (v, d, el) => { const r = rolesNow()[Number(d.i)]; if (!r || !ROLE_OWN.some(x => x[0] === d.k)) return; if (el.checked) delete r[d.k]; else r[d.k] = false; commit(); };
 CHG['h.rolePage'] = (v, d, el) => { const r = rolesNow()[Number(d.i)]; if (!r) return; r.pages = r.pages.filter(x => x !== d.p); if (el.checked) r.pages.push(d.p); if (!r.pages.includes('home')) r.pages.unshift('home'); commit(); };
 CHG['h.teamRole'] = (v, d) => hostedCall(() => api('POST', '/api/team/' + encodeURIComponent(d.id) + '/role', { role: v }), 'Role changed');
 const inviteShow = me => openModal(me.emailed ? 'Invite sent' : 'Invite link', `<p class="small" style="margin-bottom:8px">${me.emailed ? `We emailed ${esc(me.invited)} a link to choose their password. You can also send it yourself:` : `Send ${esc(me.invited)} this link. They open it and choose their own password.`} It works once and for 7 days.</p><input class="inp" id="invite-link" readonly value="${esc(me.inviteLink)}"><div class="modal-foot"><button class="btn primary" data-act="copy" data-from="invite-link">Copy link</button></div>`, { noFocus: true });

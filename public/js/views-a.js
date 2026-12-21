@@ -557,7 +557,7 @@ function leadBulkBar() {
   return `<div class="bulk" role="region" aria-label="Actions for the rows you ticked"><b id="lead-picked">${n} picked</b>
     <select class="inp" style="width:auto" data-chg="leads.bulkStage" id="bulk-stage" aria-label="Move to a stage"><option value="">Move to…</option>${opts(stageOpts(''), '')}</select>
     <select class="inp" style="width:auto" data-chg="leads.bulkSrc" id="bulk-src" aria-label="Set the lead source"><option value="">Set source…</option>${opts(S.settings.sources, '')}</select>
-    ${peopleNow().length > 1 ? `<select class="inp" style="width:auto" data-chg="leads.bulkOwner" id="bulk-owner" aria-label="Give these leads to a person"><option value="">Give to…</option>${opts(peopleNow().map(x => [x.id, x.name]).concat([['-', 'Nobody']]), '')}</select>` : ''}
+    ${peopleNow().length > 1 && canReassign() ? `<select class="inp" style="width:auto" data-chg="leads.bulkOwner" id="bulk-owner" aria-label="Give these leads to a person"><option value="">Give to…</option>${opts(peopleNow().map(x => [x.id, x.name]).concat([['-', 'Nobody']]), '')}</select>` : ''}
     ${off ? `<button class="btn sm" data-act="leads.bulk" data-do="autoOn" id="bulk-auto">Turn automatic emails on${off < n ? ' (' + off + ')' : ''}</button>` : `<button class="btn sm" data-act="leads.bulk" data-do="autoOff" id="bulk-auto">Turn automatic emails off</button>`}
     <button class="btn sm" data-act="leads.mail" id="bulk-mail">Email them</button><button class="btn sm" data-act="leads.bulk" data-do="csv">Export</button><button class="btn sm" data-act="leads.bulk" data-do="lost">Mark lost</button><button class="btn sm danger" data-act="leads.bulk" data-do="del" id="bulk-del">Delete</button>
     <button class="btn sm ghost" data-act="leads.pickNone">Clear</button></div>`;
@@ -659,7 +659,7 @@ ACT['lead.new'] = () => {
   const other = (S.settings.studio || {}).kind === 'other', lv = leadViewNow().fields, has = k => !other || lv.includes(k);
   const pn = V.route === 'pipeline' ? pipeNow() : null, hp = pn && !pn.fixed ? pn : (typeof homePipe === 'function' ? homePipe() : null), first = hp ? pipeFirst(hp) : (stagesOn().find(x => !x.only) || {}), stSel = sel('Starts in', 'stageId', stageOpts(first && first.id).filter(x => (stage(x[0]) || {}).role !== 'lost'), first ? first.id : ''), srcSel = sel('Source', 'source', S.settings.sources, '', { blank: 'Not sure' });
   // With a team, a lead added by hand is yours unless new leads all go to one person.
-  const lt = (S.settings.meta || {}).leadsTo || '', ownSel = ownersOn() && peopleNow().length > 1 ? sel('Owner', 'ownerId', peopleNow().map(x => [x.id, x.name]), lt && lt !== 'turns' ? lt : peopleAll().logins.length > 1 ? meId() : '', { blank: 'No owner' }) : '';
+  const lt = (S.settings.meta || {}).leadsTo || '', ownSel = ownersOn() && peopleNow().length > 1 && canReassign() ? sel('Owner', 'ownerId', peopleNow().map(x => [x.id, x.name]), lt && lt !== 'turns' ? lt : peopleAll().logins.length > 1 ? meId() : '', { blank: 'No owner' }) : '';
   openModal('New lead', `<form data-form="lead.new" class="fgrid">
   ${fld('Name', 'name', '', { req: 1 })}${other ? '' : fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
   ${has('date') ? fld('Event date', 'eventDate', '', { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue') : ''}${other ? stSel + srcSel + ownSel : ''}
@@ -670,7 +670,7 @@ ACT['lead.new'] = () => {
   <div class="full">${chk('Also send them the automatic reply and follow-up emails', 'auto', false)}</div><div class="full">${foot('Add lead')}</div></form>`);
 };
 FORM['lead.new'] = v => {
-  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry', ownerId: v.ownerId != null ? v.ownerId : undefined }); cfSave('project', p, v);
+  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry', ownerId: !canReassign() ? meId() : v.ownerId != null ? v.ownerId : undefined }); cfSave('project', p, v);
   const pn = V.route === 'pipeline' ? pipeNow() : null; if (pn && !pn.fixed && !v.stageId) { p.pipe = pn.id; const f1 = pipeFirst(pn); if (f1 && !stagesIn(pn).some(x => x.id === p.stage)) p.stage = f1.id; }
   // Started somewhere other than the first stage: put them there, quietly unless the automatic emails were asked for.
   const st = v.stageId && S.settings.stages.find(x => x.id === v.stageId && !x.off); if (st && st.id !== p.stage) { if (st.only) p.pipe = st.only; else delete p.pipe; setStage(p, st.id, { silent: !v.auto }); }
@@ -788,11 +788,13 @@ function lvValue(k, p, c) {
   if (k === 'created') return p.created ? esc(fmtD(dayOf(p.created))) + ' <span class="muted">(' + daysAgo(p.created) + ')</span>' : '';
   if (k === 'last') { const l = lastContact(p); return l ? esc(fmtD(dayOf(l))) + ' <span class="muted">(' + daysAgo(l) + ')</span>' : '<span class="muted">Not yet</span>'; }
   if (k === 'source') return esc(p.source || '');
+  if (k === 'owner' && !canReassign()) { const cur = personKey(p.ownerId); return cur ? `<span id="lead-owner">${esc(personName(cur))}</span>` : `<button type="button" class="btn sm" data-act="proj.claim" data-id="${p.id}" id="lead-owner">Make it mine</button>`; }
   if (k === 'owner') { const ppl = peopleNow(), cur = personKey(p.ownerId); return `<select class="inp" style="width:auto;padding:4px 8px" data-chg="proj.owner" data-id="${p.id}" id="lead-owner" aria-label="Owner"><option value="">No owner</option>${opts(ppl.map(x => [x.id, x.name]).concat(cur && !ppl.some(x => x.id === cur) ? [[cur, personName(cur)]] : []), cur)}</select>`; }
   if (k === 'pipeline') return `<select class="inp" style="width:auto;padding:4px 8px" data-chg="proj.pipe" data-id="${p.id}" aria-label="Pipeline">${opts(pipesNow().map(x => [x.id, x.name]), p.pipe || '')}</select>`;
   const f = czFields().find(x => 'f:' + x.id === k), o = f && (f.on === 'contact' ? c : p), v = f && o ? o[f.id] : '';
   return v == null || v === '' ? '' : esc(f.type === 'date' ? fmtD(v) : v);
 }
+ACT['proj.claim'] = d => { const p = proj(d.id); if (!p || p.ownerId || !meId()) return; if (setOwner(p, meId(), personName(meId()))) { toast('This lead is yours now'); commit(); } };
 CHG['proj.owner'] = (v, d) => { const p = proj(d.id); if (!p) return; if (setOwner(p, v, personName(v))) { toast(v ? 'Given to ' + personName(v) : 'No owner now'); commit(); } };
 ACT['lead.view'] = () => {
   const lv = leadViewNow(), all = lvAll(), rows = lv.fields.concat(all.map(x => x[0]).filter(k => !lv.fields.includes(k))), tabs = tabsNow(true).filter(t => t[0] !== 'overview'), shown = tabsNow().map(t => t[0]);

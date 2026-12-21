@@ -320,6 +320,7 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.74.0', ['Team: a role can be kept to its own leads. Open Team, People, Roles, and set "Leads they see" to "Only their own leads".', 'Three ticks go with it: leads with no owner yet, giving a lead to someone else, and seeing everyone on the calendar. New Closer and Setter roles start this way.', 'Roles now sit on the Team page, under People.']],
   ['2.73.0', ['Texts: record a voice or video message right in Elevate. Open a lead or Messages, press Record, then Send.', 'Voice messages run up to 2 minutes and video up to 30 seconds. Your browser asks before it uses the microphone or camera.']],
   ['2.72.0', ['Forms: send people to different pages based on their answers. Open a form, then After sending, then Send some people somewhere else.', 'A short message can show for 4 seconds before they are sent on.']],
   ['2.71.0', ['Forms: put a rounded box around each answer, or show answers as buttons, 1 to 3 across. Open a form, then Look, then Answer choices.', 'One question can have its own look, and one button gives every form the same look.']],
