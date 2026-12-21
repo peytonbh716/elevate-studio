@@ -105,6 +105,9 @@ that way.
 | Scheduler: event types, weekly hours, and the booking screen clients see | `public/js/scheduler.js` (screens), `slotsFor` and `bookAppt` in `public/js/engine.js` (rules), the booking part of `public/js/public.js` (the public page) |
 | Recording a voice or video message for a text | `TXR` and `ACT['txr.*']` in `public/js/extra.js`; uploads go through `/api/textmedia` in `src/worker.js`; only `/app` may use the microphone and camera (`Permissions-Policy` in the first `app.use`) |
 | A role kept to its own leads (what it is sent, what it may change) | `seeFor`, `seeOne`, `seeDocs`, `seeGuard` in `src/ctx-extra.js`; `seeOf`, `seeGate`, `seeSet` and the `see` option of `withStudio` in `src/worker.js`; the role's switches are `roleLeads` in `public/js/hosted.js` |
+| Form results (opened, started, each question, sent) | `fbStatsHTML` in `public/js/formbuilder.js`; the counting is `mark` in `public/js/form-page.js` and `form_stats`, `/api/public/form/:token/seen`, `/api/formstats` in `src/worker.js` |
+| Numbers overview (rates and ad costs) | `VIEWS.numbers` in `public/js/views-c.js`; the figures are `salesStats` in `public/js/views-a.js` and `adsRows` |
+| An event type's own booking rules (hours, notice, days ahead, most per day, free time before or after) and events that are not sales calls | `typeNotice`, `typeMaxDays`, `typeWins`, `salesAppt`, `slotsHost` and `bookAppt` in `public/js/engine.js`; the fields are in `etModal` and `etRead` in `public/js/scheduler.js` |
 | Forms list and the form builder | `public/js/formbuilder.js` |
 | Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
