@@ -66,6 +66,11 @@ that way.
 - Never weaken a protection to make something work: the sign-in limits, 2-step sign-in, the `X-CRM` header check, the
   Content-Security-Policy and other headers in the first `app.use`, the locked box around public forms, or the rule
   that a client link opens only that client's project. If a change seems to need that, stop and tell the owner why.
+- A role set to "Only their own leads" is held on the server, not on the screen. Such a login is sent only its own cut of each list
+  (`seeDocs`), its changes to anything else are dropped (`seeGuard` in `applyPatch`), it can never replace a whole list, and files
+  and galleries of other leads are refused (`seeGate`, `seeSet`). When you add a list that hangs off a lead, add it to
+  `SEE_BY_PROJECT` in `src/ctx-extra.js` and `SEE_LISTS` in `src/worker.js`. When you add a logged-in address that takes a lead's
+  id, call `seeGate` in it. Never let such a role change settings.
 - Never add anything that sends client data to another service (analytics, error trackers, AI tools, chat widgets)
   unless the owner asked for that exact thing and understands what will be sent.
 - Never delete `APP_SECRET`, set it again, or change it. A new key cannot open what the old one locked.
@@ -99,6 +104,7 @@ that way.
 | Workflows, templates, reports, settings | `public/js/views-c.js` |
 | Scheduler: event types, weekly hours, and the booking screen clients see | `public/js/scheduler.js` (screens), `slotsFor` and `bookAppt` in `public/js/engine.js` (rules), the booking part of `public/js/public.js` (the public page) |
 | Recording a voice or video message for a text | `TXR` and `ACT['txr.*']` in `public/js/extra.js`; uploads go through `/api/textmedia` in `src/worker.js`; only `/app` may use the microphone and camera (`Permissions-Policy` in the first `app.use`) |
+| A role kept to its own leads (what it is sent, what it may change) | `seeFor`, `seeOne`, `seeDocs`, `seeGuard` in `src/ctx-extra.js`; `seeOf`, `seeGate`, `seeSet` and the `see` option of `withStudio` in `src/worker.js`; the role's switches are `roleLeads` in `public/js/hosted.js` |
 | Forms list and the form builder | `public/js/formbuilder.js` |
 | Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
