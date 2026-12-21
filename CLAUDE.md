@@ -98,7 +98,9 @@ that way.
 | Documents, invoices, calendar, messages, tasks | `public/js/views-b.js` |
 | Workflows, templates, reports, settings | `public/js/views-c.js` |
 | Scheduler: event types, weekly hours, and the booking screen clients see | `public/js/scheduler.js` (screens), `slotsFor` and `bookAppt` in `public/js/engine.js` (rules), the booking part of `public/js/public.js` (the public page) |
+| Recording a voice or video message for a text | `TXR` and `ACT['txr.*']` in `public/js/extra.js`; uploads go through `/api/textmedia` in `src/worker.js`; only `/app` may use the microphone and camera (`Permissions-Policy` in the first `app.use`) |
 | Forms list and the form builder | `public/js/formbuilder.js` |
+| Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
 | The Customize page (menu, wording, brand, own fields, presets) | `public/js/customize.js` |
 | How a form is drawn everywhere (builder preview, client portal, public page) | `public/js/forms.js` |
@@ -926,8 +928,10 @@ section it belongs to; do not bring tabs back.
   so trimming old messages never loses it. "Move to pipeline" is `dm.lead`: it makes a lead and links the conversation.
 - A text can carry one attachment (voice message, video, picture). The file is uploaded to `/api/textmedia` (tables `text_media`
   and `text_media_chunks`) and served from `/api/public/tm/<id>`, which only ever sends audio, video or pictures. Twilio gets it as
-  `MediaUrl`, Sendblue as `media_url`. There is no record button in the app: the `Permissions-Policy` header turns the microphone
-  off, and that header must stay as it is unless the owner asks.
+  `MediaUrl`, Sendblue as `media_url`. The Record button in the app (`TXR` in `public/js/extra.js`) records a voice or video message
+  and uploads it the same way. For that, the `Permissions-Policy` header lets `/app`, and only `/app`, ask for the microphone and
+  camera; every other page keeps them off. Do not widen that to any other page, and do not add `blob:` or `data:` to the
+  Content-Security-Policy for playback: the recording is played back from `/api/public/tm/<id>`.
 - iMessage goes through the studio's own Sendblue account (`/api/connect/sendblue`, `t.via === 'sb'` in `deliverTexts`). Replies
   come in at `/api/in/sendblue/<studio>/<secret>`.
 - Starting setups: `baseState()` is the wedding one; `otherSetup()` in `public/js/seed.js` swaps in the one for a business that
