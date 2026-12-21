@@ -131,11 +131,13 @@ const getMeta = async k => ((await q('select val from meta where key=$1', [k]))[
 const setMeta = (k, v) => q('insert into meta(key, val) values($1,$2) on conflict (key) do update set val = excluded.val', [k, v]);
 
 /* First request after a deploy: create or update the tables, and load the key that protects saved secrets. */
-let ready = null, ENC_KEY = null, KEY_OUTSIDE = false, lastBase = '';
+let ready = null, upNow = false, ENC_KEY = null, KEY_OUTSIDE = false, lastBase = '';   // upNow: start-up has finished
 const keyOf = secret => crypto.createHash('sha256').update(secret).digest();
 function init() {
   return ready || (ready = (async () => {
-    let schema = 0; try { schema = Number(await getMeta('schema')) || 0; } catch (e) { schema = 0; }
+    // Everything start-up needs to know, asked in one trip. A trip can take a fifth of a second, and every fresh copy of the server makes it.
+    const had = {}; try { (await q("select key, val from meta where key in ('schema','version','app_secret','base_url','latest')")).forEach(r => { had[r.key] = r.val; }); } catch (e) { /* a new database: no tables yet */ }
+    let schema = Number(had.schema) || 0;
     if (schema < 1) { await VARS.DB.batch(SCHEMA.map(s => VARS.DB.prepare(s))); schema = 1; await setMeta('schema', '1'); }
     for (const m of MIGRATIONS) {
       if (m.v <= schema) continue;
@@ -144,7 +146,7 @@ function init() {
       schema = m.v; await setMeta('schema', String(m.v));
     }
     // A new version of the app: keep a copy of every studio's data as it was just before, in case the update needs undoing.
-    const was = await getMeta('version');
+    const was = had.version || '';
     if (was !== VERSION) {
       if (was || (await q('select 1 from docs limit 1')).length) await q(`insert or replace into backups(studio_id, day, key, body) select studio_id, $1, key, body from docs`, ['update-from-' + (was || '2.0.0')]);
       await setMeta('version', VERSION); await setMeta('updated_at', new Date().toISOString());
@@ -153,7 +155,7 @@ function init() {
        ("npm run lock-keys" sets it). Until then one is made on first run and kept in the database, which works but protects less.
        When APP_SECRET appears later, everything already saved is re-locked with it and the old key is removed. */
     const outside = VARS.APP_SECRET && VARS.APP_SECRET.length >= 16 ? VARS.APP_SECRET : '';
-    let inside = await getMeta('app_secret');
+    let inside = had.app_secret || '';
     if (outside) {
       ENC_KEY = keyOf(outside); KEY_OUTSIDE = true;
       if (inside) {
@@ -166,7 +168,8 @@ function init() {
       if (!inside) { inside = crypto.randomBytes(48).toString('base64url'); await q('insert into meta(key, val) values($1,$2) on conflict do nothing', ['app_secret', inside]); inside = await getMeta('app_secret'); }
       ENC_KEY = keyOf(inside); KEY_OUTSIDE = false;
     }
-    lastBase = (VARS.BASE_URL || (await getMeta('base_url')) || '').replace(/\/$/, '');
+    lastBase = (VARS.BASE_URL || had.base_url || '').replace(/\/$/, '');
+    if (had.latest) { try { latestMem = JSON.parse(had.latest); } catch (e) { latestMem = null; } } latestMemAt = Date.now(); upNow = true;
   })().catch(e => { ready = null; throw e; }));
 }
 
@@ -203,7 +206,7 @@ function limit(name, max, windowMs) {
 // The site's own address, used in links sent to clients. Remembered so the every-minute automation knows it too.
 function baseUrl(req) {
   if (VARS.BASE_URL) return VARS.BASE_URL.replace(/\/$/, '');
-  if (req.origin !== lastBase) { lastBase = req.origin; bg(setMeta('base_url', lastBase)); }
+  if (upNow && req.origin !== lastBase) { lastBase = req.origin; bg(setMeta('base_url', lastBase)); }
   return req.origin;
 }
 
@@ -284,6 +287,20 @@ async function withStudio(studioId, base, fn, incoming, opts) {
     try { return await lock(studioId, () => runStudio(studioId, base, fn, incoming, opts)); }
     catch (e) { if (e && e.retry && attempt < 3) continue; throw e; }
   }
+}
+/* A quick look at a studio for a public page: only the lists named, in one trip to the database, with nothing saved and no queue.
+   `by` is 'id' or 'slug'. Returns null when the studio has nothing saved yet (the caller then goes the long way, withStudio).
+   Only for work that reads: whatever fn changes is thrown away. */
+async function peekStudio(by, val, base, keys, fn) {
+  const own = by === 'slug' ? '(select id from studios where slug=$1)' : '$1', want = keys.filter(k => KEYS.includes(k));
+  const ask = () => qAll([[`select id, slug, name from studios where ${by === 'slug' ? 'slug' : 'id'}=$1`, [val]], [`select key, body, ver from docs where studio_id=${own} and (${want.map(k => `key='${k}' or key like '${k}#%'`).join(' or ')})`, [val]], [`select key, val from secrets where studio_id=${own}`, [val]]]);
+  let got; const up = init(); try { got = await ask(); await up; } catch (e) { await init(); got = await ask(); }   // the very first request of a new install: the tables are being made
+  const [[studio], docRows, secretRows] = got; if (!studio) throw new HttpError(404, 'Studio not found.');
+  const { text } = readDocs(docRows); if (text.settings === undefined) return null;
+  const cfg = await studioCfg(studio.id, secretRows), { eng, zone } = makeCtx(studio, base, cfg.email);
+  const tz = /"tz":"([A-Za-z0-9_+\/-]+)"/.exec(text.settings); if (tz && validZone(tz[1])) zone.tz = tz[1];
+  eng.load('{' + Object.keys(text).map(k => JSON.stringify(k) + ':' + text[k]).join(',') + '}', cfg.email);
+  return { out: await fn({ cfg, studio, zone, call: (expr, args) => eng.run(expr, args) }), cfg, studio };
 }
 async function runStudio(studioId, base, fn, incoming, opts) {
   const [[studio], docRows, secretRows] = await qAll([['select id, slug, name from studios where id=$1', [studioId]], ['select key, body, ver from docs where studio_id=$1', [studioId]], [SECRETS_SQL, [studioId]]]);
@@ -860,7 +877,9 @@ const page = f => (req, res) => res.sendFile('/' + f);
 // On a domain a studio attached to its website, the front page is that website. Everywhere else it is the way in to the CRM.
 const siteFront = { fn: null };
 app.get('/', wrap(async (req, res) => { if (siteFront.fn && await siteFront.fn(req, res)) return; res.redirect((await userOf(req)) ? '/app' : '/login'); }));
-app.get('/app', wrap(async (req, res) => { const u = await userOf(req); if (!u) return res.redirect('/login'); if (u.role === 'crew') return res.redirect('/crew'); res.sendFile('/app.html'); }));
+// The app's empty page. It holds nobody's data, so it is sent at once; who is asking is checked when it asks for the studio (/api/state),
+// which sends someone who is not signed in to the login page and a crew login to /crew.
+app.get('/app', (req, res) => (cookies(req).sid ? res.sendFile('/app.html') : res.redirect('/login')));
 app.get('/crew', wrap(async (req, res) => ((await userOf(req)) ? res.sendFile('/crew.html') : res.redirect('/login'))));
 app.get('/api/crew', auth, wrap(async (req, res) => { const r = await withStudio(req.user.studio_id, baseUrl(req), api => api.call('crewSlice(a)', req.user.email)); res.json(Object.assign(r.out, { email: req.user.email })); }));
 app.get('/cal/:studio/:token.ics', limit('cal', 240, 36e5), wrap(async (req, res) => {
@@ -870,7 +889,6 @@ app.get('/cal/:studio/:token.ics', limit('cal', 240, 36e5), wrap(async (req, res
 }));
 app.get('/login', page('login.html'));
 app.get('/p/:token', page('portal.html'));
-app.get('/f/:token', page('form.html'));
 app.get('/q/:token', page('q.html'));                         // a form with a calendar step: the form in its locked box, and the calendar beside it
 app.get('/book/:slug', page('book.html'));
 app.get('/book/:slug/:type', page('book.html'));              // one event type's own link
@@ -992,11 +1010,11 @@ app.post('/api/login/code', sameSite, limit('login2', 30, 9e5), wrap(async (req,
 }));
 app.post('/api/logout', sameSite, wrap(async (req, res) => { const sid = cookies(req).sid; if (sid) { await q('delete from push_subs where session_id=$1', [sha(sid)]); await q('delete from sessions where id=$1', [sha(sid)]); } res.clearCookie('sid', { path: '/' }); res.json({ ok: true }); }));
 
-async function mePayload(req, cfgHave) {
+async function mePayload(req, cfgHave, have) {
   const sid = req.user.studio_id, isOwner = req.user.role === 'owner';
   const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]];
   if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]]);
-  const [[studio], brands, secretRows, team, hooks, keys, hookLog] = await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
+  const [[studio], brands, secretRows, team, hooks, keys, hookLog] = have || await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
   const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
   // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
@@ -1016,7 +1034,24 @@ const docsJson = docs => '{' + Object.entries(docs).map(([k, d]) => `${JSON.stri
 /* Opening the app only reads. The lists go to the browser as the text they are saved as, with nothing unpacked, so a studio with
    thousands of leads opens as quickly as a new one and stays inside Cloudflare's processing limit. The automations run on the
    browser's first save a moment later (/api/sync) and on the every-minute job, as they always have. */
-app.get('/api/state', auth, staff, wrap(async (req, res) => {
+/* The usual way the app opens: who is asking and everything they may see, in one trip to the database. The studio is worked out from
+   the session inside each question, the same way userOf does it, so a session can only ever reach its own studio. Owners and managers
+   only; any other login, a session that is not valid, or a studio with nothing saved goes the long way below. */
+const MY_STUDIO = '(select m.studio_id from sessions s join users u on u.id = s.user_id join memberships m on m.user_id = u.id where s.id=$1 and s.expires_at > now() order by (m.studio_id = coalesce(s.studio_id, u.studio_id)) desc, m.studio_id limit 1)';
+async function openFast(req) {
+  const sid = cookies(req).sid; if (!sid) return null; const p = [sha(sid)], up = init();
+  const [[u], docRows, secretRows, studio, brands, team, hooks, keys, hookLog] = await qAll([
+    ['select u.id, u.email, u.name, u.totp_on, s.id as session_id, m.studio_id, m.role from sessions s join users u on u.id = s.user_id join memberships m on m.user_id = u.id where s.id=$1 and s.expires_at > now() order by (m.studio_id = coalesce(s.studio_id, u.studio_id)) desc, m.studio_id limit 1', p],
+    [`select key, body, ver from docs where studio_id=${MY_STUDIO}`, p], [`select key, val from secrets where studio_id=${MY_STUDIO}`, p], [`select id, slug, name from studios where id=${MY_STUDIO}`, p],
+    ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=(select user_id from sessions where id=$1 and expires_at > now()) order by s.created_at', p],
+    [`select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=${MY_STUDIO} order by u.created_at`, p],
+    [`select id, url, created_at from hooks where studio_id=${MY_STUDIO} order by created_at`, p], [`select hash, label, hint, created_at from api_keys where studio_id=${MY_STUDIO} order by created_at`, p], [`select event, url, status, at from hook_log where studio_id=${MY_STUDIO} order by id desc limit 8`, p]]);
+  await up; if (!u || (u.role !== 'owner' && u.role !== 'manager')) return null;
+  const { vers, text } = readDocs(docRows); if (text.settings === undefined || text.projects === undefined) return null;
+  req.user = u; const docs = {}; for (const k of KEYS) if (text[k] !== undefined) docs[k] = { j: text[k], ver: vers[k] || 0 };
+  return '{"docs":' + docsJson(limitDocs(docs, null)) + ',"me":' + JSON.stringify(await mePayload(req, await studioCfg(u.studio_id, secretRows), [studio, brands, secretRows, team, hooks, keys, hookLog])) + '}';
+}
+app.get('/api/state', wrap(async (req, res, next) => { const all = await openFast(req).catch(e => { console.error('quick open', e.message); return null; }); if (all) return res.sendRaw(all); await init(); next(); }), auth, staff, wrap(async (req, res) => {
   const sid = req.user.studio_id, [docRows, secretRows] = await qAll([['select key, body, ver from docs where studio_id=$1', [sid]], [SECRETS_SQL, [sid]]]);
   const { vers, text } = readDocs(docRows), acc0 = await accessOf(req);
   if (acc0 && acc0.own && text.settings !== undefined && text.projects !== undefined) {   // only their own leads: the lists are cut down on the server before anything is sent
@@ -1937,7 +1972,13 @@ app.post('/api/backup-upload', auth, owner, sameSite, limit('restore', 10, 36e5)
 }));
 
 async function studioBySlug(slug) { const [s] = await q('select id, slug, name from studios where slug=$1', [String(slug || '').toLowerCase().slice(0, 60)]); if (!s) throw new HttpError(404, 'This booking page does not exist.'); return s; }
-app.get('/api/public/book/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => { const s = await studioBySlug(req.params.slug), type = String(req.query.type || '').slice(0, 60), change = String(req.query.change || '').slice(0, 200); const r = await withStudio(s.id, baseUrl(req), api => api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type, change })); res.json({ state: r.out }); }));
+app.get('/api/public/book/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => {
+  // The settings and the calendar are all this page needs. The projects are read too when event days are kept free.
+  const slug = String(req.params.slug || '').toLowerCase().slice(0, 60), ty = String(req.query.type || '').slice(0, 60), ch = String(req.query.change || '').slice(0, 200);
+  const see = api => (api.call('!!S.settings.availability.blockEventDays && !S.projects.length') ? { more: true } : { state: api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type: ty, change: ch }) });
+  let v = await peekStudio('slug', slug, baseUrl(req), ['settings', 'appts'], see).catch(() => null); if (v && v.out.more) v = await peekStudio('slug', slug, baseUrl(req), ['settings', 'appts', 'projects'], see).catch(() => null);
+  if (v && v.out.state) return res.json({ state: v.out.state });
+  const s = await studioBySlug(req.params.slug), type = String(req.query.type || '').slice(0, 60), change = String(req.query.change || '').slice(0, 200); const r = await withStudio(s.id, baseUrl(req), api => api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type, change })); res.json({ state: r.out }); }));
 app.post('/api/public/book/:slug', limit('book', 10, 6e5), wrap(async (req, res) => {
   const s = await studioBySlug(req.params.slug), b = req.body || {}, change = String(b.change || '').slice(0, 200), type = String(b.type || '').slice(0, 60);
   // A new booking: check the time and choose the host first, make the Zoom meeting, then save, so the confirmation carries the link.
@@ -1960,9 +2001,34 @@ app.post('/api/public/book/:slug', limit('book', 10, 6e5), wrap(async (req, res)
 }));
 app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
   if (!tokenOk(req.params.token)) throw new HttpError(404, 'This form is not available.');
-  const r = await withStudio(studioOfToken(req.params.token), baseUrl(req), api => api.call('publicFormView(a)', req.params.token)).catch(() => ({ out: null }));
-  if (!r.out) throw new HttpError(404, 'This form is not available.');
-  const ph = r.out.lookup && (await studioCfg(studioOfToken(req.params.token)).catch(() => ({}))).twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(req.params.token, ph); res.json(r.out);
+  const out = await formOpen(req.params.token, baseUrl(req)); if (!out) throw new HttpError(404, 'This form is not available.'); res.json(out);
+}));
+// What a visitor needs to fill in a form, or null. Reads the settings and the forms only, never the leads.
+async function formOpen(token, base) {
+  const see = api => api.call('publicFormView(a)', token), sid = studioOfToken(token);
+  const r = (await peekStudio('id', sid, base, ['settings', 'forms'], see).catch(() => null)) || (await withStudio(sid, base, see).catch(() => ({ out: null }))); if (!r.out) return null;
+  const ph = r.out.lookup && r.cfg.twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(token, ph); return r.out;
+}
+/* The form page in one piece: the page, its two scripts and the form itself, so a visitor waits for one answer instead of four.
+   It is served in the same locked box as before (the first app.use). If anything goes wrong the plain page is sent, which asks for the form by itself. */
+let formShell = null;
+async function formPageHtml(origin, out) {
+  if (!formShell) {
+    const get = async p => { const a = await VARS.ASSETS.fetch(new Request(new URL(p, origin))); if (a.status !== 200) throw new Error('missing ' + p); return a.text(); };
+    const [html, a, b] = await Promise.all([get('/form.html'), get('/js/forms.js'), get('/js/form-page.js')]), safe = t => t.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
+    const cut = html.indexOf('<script src="/js/forms.js"></script>'), end = '<script src="/js/form-page.js"></script>', to = html.indexOf(end); if (cut < 0 || to < cut) throw new Error('form.html has changed');
+    formShell = { top: html.slice(0, cut), code: `<script>${safe(a)}</script>\n<script>${safe(b)}</script>`, tail: html.slice(to + end.length) };
+  }
+  return formShell.top + '<script type="application/json" id="cf-data">' + JSON.stringify(out).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' ') + '</script>\n' + formShell.code + formShell.tail;
+}
+app.get('/f/:token', limit('fpage', 240, 6e4), wrap(async (req, res) => {
+  const token = req.params.token; res.set('Cache-Control', 'no-store');
+  try {
+    const out = tokenOk(token) ? await formOpen(token, baseUrl(req)) : null; if (!out) return res.sendFile('/form.html');
+    // Opened by its own link, a form with a calendar step belongs on the page that can show both.
+    if (out.form.booking && req.query.embed !== '1' && req.get('sec-fetch-dest') === 'document') { const i = req.url.indexOf('?'); return res.redirect('/q/' + encodeURIComponent(token) + (i >= 0 ? req.url.slice(i) : '')); }
+    res.type('html').send(await formPageHtml(req.origin, out));
+  } catch (e) { console.error('form page', e.message); res.sendFile('/form.html'); }
 }));
 /* Form results. The public form page says when it was opened, when someone started it and which questions got an answer; the
    server adds one to a counter for that form and day. No answers, names, addresses or devices are kept: only how many. */
@@ -1991,6 +2057,8 @@ app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res
   if (!st && !loose) throw new HttpError(400, 'This page is out of date. Reload it and send the form again.');
   const bot = !!b.website_url || (!loose && st.age < 1500);   // the hidden field only bots fill in, or sent faster than a person can
   if (!bot && st && st.ph && typeof answers[st.ph] === 'string' && answers[st.ph].trim() && !(await phoneLookup(await studioCfg(sid), answers[st.ph]))) throw new HttpError(400, 'That phone number does not look right. Please check it.');
+  // "Would a rule send them somewhere else?" is asked while the visitor waits for the calendar, and saves nothing: the quick look is enough.
+  if (b.peek === true && !bot) { const p = await peekStudio('id', sid, baseUrl(req), ['settings', 'forms'], api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { bot: false, part: false, peek: true, resume: '' } })).catch(() => null); if (p && p.out) { if (p.out.error) throw new HttpError(400, p.out.error); return res.json(p.out); } }
   const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { bot, part: b.part === true, peek: b.peek === true, resume: String(b.resume || '').slice(0, 80) } }));
   if (r.out.error) throw new HttpError(400, r.out.error);
   if (!bot && !b.part && !b.peek) await q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, req.params.token, new Date().toISOString().slice(0, 10), 'done']).catch(() => { });   // a sent form, for the Results page
@@ -2027,7 +2095,7 @@ app.get('/api/v1/:kind(contacts|projects|payments)', limit('api', 120, 6e4), api
 app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => res.json((await q('select name, slug from studios where id=$1', [req.studioId]))[0])));
 
 /* ---------- galleries (src/gallery.js). The storage bucket is optional: without it the rest of the CRM is unchanged. ---------- */
-mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft) => (await withStudio(sid, base, draft ? api => api.call('siteData(true)') : api => api.call('siteData()'))).out });
+mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft) => (await withStudio(sid, base, draft ? api => api.call('siteData(true)') : api => api.call('siteData()'))).out });
 mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, bucket: () => VARS.GALLERY || null,
   projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
   studioFace: async sid => { const face = (await withStudio(sid, null, api => api.call('galleryFace()'))).out, cfg = await studioCfg(sid); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected
@@ -2086,6 +2154,9 @@ async function everyMinute(when) {
 export default {
   async fetch(request, env, ctx) {
     VARS = env;
+    // These send a plain page, or do their first read while start-up runs beside it (peekStudio, openFast). Everything else waits for it.
+    const path = new URL(request.url).pathname, soon = request.method === 'GET' && (/^\/(app|login|healthz|embed\.js|api\/state)$/.test(path) || /^\/(f|q|book|api\/public\/form|api\/public\/book)\//.test(path));
+    if (soon) { const up = init().catch(e => console.error('startup', e)); if (ctx && ctx.waitUntil) ctx.waitUntil(up); return als.run({ ctx }, () => app.handle(request, env)); }
     try { await init(); } catch (e) { console.error('startup', e); return new Response(JSON.stringify({ error: 'The database is not ready yet. Check that a D1 database is bound as DB.' }), { status: 500, headers: { 'content-type': 'application/json' } }); }
     return als.run({ ctx }, () => app.handle(request, env));
   },
