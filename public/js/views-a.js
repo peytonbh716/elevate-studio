@@ -673,8 +673,8 @@ ACT['lead.new'] = () => {
   <div class="full">${chk('Also send them the automatic reply and follow-up emails', 'auto', false)}</div><div class="full">${foot('Add lead')}</div></form>`);
 };
 FORM['lead.new'] = v => {
-  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry', ownerId: !canReassign() ? meId() : v.ownerId != null ? v.ownerId : undefined }); cfSave('project', p, v);
-  const pn = V.route === 'pipeline' ? pipeNow() : null; if (pn && !pn.fixed && !v.stageId) { p.pipe = pn.id; const f1 = pipeFirst(pn); if (f1 && !stagesIn(pn).some(x => x.id === p.stage)) p.stage = f1.id; }
+  const pn = V.route === 'pipeline' ? pipeNow() : null;   // added from a pipeline's own board: it starts there
+  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry', pipe: pn && !pn.fixed && !v.stageId ? pn.id : '', ownerId: !canReassign() ? meId() : v.ownerId != null ? v.ownerId : undefined }); cfSave('project', p, v);
   // Started somewhere other than the first stage: put them there, quietly unless the automatic emails were asked for.
   const st = v.stageId && S.settings.stages.find(x => x.id === v.stageId && !x.off); if (st && st.id !== p.stage) { if (st.only) p.pipe = st.only; else delete p.pipe; setStage(p, st.id, { silent: !v.auto }); }
   closeModal(); toast('Lead added'); go('project-' + p.id); commit();

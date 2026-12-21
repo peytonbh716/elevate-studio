@@ -100,6 +100,12 @@ function stdUnlock(name) {
   S.runs.forEach(r => { const p = S.projects.find(x => x.id === r.projectId); if (r.stageId && map[r.stageId] && p && p.pipe === id) r.stageId = map[r.stageId]; });
   const m = S.settings.meta; m.homePipe = id; m.pipe = id; return pl;
 }
+// Puts a new lead at the start of one of the studio's own pipelines: the pipeline, and its first stage when the lead's stage is not in it.
+function pipeStart(p, id) {
+  const pl = (S.settings.pipelines || []).find(x => x.id === id); if (!pl) return false; p.pipe = pl.id;
+  const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.some(s => s.id === p.stage)) { const st = mine.find(s => s.kind === 'lead' && s.role !== 'lost') || mine[0]; if (st) p.stage = st.id; }
+  return true;
+}
 function createLead(d, opt = {}) {
   const c = upsertContact(d);
   const p = {
@@ -109,6 +115,7 @@ function createLead(d, opt = {}) {
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
+  if (opt.pipe) pipeStart(p, opt.pipe);   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
   // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
   const own = opt.ownerId !== undefined ? opt.ownerId : !opt.silent ? leadOwnerNext() : ''; if (own) p.ownerId = own;
   S.projects.push(p);
@@ -419,8 +426,7 @@ function formRuleHit(rule, form, answers) {
 }
 function formAfter(p, form, answers, key) {
   if (!p) return;
-  const pl = (S.settings.pipelines || []).find(x => x.id === form.pipe);
-  if (pl && !p.pipe) { p.pipe = pl.id; const mine = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id))); if (!mine.some(s => s.id === p.stage)) { const st = mine.find(s => s.kind === 'lead') || mine[0]; if (st) p.stage = st.id; } }
+  if (form.pipe && !p.pipe) pipeStart(p, form.pipe);   // a new lead is already there (createLead); this is for somebody known who was in no pipeline
   // A single question can send an event too ("if the answer is X, send Qualified Lead").
   (form.fields || []).forEach(fl => (fl.logic || []).forEach((r, j) => { const v = String((answers || {})[fl.id] || ''), name = r && r.then === 'meta' ? metaName(r.event) : ''; if (!name || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + fl.id + '.' + j }); log(p, 'form', `Sent "${name}" to Meta`); }));
   (form.metaRules || []).slice(0, 10).forEach(r => { const name = metaName(r.event); if (!name || !formRuleHit(r, form, answers)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + r.id }); log(p, 'form', `Sent "${name}" to Meta`); });
@@ -454,7 +460,7 @@ function submitLeadForm(form, answers, opt = {}) {
     if (old) { const fs = S.formSends.filter(s => s.projectId === old.id && s.formId === form.id).pop(); fillLead(old, d); formExtras(old, form, answers, d); fs.answers = answers; fs.submittedAt = nowISO(); log(old, 'form', `Sent "${form.name}" again`); return old; }
   }
   if (p) { fillLead(p, d); log(p, 'form', `Answered "${form.name}"`); }
-  else p = createLead(Object.assign({ source: 'Website form' }, d), { via: form.name });
+  else p = createLead(Object.assign({ source: 'Website form' }, d), { via: form.name, pipe: form.pipe });
   formExtras(p, form, answers, d);
   S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers });
   return p;

@@ -47,9 +47,8 @@
   var full = s.getAttribute('data-full') === '1';   // the form's own page (/q/...): the form fills the window
   if (full) q.delete('embed');
   var f = document.createElement('iframe');
-  f.src = base + '/f/' + encodeURIComponent(token) + '?' + q.toString(); f.title = s.getAttribute('data-title') || 'Form'; f.loading = 'lazy';
+  f.src = base + '/f/' + encodeURIComponent(token) + '?' + q.toString(); f.title = s.getAttribute('data-title') || 'Form'; f.loading = 'eager';   // ready before it is scrolled to or its popup is opened
   f.style.cssText = full ? 'position:fixed;inset:0;width:100%;height:100%;border:0;display:block' : 'width:100%;border:0;min-height:320px;display:block;background:transparent'; f.setAttribute('allowtransparency', 'true');
-  if (full) f.loading = 'eager';
   s.parentNode.insertBefore(f, s);
   /* A calendar step. The form asks for it; this script draws the calendar next to the form, because a calendar cannot run
      inside the form's locked box. Which calendar comes from the CRM, never from the form's own page. */

@@ -9,6 +9,8 @@
   var tell = function () { var b = root.querySelector('.cf-box'); if (embed && b) say({ crmFormHeight: b.offsetHeight + 24 }); };
   var fail = function (title, text) { root.innerHTML = '<div class="cf-loading"><b>' + cfEsc(title) + '</b><br>' + cfEsc(text || '') + '</div>'; };
   async function call(method, body) {
+    // The server puts the form in the page itself, so there is usually nothing to wait for.
+    var here = method === 'GET' && document.getElementById('cf-data'); if (here) { here.remove(); try { return JSON.parse(here.textContent); } catch (e) { /* ask for it instead */ } }
     var r = await fetch(url, { method: method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) throw Object.assign(new Error(j.error || 'That did not work. Try again.'), { status: r.status });
@@ -35,11 +37,14 @@
   root.addEventListener('input', touched, true); root.addEventListener('change', touched, true);
   window.addEventListener('pagehide', function () { send(true); });
   call('GET').then(function (r) {
-    var form = r.form; mark('view'); document.title = form.name + ' · ' + r.studio;
+    var form = r.form; document.title = form.name + ' · ' + r.studio;
     var bk = form.booking && form.booking.when ? form.booking : null;
     // Opened by its own link, a form with a calendar step moves to the page that can show both.
     if (bk && !framed) { location.replace('/q/' + encodeURIComponent(KEY) + location.search); return; }
     if (bk) say({ crmFormHello: 1 });
+    // On a website the form loads before it is needed (below the fold, or in a popup that is still closed). It counts as opened once it can be seen.
+    var shown = function () { mark('view'); setTimeout(tell, 0); };
+    if (framed && window.IntersectionObserver) { var eye = new IntersectionObserver(function (es) { if (es.some(function (x) { return x.isIntersecting; })) { eye.disconnect(); shown(); } }); eye.observe(root); } else shown();
     if (embed) document.documentElement.style.background = 'transparent';
     cfMount(root, form, {
       look: r.look, embed: embed, params: cfParams(location.search, { page: location.href, ref: document.referrer }), onDraw: function () { tell(); setTimeout(tell, 300); setTimeout(tell, 1500); },

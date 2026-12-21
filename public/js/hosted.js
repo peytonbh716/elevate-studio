@@ -6,8 +6,8 @@ const VERS = {};
 function setMe(me) { ME = me; PORTAL_BASE = me.base || location.origin; STUDIO_SLUG = me.studio.slug; STUDIO_ID = me.studio.id; if (typeof roleStops === 'function' && V.route && roleStops(V.route)) { V.route = 'dashboard'; V.id = null; try { location.hash = 'dashboard'; } catch (e) { } } }
 function mkToken() { const b = new Uint8Array(24); crypto.getRandomValues(b); return STUDIO_ID + '.' + btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function ensureTokens() { S.projects.forEach(p => { if (!p.portalToken) p.portalToken = mkToken(); }); S.forms.forEach(f => { if (f.kind === 'lead' && !f.token) f.token = mkToken(); }); }
-async function api(method, url, body) {
-  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-CRM': '1' }, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined });
+async function api(method, url, body, early) {
+  const r = (early && await early) || await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-CRM': '1' }, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) { location.href = '/login'; return new Promise(() => { }); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || 'The server could not complete that.'), { status: r.status });
@@ -18,7 +18,8 @@ async function api(method, url, body) {
 initCaps = async () => { };
 loadState = async () => {
   // One busy moment on the server should not stop the app from opening: the first load is tried four times before giving up.
-  let r, err; for (let i = 0; i < 4 && !r; i++) { try { r = await api('GET', '/api/state'); } catch (e) { err = e; if (e && e.status && e.status < 500 && e.status !== 429) break; if (i < 3) await new Promise(z => setTimeout(z, [700, 1500, 3000][i])); } }
+  let r, err; const early = window.__boot; window.__boot = null;   // already on its way: boot.js asked for it at the top of the page
+  for (let i = 0; i < 4 && !r; i++) { try { r = await api('GET', '/api/state', undefined, i ? null : early); } catch (e) { err = e; if (e && e.status === 403) { location.href = '/crew'; return new Promise(() => { }); } if (e && e.status && e.status < 500 && e.status !== 429) break; if (i < 3) await new Promise(z => setTimeout(z, [700, 1500, 3000][i])); } }
   if (!r) throw Object.assign(err || new Error('The server did not answer.'), { loading: true });
   setMe(r.me); CAP.storage = 'server'; if (typeof pushInit === 'function') setTimeout(pushInit, 1500);
   const data = {}; for (const [k, d] of Object.entries(r.docs)) { data[k] = d.v; VERS[k] = d.ver; setBase(k, d.v); }
