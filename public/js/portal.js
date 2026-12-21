@@ -320,6 +320,7 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.71.0', ['Forms: put a rounded box around each answer, or show answers as buttons, 1 to 3 across. Open a form, then Look, then Answer choices.', 'One question can have its own look, and one button gives every form the same look.']],
   ['2.70.0', ['Every tutorial now has a short video with sound. Setup, then Tutorials.', 'Setup, then Status, now says how updates reach your copy, with one button to turn on automatic updates.', 'New accounts see the quick tour the first time they open Elevate.']],
   ['2.69.0', ['Press the eye on a pipeline card for a quick look without leaving the board.', 'Every move on the board can be undone for a few seconds.', 'Press any detail on a lead to change it right there.', 'Previous and Next on a lead page step through the list you came from. The arrow keys do the same, and N adds a lead.', 'Home asks how a call went once it has ended, and looks back at last week on Mondays.']],
   ['2.68.0', ['Leads: more filters, saved views, and long tables load a page at a time.', 'Tick leads and press "Email them" to write to all of them at once.', 'Contacts: merge duplicates, and keep a company, website and social handle.', 'Workflows can start on a tag, a chosen form, a lead marked lost, days with no reply, or a date coming up.', 'Reports: leads by stage, and by owner.']],

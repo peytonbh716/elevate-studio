@@ -43,6 +43,16 @@ const cfIsSteps = (form, o) => !!(o && o.paged && form.flow === 'steps');
    "middle": shown after the first page; the rest of the questions follow. The page around the form draws the calendar. */
 const cfBooking = (form, o) => { const b = form.booking, w = b && b.when; if (!o || !o.onCalendar || !['after', 'gate', 'middle'].includes(w)) return ''; return w === 'middle' && cfPages(form).length < 2 ? 'gate' : w; };
 const CF_CHOICE = ['select', 'radio', 'checks'];
+/* How the choices of a question are drawn: plain rows, a rounded box around each one, or buttons; and how many sit side by side.
+   The form sets it for every question (style.optStyle, optCols, optDot) and one question can differ (its own optStyle, optCols).
+   "One question at a time" has always boxed its choices, so boxes are where that kind of form starts. */
+const CF_OPT_LOOKS = [['plain', 'Plain'], ['box', 'Boxes'], ['pill', 'Buttons']];
+function cfOptLook(form, fl, steps) {
+  const s = (form && form.style) || {}, ok = v => CF_OPT_LOOKS.some(x => x[0] === v) ? v : '', col = v => { const n = Math.round(Number(v)); return n >= 1 && n <= 3 ? n : 0; };
+  const look = ok(fl && fl.optStyle) || ok(s.optStyle) || (steps ? 'box' : 'plain');
+  return { look, cols: col(fl && fl.optCols) || col(s.optCols) || 1, dot: look === 'plain' ? true : look === 'pill' ? false : s.optDot !== false };
+}
+const cfOptClass = L => `cf-o-${L.look}${L.cols > 1 ? ' cf-oc-' + L.cols : ''}${L.dot ? '' : ' cf-o-nodot'}`;
 const CF_TRACKING = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'gclid', 'page_url', 'referrer'];
 const CF_FONTS = ['Albert Sans', 'Sora', 'Inter', 'DM Sans', 'Jost', 'Hanken Grotesk', 'Montserrat', 'Poppins', 'Bricolage Grotesque', 'Lora', 'Playfair Display', 'Bodoni Moda', 'Cormorant Garamond'];
 const CF_SYSTEM = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -143,18 +153,29 @@ select.cf-input{appearance:none;-webkit-appearance:none;padding-right:2.6em;back
 .cf-st{grid-column:1/-1;display:grid;grid-template-columns:1fr;gap:var(--cf-gap);min-width:0} .cf-st[hidden]{display:none}
 .cf-prog{height:4px;border-radius:4px;background:color-mix(in srgb,var(--cf-fborder) 55%,transparent);overflow:hidden;margin:0 0 1.4em} .cf-prog i{display:block;height:100%;width:0;background:var(--cf-accent);border-radius:4px}
 .cf-steps .cf-st .cf-label{font-family:var(--cf-lfont,var(--cf-head));font-size:var(--cf-lsize,1.3em);line-height:1.25;font-weight:var(--cf-lweight,650);text-wrap:balance} .cf-steps .cf-st .cf-help{font-size:.95em}
-.cf-steps .cf-st .cf-opt{border:1px solid var(--cf-fborder);background:var(--cf-fbg);color:var(--cf-ftext);border-radius:var(--cf-radius);padding:.7em .9em;align-items:center} .cf-steps .cf-st .cf-opt input{margin:0}
-.cf-steps .cf-st .cf-opt:has(input:checked){border-color:var(--cf-accent);box-shadow:0 0 0 1px var(--cf-accent)}
+.cf-opts.cf-oc-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .cf-opts.cf-oc-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+@container (max-width:540px){.cf-opts.cf-oc-3{grid-template-columns:repeat(2,minmax(0,1fr))}} @container (max-width:400px){.cf-opts.cf-oc-2,.cf-opts.cf-oc-3{grid-template-columns:minmax(0,1fr)}}
+.cf-o-box .cf-opt,.cf-o-pill .cf-opt{position:relative;border:1px solid var(--cf-fborder);background:var(--cf-fbg);color:var(--cf-ftext);align-items:center;min-width:0} .cf-o-box .cf-opt>span,.cf-o-pill .cf-opt>span{min-width:0;overflow-wrap:anywhere}
+.cf-o-box .cf-opt{border-radius:var(--cf-radius);padding:.7em .9em;min-height:2.9em} .cf-o-box .cf-opt input{margin:0}
+.cf-o-box .cf-opt:has(input:checked){border-color:var(--cf-accent);box-shadow:0 0 0 1px var(--cf-accent);background:color-mix(in srgb,var(--cf-accent) 9%,var(--cf-fbg))}
+.cf-o-box .cf-opt.cf-sel{border-color:var(--cf-accent);box-shadow:0 0 0 1px var(--cf-accent);background:color-mix(in srgb,var(--cf-accent) 9%,var(--cf-fbg))}
+.cf-opts.cf-o-pill{flex-direction:row;flex-wrap:wrap;gap:8px} .cf-opts.cf-o-pill[class*="cf-oc-"] .cf-opt{justify-content:center;text-align:center}
+.cf-o-pill .cf-opt{border-radius:999px;padding:.5em 1.1em;min-height:2.5em}
+.cf-o-pill .cf-opt:has(input:checked){background:var(--cf-bbg,var(--cf-accent));border-color:var(--cf-bbg,var(--cf-accent));color:var(--cf-btext,#fff)}
+.cf-o-pill .cf-opt.cf-sel{background:var(--cf-bbg,var(--cf-accent));border-color:var(--cf-bbg,var(--cf-accent));color:var(--cf-btext,#fff)}
+.cf-o-pill .cf-opt input,.cf-o-nodot .cf-opt input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.cf-o-pill .cf-opt:has(input:focus-visible),.cf-o-nodot .cf-opt:has(input:focus-visible){outline:2px solid var(--cf-accent);outline-offset:2px}
+@media (hover:hover){.cf-o-box .cf-opt:hover,.cf-o-pill .cf-opt:hover{border-color:color-mix(in srgb,var(--cf-accent) 60%,var(--cf-fborder))}}
 .cf:not(.cf-embed):has(>.cf-steps){display:flex;flex-direction:column;justify-content:center} .cf-steps{width:100%}
 .cf-steps.cf-started .cf-title,.cf-steps.cf-started .cf-intro{display:none}
 .cf-steps .cf-actions{align-items:center;margin-top:.8em} .cf-hint{color:var(--cf-muted);font-size:.86em;margin-left:.9em}
 @media (hover:none){.cf-hint{display:none}}
 .cf-wait{color:var(--cf-muted);text-align:var(--cf-align)}
 @keyframes cf-up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}} @keyframes cf-down{from{opacity:0;transform:translateY(-18px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:no-preference){.cf-steps .cf-in{animation:cf-up .34s cubic-bezier(.2,.7,.2,1)} .cf-steps .cf-in-b{animation:cf-down .34s cubic-bezier(.2,.7,.2,1)} .cf-prog i{transition:width .35s ease} .cf-steps .cf-st .cf-opt{transition:border-color .15s,box-shadow .15s}}
+@media (prefers-reduced-motion:no-preference){.cf-steps .cf-in{animation:cf-up .34s cubic-bezier(.2,.7,.2,1)} .cf-steps .cf-in-b{animation:cf-down .34s cubic-bezier(.2,.7,.2,1)} .cf-prog i{transition:width .35s ease} .cf-o-box .cf-opt,.cf-o-pill .cf-opt{transition:border-color .15s,box-shadow .15s,background-color .15s,color .15s}}
 .cf-pick{cursor:pointer;border-radius:6px} .cf-pick:hover{outline:2px dashed var(--cf-accent);outline-offset:4px} .cf-on{outline:2px solid var(--cf-accent);outline-offset:4px}
 .cf-empty{grid-column:1/-1;color:var(--cf-muted);border:1px dashed var(--cf-fborder);border-radius:var(--cf-radius);padding:1.4em;text-align:center}
-.cf-inline{--cf-text:var(--ink);--cf-muted:var(--muted);--cf-label:var(--ink);--cf-fbg:var(--surface);--cf-fborder:var(--line-2);--cf-ftext:var(--ink);--cf-accent:var(--accent-text);--cf-radius:var(--r-md);--cf-gap:14px;--cf-head:var(--font-display,inherit);background:none;padding:0;font:inherit;color:inherit;min-height:0;container-type:inline-size;grid-column:1/-1}
+.cf-inline{--cf-text:var(--ink);--cf-muted:var(--muted);--cf-label:var(--ink);--cf-fbg:var(--surface);--cf-fborder:var(--line-2);--cf-ftext:var(--ink);--cf-accent:var(--accent-text);--cf-radius:var(--r-md);--cf-gap:14px;--cf-head:var(--font-display,inherit);--cf-bbg:var(--accent);--cf-btext:var(--accent-ink);background:none;padding:0;font:inherit;color:inherit;min-height:0;container-type:inline-size;grid-column:1/-1}
 @media (prefers-reduced-motion:no-preference){.cf-btn{transition:filter .15s}}
 `;
 
@@ -175,13 +196,14 @@ function cfFieldHTML(fl, val, opt) {
   if (fl.type === 'select') return wrap(`${label}<select class="cf-input" id="${id}" name="${id}"${req}><option value="">${cfEsc(fl.placeholder || 'Choose one')}</option>${(fl.options || []).map(x => `<option value="${cfEsc(x)}"${String(x) === String(v) ? ' selected' : ''}>${cfEsc(x)}</option>`).join('')}</select>${help}`);
   if (fl.type === 'radio' || fl.type === 'checks') {
     const multi = fl.type === 'checks', picked = multi ? String(v).split(', ') : [String(v)];
-    return wrap(`<legend class="cf-label">${cfEsc(fl.label)}${star}</legend><div class="cf-opts"${multi && fl.required ? ' data-need="1"' : ''}>${(fl.options || []).map((x, i) => `<label class="cf-opt"><input type="${multi ? 'checkbox' : 'radio'}" name="${id}" id="${id}${i ? '_' + i : ''}" value="${cfEsc(x)}"${picked.includes(String(x)) ? ' checked' : ''}${!multi && fl.required ? ' required' : ''}><span>${cfEsc(x)}</span></label>`).join('')}</div>${help}`, 'fieldset');
+    return wrap(`<legend class="cf-label">${cfEsc(fl.label)}${star}</legend><div class="cf-opts ${cfOptClass(cfOptLook(o.cfForm, fl, o.cfSteps))}"${multi && fl.required ? ' data-need="1"' : ''}>${(fl.options || []).map((x, i) => `<label class="cf-opt"><input type="${multi ? 'checkbox' : 'radio'}" name="${id}" id="${id}${i ? '_' + i : ''}" value="${cfEsc(x)}"${picked.includes(String(x)) ? ' checked' : ''}${!multi && fl.required ? ' required' : ''}><span>${cfEsc(x)}</span></label>`).join('')}</div>${help}`, 'fieldset');
   }
-  if (fl.type === 'checkbox') return wrap(`<label class="cf-opt"><input type="checkbox" id="${id}" name="${id}" value="Yes"${v ? ' checked' : ''}${req}><span>${cfEsc(fl.label)}${star}</span></label>${help}`);
+  if (fl.type === 'checkbox') { const one = `<label class="cf-opt"><input type="checkbox" id="${id}" name="${id}" value="Yes"${v ? ' checked' : ''}${req}><span>${cfEsc(fl.label)}${star}</span></label>`, L = cfOptLook(o.cfForm, null, o.cfSteps);
+    return wrap(`${L.look === 'box' ? `<div class="cf-opts cf-o-box${L.dot ? '' : ' cf-o-nodot'}">${one}</div>` : one}${help}`); }   // a lone tick box follows the form's boxes, never its buttons
   const type = { email: 'email', phone: 'tel', date: 'date', number: 'number' }[fl.type] || 'text';
   return wrap(`${label}<input class="cf-input" id="${id}" name="${id}" type="${type}" value="${cfEsc(v)}"${ph}${req}${fl.type === 'email' ? ' autocomplete="email"' : fl.type === 'phone' ? ' autocomplete="tel"' : ''}>${help}`);
 }
-const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; if (!o.paged) return (form.fields || []).map(fl => cfFieldHTML(fl, (answers || {})[fl.id], opt)).join('');
+const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; opt = Object.assign({}, o, { cfForm: form, cfSteps: cfIsSteps(form, o) }); if (!o.paged) return (form.fields || []).map(fl => cfFieldHTML(fl, (answers || {})[fl.id], opt)).join('');
   if (cfIsSteps(form, o)) return cfSteps(form).map((sts, i) => `<div class="cf-pg" data-pg="${i}"${i ? ' hidden' : ''}>${sts.map((grp, j) => `<div class="cf-st${!i && !j ? ' cf-in' : ''}" data-st="${j}"${j ? ' hidden' : ''}>${grp.map(fl => cfFieldHTML(Object.assign({}, fl, { width: '' }), (answers || {})[fl.id], opt)).join('')}</div>`).join('')}</div>`).join('');
   return cfPages(form).map((pg, i) => `<div class="cf-pg" data-pg="${i}"${i ? ' hidden' : ''}>${pg.map(fl => cfFieldHTML(fl, (answers || {})[fl.id], opt)).join('')}</div>`).join(''); };   // one page at a time on a live form
 
@@ -241,7 +263,8 @@ function cfMount(host, form, opt) {
   // Fonts the studio uploaded come with the form (the public page) and load from the CRM's own address.
   if (Array.isArray(form.fonts) && form.fonts.length && typeof document !== 'undefined' && !document.getElementById('cf-my-fonts')) { const fs = document.createElement('style'); fs.id = 'cf-my-fonts'; fs.textContent = form.fonts.filter(f => f && /^[A-Za-z0-9 ]{2,40}$/.test(f.name || '') && /^\/api\/public\/asset\/[\w.-]+$/.test(f.url || '')).map(f => `@font-face{font-family:"${f.name}";src:url("${f.url}");font-display:swap}`).join(''); document.head.appendChild(fs); }
   if (href && typeof document !== 'undefined' && !document.querySelector(`link[href="${href}"]`)) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); }
-  const draw = html => { root.innerHTML = css + html; if (o.onDraw) o.onDraw(root); };
+  const sel = box => (box || root).querySelectorAll('.cf-opt').forEach(l => { const i = l.querySelector('input'); l.classList.toggle('cf-sel', !!(i && i.checked)); });
+  const draw = html => { root.innerHTML = css + html; sel(); if (o.onDraw) o.onDraw(root); };
   if (!o.pick && o.paged == null) o.paged = true;   // a live form shows one page at a time; the builder's preview shows them all
   let pg = 0, stp = 0, booked = false, resume = '', busy = false; const trail = [];
   const steps = cfIsSteps(form, o), groups = steps ? cfSteps(form) : null, book = cfBooking(form, o);
@@ -302,7 +325,7 @@ function cfMount(host, form, opt) {
     if (!e.target.closest('select, option, input, textarea')) e.preventDefault();   // answer boxes still work in the builder; a click anywhere on a question picks it
     o.onPick(el.dataset.fid); };
   // One question at a time: picking a single choice moves on by itself.
-  const change = e => { if (!steps || o.pick) return; const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
+  const change = e => { const t0 = e.target; if (t0 && (t0.type === 'radio' || t0.type === 'checkbox') && t0.closest) sel(t0.closest('.cf-field')); if (!steps || o.pick) return; const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
   root.addEventListener('change', change);
   root.addEventListener('submit', submit); root.addEventListener('click', click); root.__cf = { submit, click, change };
   return root;

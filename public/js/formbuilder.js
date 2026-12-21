@@ -97,7 +97,7 @@ function fbFieldSettings(fl, i) {
     ${t === 'image' ? fbIn('Image address', p + 'src', fl.src, { full: 1, attrs: 'placeholder="https://"', help: 'Paste the web address of an image, starting with https://' }) : ''}
     ${t === 'hidden' ? fbIn('Read this from the page address', p + 'param', fl.param, { attrs: 'placeholder="utm_source"', help: 'For example utm_source reads ?utm_source=facebook' }) + fbIn('Value if it is missing', p + 'value', fl.value) + fbSel('Save it to', p + 'map', fieldMapsNow(), fl.map || '') : ''}
     ${choice ? fbArea('Choices, one per line', p + 'options', (fl.options || []).join('\n'), { h: 96 }) : ''}</div>
-    ${choice ? `<div class="stack tight" style="margin-top:10px">${sw('Let them pick more than one', 'multi', t === 'checks')}${t === 'checks' ? '' : sw('Show the choices as a dropdown list', 'drop', t === 'select', 'Good for long lists.')}</div>` : ''}
+    ${choice ? `<div class="stack tight" style="margin-top:10px">${sw('Let them pick more than one', 'multi', t === 'checks')}${t === 'checks' ? '' : sw('Show the choices as a dropdown list', 'drop', t === 'select', 'Good for long lists.')}</div>${t === 'select' ? '' : fbOptOne(fl, i)}` : ''}
     ${q ? `<div style="margin-top:10px">${fbChk(t === 'checkbox' ? 'They must tick this to send the form' : 'Required', p + 'required', fl.required)}</div>` : ''}
     ${q ? fbSaveTo(fl, i) : ''}`;
   const more = q ? `<div class="fgrid">${fbIn('Help text under the question', p + 'help', fl.help, { full: 1 })}
@@ -181,12 +181,42 @@ function fbDesignSecs() {
     ${own ? '<div class="row" style="margin-bottom:10px"><button type="button" class="btn sm" data-act="fb.resetStyle">Go back to my look</button></div>' : ''}
     ${bm ? `<div class="fb-look-site">${bm}</div>` : ''}
     <p class="small muted fb-fine">Fine-tune the design (optional)</p>
+    ${fbSec('Answer choices', fbOptBody(), false, { key: 'Answer choices' })}
     ${fbSec('Colors', `<div class="fb-colors">${fbColor('Page background', 'pageBg')}${fbColor('Form background', 'formBg')}${fbColor('Text', 'text')}${fbColor('Question labels', 'label')}${fbColor('Help text', 'muted')}${fbColor('Answer box', 'fieldBg')}${fbColor('Answer box border', 'fieldBorder')}${fbColor('Answer text', 'fieldText')}${fbColor('Accent', 'accent')}</div><div class="fgrid" style="margin-top:12px">${fbIn('Form background: how solid (0 is see-through)', 'style.bgOpacity', st.bgOpacity == null || st.bgOpacity === '' ? 100 : st.bgOpacity, { type: 'range', full: 1, attrs: 'min="0" max="100" step="5"' })}</div>`)}
     ${fbSec('Submit button', `<div class="fgrid">${fbIn('Button text', 'style.btnLabel', FB.style.btnLabel, { full: 1, attrs: `placeholder="${FB.kind === 'lead' ? 'Send inquiry' : 'Submit'}"` })}</div><div class="fb-colors" style="margin:10px 0">${fbColor('Button color', 'btnBg')}${fbColor('Button text color', 'btnText')}</div><div class="fgrid">${fbIn('Corner roundness', 'style.btnRadius', st.btnRadius, { type: 'number', attrs: 'min="0" max="999"' })}${fbSel('Size', 'style.btnSize', [['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']], st.btnSize)}${fbSel('Width', 'style.btnWidth', [['auto', 'Fits the text'], ['full', 'Full width']], st.btnWidth)}${fbSel('Position', 'style.btnAlign', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], st.btnAlign)}</div>`)}
     ${fbSec('Text', `<div class="fgrid">${fbSel('Font for the whole form', 'style.font', fonts, FB.style.font || '')}${fbIn('Text size for the whole form', 'style.size', st.size, { type: 'number', attrs: 'min="12" max="24"' })}${fbSel('Headline position', 'style.align', [['left', 'Left'], ['center', 'Center']], st.align)}</div>
       ${fbText('Headline', 'title', 'headFont', fonts, true, 10, 96, 'The form name when it is shown, and every Heading you add.')}${fbText('Questions', 'label', 'labelFont', fonts, true, 10, 48)}${fbText('Answers', 'ans', 'ansFont', fonts, false, 10, 40, 'The choices people pick from and the text they type.')}`)}
     ${fbSec('Layout', `<div class="fgrid">${fbIn('Form width', 'style.width', st.width, { type: 'number', attrs: 'min="280" max="1400" step="10"' })}${fbIn('Space inside the form', 'style.pad', st.pad, { type: 'number', attrs: 'min="0" max="80"' })}${fbIn('Space between fields', 'style.gap', st.gap, { type: 'number', attrs: 'min="0" max="48"' })}${fbIn('Corner roundness', 'style.radius', st.radius, { type: 'number', attrs: 'min="0" max="40"' })}${fbIn('Logo image address', 'style.logo', FB.style.logo, { full: 1, attrs: 'placeholder="https://"' })}${fbIn('Background image address', 'style.bgImage', FB.style.bgImage, { full: 1, attrs: 'placeholder="https://"' })}</div><div class="stack tight" style="margin-top:10px">${fbChk('Border around the form', 'style.border', !!st.border)}${fbChk('Shadow under the form', 'style.shadow', !!st.shadow)}${fbChk('No page background when the form is on my website', 'style.embedClear', st.embedClear !== false)}</div>`)}`;
 }
+/* How the answers to a choice question look: plain rows, a rounded box around each, or buttons, and how many sit side by side.
+   Set here for the whole form; one question can differ (fbOptOne). The drawing rules are cfOptLook and the .cf-o-* styles in forms.js. */
+const fbOptNow = () => cfOptLook(FB, null, FB.flow === 'steps');
+function fbOptBody() {
+  const L = fbOptNow(), has = FB.fields.some(f => f.type === 'radio' || f.type === 'checks' || f.type === 'checkbox'), others = S.forms.filter(f => f.id !== FB.id).length;
+  const tile = x => `<button type="button" class="fb-otile${L.look === x[0] ? ' on' : ''}" data-act="fb.opt" data-k="optStyle" data-v="${x[0]}" aria-pressed="${L.look === x[0]}"><span class="fb-odraw fb-odraw-${x[0]}" aria-hidden="true"><i></i><i></i></span><b>${x[1]}</b></button>`;
+  const col = c => `<button type="button" class="${L.cols === c ? 'on' : ''}" data-act="fb.opt" data-k="optCols" data-v="${c}" aria-pressed="${L.cols === c}">${c === 1 ? 'One per line' : c + ' across'}</button>`;
+  return `<p class="small muted" style="margin-bottom:10px">How the answers to a choice question look, on every question of this form. One question can differ: click it and set its own look.</p>
+    <div class="fb-otiles" id="fb-otiles">${CF_OPT_LOOKS.map(tile).join('')}</div>
+    <div class="fb-orow"><span class="small">Side by side</span><div class="seg fb-oseg" id="fb-ocols">${[1, 2, 3].map(col).join('')}</div></div>
+    ${L.look === 'box' ? `<div style="margin-top:10px">${fbChk('Show the dot or tick inside each box', 'style.optDot', L.dot)}</div>` : ''}
+    ${has ? '' : '<p class="small muted" style="margin-top:10px">This form has no choice question yet. Add one to see the difference.</p>'}
+    ${others ? `<div class="row" style="margin-top:12px"><button type="button" class="btn sm" id="fb-oall" data-act="fb.optAll">Use this on all my forms</button></div>` : ''}`;
+}
+ACT['fb.opt'] = d => { FB.style[d.k] = d.k === 'optCols' ? Number(d.v) : d.v; if (d.k === 'optStyle') FB.fields.forEach(f => { if (f.optStyle === d.v) delete f.optStyle; }); fbTouch(); render(); };
+// The same answer look on every other form. Those forms are saved straight away; this one is saved with its Save button like any other change.
+ACT['fb.optAll'] = () => { const L = fbOptNow(); let n = 0; S.forms.forEach(f => { if (f.id === FB.id) return; f.style = Object.assign({}, f.style, { optStyle: L.look, optCols: L.cols, optDot: L.dot }); n++; });
+  Object.assign(FB.style, { optStyle: L.look, optCols: L.cols, optDot: L.dot }); fbTouch(); if (n) commit(); toast(n ? `Your other ${n === 1 ? 'form now looks' : n + ' forms now look'} the same. Save this one to keep it here too.` : 'This is your only form.'); render(); };
+// One question's own look. "Same as the form" clears it.
+function fbOptOne(fl, i) {
+  const F = fbOptNow(), cur = CF_OPT_LOOKS.some(x => x[0] === fl.optStyle) ? fl.optStyle : '', cc = [1, 2, 3].includes(Number(fl.optCols)) ? Number(fl.optCols) : 0, name = (CF_OPT_LOOKS.find(x => x[0] === F.look) || ['', 'Plain'])[1].toLowerCase();
+  const b = (k, v, label, on) => `<button type="button" class="${on ? 'on' : ''}" data-act="fb.optOne" data-i="${i}" data-k="${k}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
+  return `<div class="fb-oone" id="fb-oone"><b class="small">Look of these choices</b>
+    <div class="seg fb-oseg" id="fb-oone-look">${b('optStyle', '', 'As the form', !cur)}${CF_OPT_LOOKS.map(x => b('optStyle', x[0], x[1], cur === x[0])).join('')}</div>
+    <div class="seg fb-oseg" id="fb-oone-cols">${b('optCols', '', 'As the form', !cc)}${[1, 2, 3].map(c => b('optCols', c, c === 1 ? '1 per line' : c + ' across', cc === c)).join('')}</div>
+    <p class="small muted">The form uses ${name}${F.cols > 1 ? ', ' + F.cols + ' across' : ''}. <button type="button" class="linkbtn" data-act="fb.optForm">Change it for the whole form</button></p></div>`;
+}
+ACT['fb.optOne'] = d => { const fl = FB.fields[Number(d.i)]; if (!fl) return; if (d.v === '') delete fl[d.k]; else fl[d.k] = d.k === 'optCols' ? Number(d.v) : d.v; fbTouch(); render(); };
+ACT['fb.optForm'] = () => { FBX.sel = null; FBX.adding = false; FBX.tab = 'fields'; FBX.open = Object.assign(FBX.open || {}, { 'Match my website': true, 'Answer choices': true }); render(); const el = document.querySelector('.fb-sec[data-sec="Answer choices"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); };
 // The calendar step of an inquiry form.
 function fbCalendar() {
   const b = FB.booking || {}, types = (S.settings.sessionTypes || []).filter(t => !t.off), mine = typeof calBooking === 'function' ? calBooking() : '';
