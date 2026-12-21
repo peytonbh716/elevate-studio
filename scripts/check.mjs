@@ -39,10 +39,11 @@ try {
   ok((await req('POST', '/api/public/form/' + form.token, { answers, stamp })).status === 200, 'a visitor can send an inquiry');
   ok((await req('POST', '/api/public/form/' + form.token, { answers, stamp, website_url: 'spam' })).status === 200, 'spam bots are quietly ignored');
   ok((await req('POST', '/api/public/form/' + form.token, { answers, stamp })).status === 200, 'the same person can send the form again');
+  // Opening the app only reads, so the automations are run the way they run for real: by the every-minute job.
+  ok((await fetch(`${B}/__scheduled?cron=*+*+*+*+*`)).ok, 'the every-minute automation runs');
   st = (await req('GET', '/api/state')).json; const p = st.docs.projects.v[0];
   ok(st.docs.projects.v.length === 1 && p.portalToken, 'the inquiry became one lead with its own portal link, however many times it was sent');
   ok(st.docs.messages.v.some(m => m.dir === 'out'), 'the automatic reply was written');
-  ok((await fetch(`${B}/__scheduled?cron=*+*+*+*+*`)).ok, 'the every-minute automation runs');
   const portal = await req('GET', '/api/public/portal/' + p.portalToken); ok(portal.status === 200 && portal.json.state.projects.length === 1, "the client's portal link opens");
   ok((await req('GET', '/api/public/portal/' + p.portalToken.slice(0, -2) + 'zz')).status === 404, 'a wrong link is refused');
   const me = st.me, book = await req('GET', '/api/public/book/' + me.studio.slug); ok(book.status === 200 && book.json.state.settings.sessionTypes.length > 0 && book.json.state.projects.length === 0, 'the booking page opens and shows no client details');
@@ -62,7 +63,9 @@ try {
   ok((await req('GET', '/api/public/vendor/' + p.portalToken)).status === 404, 'the day-of page stays closed until the owner switches it on');
   ok(book.json.state.settings.availability.hoursSet === false && st.docs.packages.v.every(k => k.example === true), 'a new studio gives out no booking times and marks its packages as examples until the owner sets them');
   ok((await req('GET', '/js/sun.js')).status === 200 && (await fetch(B + '/data/zips.bin')).status === 200, 'the sunset maths and the ZIP table are in place');
-  cookie = ''; ok((await req('GET', '/api/state')).status === 401, 'data needs a login');
+  { const a = (await req('GET', '/api/vers')).json, st2 = (await req('GET', '/api/state')).json, b = (await req('GET', '/api/vers')).json;
+    ok(a && a.vers && a.vers.projects === st2.docs.projects.ver && a.vers.settings === st2.docs.settings.ver && JSON.stringify(a.vers) === JSON.stringify(b.vers), 'opening the app only reads: nothing on the server changes'); }
+  cookie = ''; ok((await req('GET', '/api/state')).status === 401 && (await req('GET', '/api/vers')).status === 401, 'data needs a login');
   ok((await req('POST', '/api/login', { email: 'owner@check.test', password: 'wrong-password-here' })).status === 401, 'a wrong password is refused');
   ok((await req('POST', '/api/reset', { email: 'owner@check.test', code: 'anything-at-all-here', password: 'a-brand-new-password' })).status === 400, 'a password cannot be reset until the owner adds a reset code in Cloudflare');
   let locked = 0; for (let i = 0; i < 9; i++) locked = (await req('POST', '/api/login', { email: 'nobody@check.test', password: 'guess-' + i })).status; ok(locked === 429, 'repeated wrong passwords are locked out');
