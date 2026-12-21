@@ -9,9 +9,15 @@ A free tool from Full Time Wedding Pro.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/peytonbh716/elevate-studio)
 
-You need a free Cloudflare account and a free GitHub account. Press the button, sign in to both, press Deploy, and
-wait a few minutes. Cloudflare shows your CRM's address. Open it and choose **Create your studio** right away: the
-first person to do that becomes the owner.
+1. Make a free Cloudflare account at cloudflare.com and stay signed in.
+2. Make a free GitHub account at github.com and stay signed in.
+3. Press the button above. Connect GitHub when Cloudflare asks, then press **Deploy**.
+
+If you see an empty page called "Select a repository", that happens once, right after you connect GitHub. Press the
+button above again and press **Deploy**.
+
+In a few minutes Cloudflare shows your CRM's address. Open it and choose **Create your studio** right away: the first
+person to do that becomes the owner.
 
 Then turn on automatic updates, once: in your CRM go to Setup, then Status, and press **Turn on automatic updates**.
 GitHub opens with one small file filled in; press Commit changes twice. From then on your copy updates itself once a day.
