@@ -1361,6 +1361,8 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 .fb-go-head{display:flex;gap:10px;align-items:flex-start}
 .fb-go-n{flex:none;width:22px;height:22px;border-radius:50%;background:var(--surface-2);font-size:12px;font-weight:600;display:grid;place-items:center}
 .fb-go-if{font-size:13.5px;line-height:1.45}
+.fb-calstand{display:grid;place-items:center;min-height:320px;padding:24px}.fb-calstand-in{max-width:380px;text-align:center;background:var(--surface);border:1px dashed var(--line);border-radius:16px;padding:26px 22px}.fb-calstand-in p{margin-top:6px}
+.fb-go-name{font-weight:600;font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fb-go-if i{font-style:normal;opacity:.6}
 .fb-go-miss{color:var(--bad)}
 .fb-go-body{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
