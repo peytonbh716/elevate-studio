@@ -18,7 +18,7 @@ const quiet = r => !!QUIET[r] && simpleOn() && !QUIET[r][1]() && !(czGet().shown
 const quietList = () => Object.keys(QUIET).filter(quiet);
 const NAV_LOCK = ['dashboard', 'setup-home', 'customize', 'studio-settings', 'status', 's:setup', 's:home'];   // always shown, so nobody can lock themselves out
 const DASH_CARDS = [['ok', 'Ready for your OK'], ['today', 'Today'], ['tasks', 'Tasks'], ['attention', 'Needs attention'], ['rate', 'Leads who book'], ['money', 'Money in (chart)'], ['funnel', 'Pipeline (bars)'], ['setup', 'Setup checklist'], ['numbers', 'Key numbers'], ['weddings', 'Upcoming events'], ['calls', 'Upcoming calls'], ['sources', 'Where leads come from'], ['ads', 'Ads: spend and return (with a Meta ad account)']];
-const CARD_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['value', 'Value'], ['source', 'Lead source'], ['alerts', 'Flags: no reply yet, date taken'], ['type', 'Project type'], ['package', 'Package'], ['budget', 'Budget'], ['ad', 'Ad it came from'], ['email', 'Email'], ['phone', 'Phone'], ['inquired', 'Date they came in'], ['instage', 'Time in this stage'], ['last', 'Last contact'], ['task', 'Next task']];
+const CARD_FIELDS = [['date', 'Event date'], ['venue', 'Location'], ['value', 'Value'], ['source', 'Lead source'], ['owner', 'Owner'], ['alerts', 'Flags: no reply yet, date taken'], ['type', 'Project type'], ['package', 'Package'], ['budget', 'Budget'], ['ad', 'Ad it came from'], ['email', 'Email'], ['phone', 'Phone'], ['inquired', 'Date they came in'], ['instage', 'Time in this stage'], ['last', 'Last contact'], ['task', 'Next task']];
 const CARD_STD = ['date', 'venue', 'value', 'source', 'alerts'];
 // What a pipeline card shows. A choice saved before the date and the flags could be switched off keeps both.
 function cardWant() { const c = czGet().card || {}; if (!c.fields) return CARD_STD.slice(); return c.v2 ? c.fields.slice() : c.fields.concat(['date', 'alerts'].filter(k => !c.fields.includes(k))); }
@@ -47,10 +47,11 @@ const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.
 const tabHid = k => { const h = (czGet().tabs || {}).hidden || {}; return h[k] != null ? !!h[k] : S.settings.studio.kind === 'other' && (k === 'day' || k === 'deliverables'); };
 function tabsNow(all) { const c = czGet().tabs || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!tabHid(t[0]) && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
 function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
-function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) return (S.settings.studio || {}).kind === 'other' && !S.projects.some(p => p.eventDate || p.venue) ? LEAD_COLS.filter(x => x[0] !== 'date' && x[0] !== 'venue') : LEAD_COLS; const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
+function leadColsNow() { const c = czGet().leadCols, all = leadColsAll(); if (!c || !c.length) { const std = ownersOn() ? LEAD_COLS : LEAD_COLS.filter(x => x[0] !== 'owner'); return (S.settings.studio || {}).kind === 'other' && !S.projects.some(p => p.eventDate || p.venue) ? std.filter(x => x[0] !== 'date' && x[0] !== 'venue') : std; } const out = c.map(k => all.find(b => b[0] === k)).filter(Boolean); return out.some(x => x[0] === 'name') ? out : [all[0]].concat(out); }
 const cfVal = (p, k) => { const v = p[k] != null && p[k] !== '' ? p[k] : (contactOf(p) || {})[k]; return v == null ? '' : v; };
 function cardExtra(p, want) {
   const c = contactOf(p), bits = [], w = k => want.includes(k), day = d => (d ? fmtD(String(d).slice(0, 10)) : '');
+  if (w('owner') && p.ownerId) bits.push(esc(ownerOf(p)));
   if (w('type') && p.type) bits.push(esc(p.type));
   if (w('package')) { const k = S.packages.find(x => x.id === p.packageId); if (k) bits.push(esc(k.name)); }
   if (w('budget') && p.budget) bits.push('Budget ' + esc(p.budget));

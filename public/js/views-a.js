@@ -77,7 +77,7 @@ function attention() {
   openParts().filter(x => x.part.due < td).forEach(x => out.push({ tone: 'bad', text: `${coupleName(contactOf(x.p))}: ${x.part.label} of ${money(x.part.amount)} is ${dayDiff(td, x.part.due)} days overdue`, to: 'project-' + x.p.id, tab: 'payments', btn: 'Open' }));
   S.proposals.filter(pr => ['sent', 'viewed'].includes(pr.status) && proj(pr.projectId)?.status === 'active' && dayDiff(td, dayOf(pr.sentAt)) >= 3).forEach(pr => out.push({ tone: '', text: `${coupleName(contactOf(proj(pr.projectId)))}: proposal sent ${ago(pr.sentAt)}, ${pr.viewedAt ? 'viewed but not accepted' : 'not opened yet'}`, to: 'project-' + pr.projectId, tab: 'emails', btn: 'Follow up' }));
   S.appts.filter(x => x.status === 'confirmed' && !x.outcome && x.start.slice(0, 10) < td && dayDiff(td, x.start.slice(0, 10)) <= 21).forEach(x => out.push({ tone: '', text: `Did ${x.name} show up for ${x.title} on ${fmtD(x.start.slice(0, 10))}?`, to: 'scheduler', btn: 'Mark it' }));
-  S.tasks.filter(t => !t.done && !t.hidden && t.reminded).forEach(t => out.unshift({ tone: 'accent', text: `Reminder: ${t.title}`, to: 'tasks', btn: 'Open' }));
+  S.tasks.filter(t => !t.done && !t.hidden && t.reminded && taskMine(t)).forEach(t => out.unshift({ tone: 'accent', text: `Reminder: ${t.title}`, to: 'tasks', btn: 'Open' }));
   activeProjects().filter(p => stage(p.stage).kind === 'lead' && conflictsFor(p).length).forEach(p => out.push({ tone: 'warn', text: `${coupleName(contactOf(p))} asked about ${fmtD(p.eventDate)}, a date you already have booked`, to: 'project-' + p.id, btn: 'Open' }));
   activeProjects().forEach(p => (p.deliverables || []).filter(d => !d.done && d.due && dayDiff(d.due, td) <= 7 && p.eventDate < td).forEach(d => out.push({ tone: d.due < td ? 'bad' : '', text: `${d.name} for ${coupleName(contactOf(p))} ${d.due < td ? 'was due ' + fmtD(d.due) : 'is due ' + fmtD(d.due)}`, to: 'project-' + p.id, tab: 'deliverables', btn: 'Open' })));
   return out;
@@ -207,7 +207,7 @@ VIEWS.dashboard = () => {
   const heroStats = shown.length ? `<div class="home-stats home-nums" id="home-stats" data-n="${shown.length}">${shown.map(hsOne).join('')}</div>` : '';
   const heroPick = `<div class="dash-bar" id="hero-pick"><div><b>Numbers at the top</b><span class="small muted"> Choose the ones you want to see first.</span></div><div class="dash-hid">${HERO.map(x => `<button class="btn sm${heroOn(x) ? ' primary' : ''}" data-act="dash.hero" data-k="${x.k}" data-on="${heroOn(x) ? 1 : 0}" aria-pressed="${heroOn(x)}">${x.l}</button>`).join('')}</div></div>`;
   const callsToday = S.appts.filter(a => a.status === 'confirmed' && a.start.slice(0, 10) === td).sort((a, b) => a.start.localeCompare(b.start)), evToday = activeProjects().filter(p => p.eventDate === td);
-  const openTasks = S.tasks.filter(t => !t.done && !t.hidden).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')), dueTasks = openTasks.filter(t => t.due && t.due <= td), toReply = att.filter(a => a.btn === 'Reply' || a.btn === 'Read');
+  const openTasks = S.tasks.filter(t => !t.done && !t.hidden && taskMine(t)).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')), dueTasks = openTasks.filter(t => t.due && t.due <= td), toReply = att.filter(a => a.btn === 'Reply' || a.btn === 'Read');
   const chips = [callsToday.length && ['scheduler', plural(callsToday.length, 'call') + ' today'], dueTasks.length && ['tasks', plural(dueTasks.length, 'task') + ' due'], toReply.length && ['inbox', plural(toReply.length, 'reply') .replace('replys', 'replies') + ' waiting'], m.overdue > 0 && ['invoices', money(m.overdue) + ' overdue', 'bad']].filter(Boolean);
   const todayLine = chips.length ? `<div class="home-today">${chips.map(c => `<a class="home-chip${c[2] ? ' ' + c[2] : ''}" href="#${c[0]}" data-act="go" data-to="${c[0]}">${c[1]}</a>`).join('')}</div>` : '';
   const nextLine = nx ? `Next event: ${coupleName(contactOf(nx))}, ${nd === 0 ? 'today' : nd === 1 ? 'tomorrow' : 'in ' + nd + ' days'}.` : chips.length ? '' : 'Nothing needs you right now.';
@@ -331,7 +331,7 @@ function stagesIn(pl) {
 }
 function pipeStages(pl) { return stagesIn(pl); }
 const pipeFirst = pl => stagesIn(pl).find(st => st.kind === 'lead') || stagesIn(pl)[0];
-ACT['pipe.clear'] = () => { const m = S.settings.meta; m.pipePeriod = 'all'; m.pipeSort = 'auto'; m.pipeDate = 'created'; V.f.src = ''; V.f.pq = ''; commit(); };
+ACT['pipe.clear'] = () => { const m = S.settings.meta; m.pipePeriod = 'all'; m.pipeSort = 'auto'; m.pipeDate = 'created'; V.f.src = ''; V.f.pq = ''; V.f.own = ''; commit(); };
 // Typing in the board's search box redraws the board a moment after the last key, and puts the cursor back where it was.
 let PIPE_Q_T = null;
 if (typeof document !== 'undefined') document.addEventListener('input', e => { if (e.target.id !== 'pipe-q') return; V.f.pq = e.target.value; clearTimeout(PIPE_Q_T); PIPE_Q_T = setTimeout(() => { render(); const el = document.getElementById('pipe-q'); if (el) { el.focus(); const n = el.value.length; try { el.setSelectionRange(n, n); } catch (x) { } } }, 170); });
@@ -340,29 +340,30 @@ VIEWS.pipeline = () => {
   const m = S.settings.meta, per = m.pipePeriod || 'all', dk = m.pipeDate || 'created', [from, to] = periodRange(per), inTime = p => { if (per === 'all') return true; const d = dayOf(pipeDateOf(p, dk)); return !!d && d >= from && d < to; };
   const lostSt = sts.find(st => st.role === 'lost'); V.lostCol = lostSt ? lostSt.id : '';
   // Search on the board: a name, an email, a phone number or a place, across every stage.
-  const q = String(f.pq || '').trim().toLowerCase(), hit = p => { if (!q) return true; const c = contactOf(p) || {}; return [p.name, c.name, c.partnerName, c.email, c.phone, p.venue].join(' ').toLowerCase().includes(q); };
+  const q = String(f.pq || '').trim().toLowerCase(), hit = p => { if (!ownerHit(p.ownerId, f.own)) return false; if (!q) return true; const c = contactOf(p) || {}; return [p.name, c.name, c.partnerName, c.email, c.phone, p.venue, ownerOf(p)].join(' ').toLowerCase().includes(q); };
+  const team = peopleAll().logins.length > 1, ownSel = ownersOn() ? `<select class="inp${team ? ' pipe-q' : ''}" ${team ? '' : 'style="width:auto" '}data-chg="pipe.filter" data-k="own" id="pipe-own" aria-label="Whose leads"><option value="">Everyone's leads</option>${opts(ownerChoices(), f.own || '')}</select>` : '';
   const list = activeProjects().filter(p => ids.has(p.stage) && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl) && hit(p)).concat(lostSt ? S.projects.filter(p => p.status === 'lost' && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl) && hit(p)) : []);
   const lost = S.projects.filter(p => p.status === 'lost').length, view = PIPE[S.settings.meta.pipeView] ? S.settings.meta.pipeView : 'board';
   // One button opens the filters and the board's settings; the page itself shows only the pipelines and the board.
-  const all = activeProjects().filter(p => ids.has(p.stage) && inPipe(p, pl)).length + (lostSt ? list.filter(p => p.status === 'lost').length : 0), sort = m.pipeSort || 'auto', on = (per !== 'all' ? 1 : 0) + (f.src ? 1 : 0) + (sort !== 'auto' ? 1 : 0) + (q ? 1 : 0), more = (f.src ? 1 : 0) + (dk !== 'created' ? 1 : 0), open = typeof document !== 'undefined' && document.body.classList.contains('tools-open'), many = pipesNow().length > 1;
+  const all = activeProjects().filter(p => ids.has(p.stage) && inPipe(p, pl)).length + (lostSt ? list.filter(p => p.status === 'lost').length : 0), sort = m.pipeSort || 'auto', on = (per !== 'all' ? 1 : 0) + (f.src ? 1 : 0) + (sort !== 'auto' ? 1 : 0) + (q ? 1 : 0) + (f.own ? 1 : 0), more = (f.src ? 1 : 0) + (dk !== 'created' ? 1 : 0) + (f.own && !(peopleAll().logins.length > 1) ? 1 : 0), open = typeof document !== 'undefined' && document.body.classList.contains('tools-open'), many = pipesNow().length > 1;
   const count = `<span class="small muted" id="pipe-count">${on || list.length !== all ? `${list.length} of ${all} shown` : `${all} in this pipeline`}</span>`;
   const filt = `<button class="btn sm${more ? ' has-on' : ''}" data-act="ui.tools" data-label="More${more ? ' · ' + more : ''}" id="pipe-tools">${open ? 'Less' : 'More' + (more ? ' · ' + more : '')}</button>`;
   // The two things people change all day, which dates and what order, sit on the page. Everything else is one press away under More.
-  const quick = `<input class="inp pipe-q pipe-find" id="pipe-q" type="search" placeholder="Search this pipeline" aria-label="Search this pipeline" value="${esc(f.pq || '')}" autocomplete="off"><select class="inp pipe-q" data-chg="pipe.set" data-k="pipePeriod" id="pipe-period" aria-label="Date range">${opts(PERIODS, per)}</select><select class="inp pipe-q" data-chg="pipe.set" data-k="pipeSort" id="pipe-sort" aria-label="Sort each stage">${opts(PIPE_SORTS, sort)}</select>`;
+  const quick = `<input class="inp pipe-q pipe-find" id="pipe-q" type="search" placeholder="Search this pipeline" aria-label="Search this pipeline" value="${esc(f.pq || '')}" autocomplete="off"><select class="inp pipe-q" data-chg="pipe.set" data-k="pipePeriod" id="pipe-period" aria-label="Date range">${opts(PERIODS, per)}</select><select class="inp pipe-q" data-chg="pipe.set" data-k="pipeSort" id="pipe-sort" aria-label="Sort each stage">${opts(PIPE_SORTS, sort)}</select>${team ? ownSel : ''}`;
   // Top row: the title, with the section's pages on the right. Second row: the pipelines, a way to add one, and Filters beside them.
   return `<div class="page-head pipe-head"><h1>Pipeline</h1><!--subnav--></div>
   <div class="row pipe-tabs">${many ? `<div class="seg" role="tablist" aria-label="Pipelines">${pipesNow().map(x => `<button role="tab" aria-selected="${x.id === pl.id}" class="${x.id === pl.id ? 'on' : ''}" data-act="pipe.pick" data-id="${x.id}">${esc(x.name)}</button>`).join('')}</div><button class="btn sm ghost" data-act="pipe.edit" data-id="" id="pipe-new" title="New pipeline" aria-label="New pipeline">+</button><span class="pipe-sep" aria-hidden="true"></span>` : ''}${quick}${pl.fixed ? (pl.booked ? '' : '<button class="btn sm" data-act="pipe.stages" id="pipe-stages">Edit stages</button>') : `<button class="btn sm" data-act="pipe.edit" data-id="${pl.id}" id="pipe-stages">Edit pipeline</button>`}${filt}${on ? '<button class="btn sm ghost" data-act="pipe.clear">Clear</button>' : ''}${count}</div>
   <div class="card pipe-tools"><div class="row pipe-filters">
     <label class="row nowrap"><span class="small muted">Date range goes by</span><select class="inp" data-chg="pipe.set" data-k="pipeDate" id="pipe-date" aria-label="Which date">${opts(PIPE_DATES, dk)}</select></label>
     <label class="row nowrap"><span class="small muted">Source</span><select class="inp" style="width:auto" data-chg="pipe.filter" data-k="src" aria-label="Filter by source"><option value="">All sources</option>${opts(S.settings.sources, f.src)}</select></label>
-    </div>
+    ${ownSel && !team ? `<label class="row nowrap"><span class="small muted">Owner</span>${ownSel}</label>` : ''}</div>
     <div class="row pipe-actions">${typeof cardPicker === 'function' ? '<button class="btn sm" data-act="pipe.cards" id="pipe-cards">What cards show</button>' : ''}${many ? '' : '<button class="btn sm" data-act="pipe.edit" data-id="" id="pipe-new">+ New pipeline</button>'}<label class="row nowrap" style="gap:8px"><span class="small muted">View</span><select class="inp" style="width:auto" data-chg="pipe.look" id="pipe-view" aria-label="Pipeline view">${opts(PIPE_VIEWS.concat([['table', 'Table']]), view)}</select></label>${lost && !lostSt ? `<button class="btn sm" data-act="pipe.view" data-v="lost">Lost (${lost})</button>` : ''}</div></div>
   ${sts.some(st => st.role) ? pipeStrip(pl, per, dk, f, inTime) : ''}
   ${PIPE[view](list, sts)}`;
 };
 /* The pipeline's numbers for the date range on the page, in one line: who came in, who booked a call, who showed, who closed. */
 function pipeStrip(pl, per, dk, f, inTime) {
-  const all = S.projects.filter(p => (inPipe(p, pl) || (p.pipes || []).includes(pl.id)) && inTime(p) && (!f.src || p.source === f.src)), n = pipeNumbers(all), pc = (a, b) => (b ? Math.round(a / b * 100) + '%' : 'n/a');
+  const all = S.projects.filter(p => (inPipe(p, pl) || (p.pipes || []).includes(pl.id)) && inTime(p) && (!f.src || p.source === f.src) && ownerHit(p.ownerId, f.own)), n = pipeNumbers(all), pc = (a, b) => (b ? Math.round(a / b * 100) + '%' : 'n/a');
   const cell = (v, l, t) => `<div class="pn" title="${esc(t)}"><b>${v}</b><span>${l}</span></div>`;
   return `<div class="pipe-nums" id="pipe-nums" aria-label="Numbers for ${esc((PERIODS.find(x => x[0] === per) || [0, 'this range'])[1].toLowerCase())}">${cell(n.leads, 'Leads', 'Everyone in this date range, lost ones included')}${cell(n.booked, 'Calls booked', 'Leads who booked a call')}${cell(pc(n.taken, n.taken + n.missed), 'Showed up', n.taken + ' calls taken, ' + n.missed + ' missed or cancelled')}${cell(n.won, 'Closed', 'Leads now in a Closed stage')}${cell(n.taken ? pc(n.wonCall, n.taken) : pc(n.won, n.leads), n.taken ? 'Close rate' : 'Closed of all leads', n.taken ? n.wonCall + ' closed out of ' + n.taken + ' calls taken' : 'Closed out of every lead')}${cell(money(n.value), 'Closed value', 'Total for the closed leads')}${cell(n.lost, 'Lost', 'Marked lost')}</div>`;
 }
@@ -473,7 +474,7 @@ ACT['pipe.stageAll'] = d => { V.lf = Object.assign(V.lf || {}, { show: 'all', q:
 ACT['pipe.view'] = d => { if (d.v === 'board' || d.v === 'list') { S.settings.meta.pipeView = d.v; save(); return go('pipeline'); } V.lf.show = d.v === 'lost' ? 'lost' : d.v === 'clients' ? 'clients' : 'all'; V.lf.stage = ''; go('leads'); };
 
 /* ---------- leads: the same records as the pipeline, as one sortable table ---------- */
-const LEAD_COLS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['date', 'Event date'], ['venue', 'Location'], ['stage', 'Stage'], ['source', 'Source'], ['value', 'Value'], ['created', 'Came in'], ['last', 'Last contact']];
+const LEAD_COLS = [['name', 'Name'], ['email', 'Email'], ['phone', 'Phone'], ['date', 'Event date'], ['venue', 'Location'], ['stage', 'Stage'], ['owner', 'Owner'], ['source', 'Source'], ['value', 'Value'], ['created', 'Came in'], ['last', 'Last contact']];
 const trackText = p => Object.keys(p.tracking || {}).map(k => k + '=' + p.tracking[k]).join('; ');
 const LEAD_SHOW = [['leads', 'Leads (not booked)'], ['clients', 'Booked clients'], ['lost', 'Lost'], ['all', 'All']];   // a business that is not weddings reads "not closed" and "Clients" (KIND_SAY)
 function leadRows() {
@@ -482,18 +483,20 @@ function leadRows() {
   const rows = S.projects.filter(p => {
     const lost = p.status === 'lost', booked = stage(p.stage).kind !== 'lead';
     if (f.show === 'lost' ? !lost : f.show === 'all' ? false : lost || (f.show === 'clients') !== booked) return false;
-    return (!f.stage || p.stage === f.stage) && (!f.src || p.source === f.src);
-  }).map(p => { const c = contactOf(p), mm = projMoney(p); return { p, name: coupleName(c), email: c.email || '', phone: c.phone || '', date: p.eventDate || '', venue: p.venue || '', stage: p.status === 'lost' ? 'Lost' : stage(p.stage).name, stageN: p.status === 'lost' ? 99 : stageIdx(p.stage), source: p.source || '', value: mm.total || 0, est: mm.est, created: dayOf(p.created), last: dayOf(last[p.id]) }; })
-    .filter(r => !q || [r.name, r.email, r.phone, r.venue, r.p.name, contactOf(r.p).name, contactOf(r.p).partnerName].join(' ').toLowerCase().includes(q));
+    return (!f.stage || p.stage === f.stage) && (!f.src || p.source === f.src) && ownerHit(p.ownerId, f.own);
+  }).map(p => { const c = contactOf(p), mm = projMoney(p); return { p, owner: ownerOf(p), name: coupleName(c), email: c.email || '', phone: c.phone || '', date: p.eventDate || '', venue: p.venue || '', stage: p.status === 'lost' ? 'Lost' : stage(p.stage).name, stageN: p.status === 'lost' ? 99 : stageIdx(p.stage), source: p.source || '', value: mm.total || 0, est: mm.est, created: dayOf(p.created), last: dayOf(last[p.id]) }; })
+    .filter(r => !q || [r.name, r.email, r.phone, r.venue, r.p.name, contactOf(r.p).name, contactOf(r.p).partnerName, r.owner].join(' ').toLowerCase().includes(q));
   const k = f.sort === 'stage' ? 'stageN' : f.sort, num = k === 'value' || k === 'stageN';
   // Rows with no value for the sorted column always go last, whichever way the column is sorted.
   const lv = (r, key) => (key.startsWith('cf_') ? cfVal(r.p, key) : r[key]);
   return rows.sort((a, b) => { const x = lv(a, k), y = lv(b, k); if (!num && !x !== !y) return x ? -1 : 1; return (num ? x - y : String(x).localeCompare(String(y))) * f.dir || a.name.localeCompare(b.name); });
 }
 const leadCount = n => `${n} ${n === 1 ? 'record' : 'records'}`;
+// What an export holds: every standard column, then your own fields, then where the lead came from.
+const leadSheet = rows => { const cols = LEAD_COLS.filter(c => c[0] !== 'owner' || ownersOn()); return [cols.map(c => c[1]).concat(czFields().map(f => f.label), ['Ad tracking'])].concat(rows.map(r => cols.map(([k]) => (k === 'value' ? r.value || '' : r[k])).concat(czFields().map(f => cfVal(r.p, f.id)), [trackText(r.p)]))); };
 const LEAD_CELL = {
   name: r => `<td class="nowrap"><b>${esc(r.name)}</b></td>`, email: r => `<td>${esc(r.email || '—')}</td>`, phone: r => `<td class="nowrap">${esc(r.phone || '—')}</td>`, date: r => `<td class="nowrap">${r.date ? esc(fmtD(r.date)) : '—'}</td>`, venue: r => `<td class="wrap-less" title="${esc(r.venue || '')}">${esc(r.venue || '—')}</td>`,
-  stage: r => `<td>${pill(r.stage, r.p.status === 'lost' ? 'bad' : stage(r.p.stage).kind === 'lead' ? '' : 'good')}</td>`, source: r => `<td>${esc(r.source || '—')}</td>`, value: r => `<td class="num">${r.value ? money(r.value) + (r.est ? ' <span class="muted xs">est.</span>' : '') : '—'}</td>`,
+  stage: r => `<td>${pill(r.stage, r.p.status === 'lost' ? 'bad' : stage(r.p.stage).kind === 'lead' ? '' : 'good')}</td>`, owner: r => `<td class="nowrap">${esc(r.owner || '—')}</td>`, source: r => `<td>${esc(r.source || '—')}</td>`, value: r => `<td class="num">${r.value ? money(r.value) + (r.est ? ' <span class="muted xs">est.</span>' : '') : '—'}</td>`,
   created: r => `<td class="nowrap">${r.created ? esc(fmtD(r.created)) : '—'}</td>`, last: r => `<td class="nowrap">${r.last ? esc(fmtD(r.last)) : '—'}</td>`
 };
 function leadBody(rows) {
@@ -512,6 +515,7 @@ function leadBulkBar() {
   return `<div class="bulk" role="region" aria-label="Actions for the rows you ticked"><b id="lead-picked">${n} picked</b>
     <select class="inp" style="width:auto" data-chg="leads.bulkStage" id="bulk-stage" aria-label="Move to a stage"><option value="">Move to…</option>${opts(stageOpts(''), '')}</select>
     <select class="inp" style="width:auto" data-chg="leads.bulkSrc" id="bulk-src" aria-label="Set the lead source"><option value="">Set source…</option>${opts(S.settings.sources, '')}</select>
+    ${peopleNow().length > 1 ? `<select class="inp" style="width:auto" data-chg="leads.bulkOwner" id="bulk-owner" aria-label="Give these leads to a person"><option value="">Give to…</option>${opts(peopleNow().map(x => [x.id, x.name]).concat([['-', 'Nobody']]), '')}</select>` : ''}
     ${off ? `<button class="btn sm" data-act="leads.bulk" data-do="autoOn" id="bulk-auto">Turn automatic emails on${off < n ? ' (' + off + ')' : ''}</button>` : `<button class="btn sm" data-act="leads.bulk" data-do="autoOff" id="bulk-auto">Turn automatic emails off</button>`}
     <button class="btn sm" data-act="leads.bulk" data-do="csv">Export</button><button class="btn sm" data-act="leads.bulk" data-do="lost">Mark lost</button><button class="btn sm danger" data-act="leads.bulk" data-do="del" id="bulk-del">Delete</button>
     <button class="btn sm ghost" data-act="leads.pickNone">Clear</button></div>`;
@@ -532,10 +536,11 @@ ACT['leads.pickNone'] = () => { leadSel().clear(); render(); };
 function projRemove(id) { if (HOSTED && typeof filesPurge === 'function') filesPurge(id);['invoices', 'contracts', 'proposals', 'formSends', 'messages', 'tasks', 'runs', 'appts', 'time'].forEach(k => S[k] = S[k].filter(x => x.projectId !== id)); S.projects = S.projects.filter(p => p.id !== id); }
 CHG['leads.bulkStage'] = v => { if (!v) return; const ps = leadPicked(), st = S.settings.stages.find(x => x.id === v), lost = ps.filter(p => p.status === 'lost').length; if (!st || !ps.length) return;
   confirmModal(`Move ${ps.length} to ${st.name}`, `They move quietly: nobody is emailed and no workflow starts.${lost && st.role !== 'lost' ? ` ${lost} of them ${lost === 1 ? 'is' : 'are'} marked lost and ${lost === 1 ? 'becomes' : 'become'} active again.` : ''}`, 'leads.bulk2', { do: 'stage', to: v }, 'Move ' + ps.length); };
+CHG['leads.bulkOwner'] = v => { if (!v) return; const ps = leadPicked(), id = v === '-' ? '' : v, nm = personName(id); let n = 0; ps.forEach(p => { if (setOwner(p, id, nm)) n++; }); leadSel().clear(); toast(id ? `${n} given to ${nm}` : `${n} now have no owner`); commit(); };
 CHG['leads.bulkSrc'] = v => { if (!v) return; const ps = leadPicked(); ps.forEach(p => { p.source = v; }); toast(`Source set to ${v} for ${ps.length}`); commit(); };
 ACT['leads.bulk'] = d => {
   const ps = leadPicked(), n = ps.length, td = today(); if (!n) return;
-  if (d.do === 'csv') { const ids = leadSel(), rows = leadRows().filter(r => ids.has(r.p.id)); return saveSheet('leads', ([LEAD_COLS.map(c => c[1]).concat(czFields().map(f => f.label), ['Ad tracking'])].concat(rows.map(r => [r.name, r.email, r.phone, r.date, r.venue, r.stage, r.source, r.value || '', r.created, r.last].concat(czFields().map(f => cfVal(r.p, f.id)), [trackText(r.p)]))))); }
+  if (d.do === 'csv') { const ids = leadSel(), rows = leadRows().filter(r => ids.has(r.p.id)); return saveSheet('leads', leadSheet(rows)); }
   if (d.do === 'autoOn') { const off = ps.filter(p => p.noAuto), late = (S.settings.reminders || {}).on ? off.filter(p => p.status === 'active' && S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && i.schedule.some(x => !x.paidAt && x.due && x.due < td))).length : 0;
     return confirmModal(`Turn automatic emails on for ${off.length}`, `From now on they get your workflows, call reminders and payment reminders, like anyone you add yourself. Nothing is sent for what has already happened.${late ? ` One thing to know: ${late} of them ${late === 1 ? 'has' : 'have'} a payment that is overdue, and will get your overdue reminder.` : ''}`, 'leads.bulk2', { do: 'autoOn' }, 'Turn on'); }
   if (d.do === 'autoOff') return confirmModal(`Turn automatic emails off for ${n}`, 'No workflow starts for them and no reminder is sent until you turn this back on. Workflows already running for them stop.', 'leads.bulk2', { do: 'autoOff' }, 'Turn off');
@@ -556,9 +561,10 @@ VIEWS.leads = () => {
   return `<div class="page-head"><div><h1>Leads</h1><p>Every lead and client in one table. Select a column heading to sort. Tick rows to change many at once.</p></div>
     <div class="row"><button class="btn" data-act="imp.open">Import</button><button class="btn" data-act="leads.csv">Export CSV</button></div></div>
   <div class="row" style="margin-bottom:14px"><input class="inp" id="lead-q" type="search" style="width:240px;max-width:100%" placeholder="Search this table" aria-label="Search this table" value="${esc(f.q || '')}" autocomplete="off">
-    <select class="inp" style="width:auto" data-chg="leads.filter" data-k="show" aria-label="Show">${opts(LEAD_SHOW, f.show)}</select>
+    <select class="inp" style="width:auto" data-chg="leads.filter" data-k="show" aria-label="Show">${opts(kw(LEAD_SHOW, [['leads', 'Leads (not closed)'], ['clients', 'Clients'], ['lost', 'Lost'], ['all', 'All']]), f.show)}</select>
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="stage" aria-label="Filter by stage"><option value="">All stages</option>${opts(stageOpts(f.stage), f.stage)}</select>
     <select class="inp" style="width:auto" data-chg="leads.filter" data-k="src" aria-label="Filter by source"><option value="">All sources</option>${opts(S.settings.sources, f.src)}</select>
+    ${ownersOn() ? `<select class="inp" style="width:auto" data-chg="leads.filter" data-k="own" id="lead-own" aria-label="Filter by owner"><option value="">Every owner</option>${opts(ownerChoices(), f.own || '')}</select>` : ''}
     <span class="small muted" id="lead-count">${leadCount(rows.length)}</span></div>
   <div id="lead-bulk">${leadBulkBar()}</div>
   <div class="card flush"><div class="tblwrap"><table class="tbl"><thead><tr><th class="pick"><input type="checkbox" id="lead-all" aria-label="Pick every row shown" ${rows.length && rows.every(r => leadSel().has(r.p.id)) ? 'checked' : ''}></th>${leadColsNow().map(([k, l]) => `<th class="${k === 'value' ? 'num' : ''}" aria-sort="${f.sort === k ? (f.dir > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sort ${f.sort === k ? 'on' : ''}" data-act="leads.sort" data-k="${k}">${l}<span aria-hidden="true">${f.sort === k ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</span></button></th>`).join('')}</tr></thead>
@@ -566,7 +572,7 @@ VIEWS.leads = () => {
 };
 ACT['leads.sort'] = d => { const f = V.lf; if (f.sort === d.k) f.dir = -f.dir; else { f.sort = d.k; f.dir = d.k === 'created' || d.k === 'last' || d.k === 'value' ? -1 : 1; } render(); };
 CHG['leads.filter'] = (v, d) => { V.lf[d.k] = v; if (d.k === 'show') V.lf.stage = ''; render(); };
-ACT['leads.csv'] = () => saveSheet('leads', ([LEAD_COLS.map(c => c[1]).concat(czFields().map(f => f.label), ['Ad tracking'])].concat(leadRows().map(r => [r.name, r.email, r.phone, r.date, r.venue, r.stage, r.source, r.value || '', r.created, r.last].concat(czFields().map(f => cfVal(r.p, f.id)), [trackText(r.p)])))));
+ACT['leads.csv'] = () => saveSheet('leads', leadSheet(leadRows()));
 // Typing in the table's search box redraws only the rows, so the box keeps its focus.
 document.addEventListener('input', e => { if (e.target.id !== 'lead-q') return; V.lf.q = e.target.value; const rows = leadRows(), b = $('#lead-body'), vis = new Set(rows.map(r => r.p.id)), sel = leadSel(); [...sel].forEach(id => { if (!vis.has(id)) sel.delete(id); }); if (b) b.innerHTML = leadBody(rows); const n = $('#lead-count'); if (n) n.textContent = leadCount(rows.length); leadBulkDraw(); });
 CHG['pipe.filter'] = (v, d) => { V.f[d.k] = v; render(); };
@@ -585,17 +591,19 @@ document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); 
 ACT['lead.new'] = () => {
   const other = (S.settings.studio || {}).kind === 'other', lv = leadViewNow().fields, has = k => !other || lv.includes(k);
   const pn = V.route === 'pipeline' ? pipeNow() : null, hp = pn && !pn.fixed ? pn : (typeof homePipe === 'function' ? homePipe() : null), first = hp ? pipeFirst(hp) : (stagesOn().find(x => !x.only) || {}), stSel = sel('Starts in', 'stageId', stageOpts(first && first.id).filter(x => (stage(x[0]) || {}).role !== 'lost'), first ? first.id : ''), srcSel = sel('Source', 'source', S.settings.sources, '', { blank: 'Not sure' });
+  // With a team, a lead added by hand is yours unless new leads all go to one person.
+  const lt = (S.settings.meta || {}).leadsTo || '', ownSel = ownersOn() && peopleNow().length > 1 ? sel('Owner', 'ownerId', peopleNow().map(x => [x.id, x.name]), lt && lt !== 'turns' ? lt : peopleAll().logins.length > 1 ? meId() : '', { blank: 'No owner' }) : '';
   openModal('New lead', `<form data-form="lead.new" class="fgrid">
   ${fld('Name', 'name', '', { req: 1 })}${other ? '' : fld("Partner's name", 'partnerName')}${fld('Email', 'email', '', { type: 'email' })}${fld('Phone', 'phone')}
-  ${has('date') ? fld('Event date', 'eventDate', '', { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue') : ''}${other ? stSel + srcSel : ''}
+  ${has('date') ? fld('Event date', 'eventDate', '', { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue') : ''}${other ? stSel + srcSel + ownSel : ''}
   <details class="full more-fields"><summary>More details</summary><div class="fgrid">
-  ${other ? '' : stSel + srcSel}${fld(other ? 'What it is worth' : 'Value, if you know it', 'estValue', '', { type: 'number', attrs: 'min="0" step="1" inputmode="decimal"' })}
+  ${other ? '' : stSel + srcSel + ownSel}${fld(other ? 'What it is worth' : 'Value, if you know it', 'estValue', '', { type: 'number', attrs: 'min="0" step="1" inputmode="decimal"' })}
   ${other ? '' : sel('Type', 'type', PROJECT_TYPES, PROJECT_TYPES.includes('Wedding') ? 'Wedding' : 'Event') + sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo') + sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
   ${cfInputs('project', {})}${area('Notes', 'notes', '', { h: 70 })}</div></details>
   <div class="full">${chk('Also send them the automatic reply and follow-up emails', 'auto', false)}</div><div class="full">${foot('Add lead')}</div></form>`);
 };
 FORM['lead.new'] = v => {
-  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry' }); cfSave('project', p, v);
+  const p = createLead(v, { silent: !v.auto, home: true, via: 'manual entry', ownerId: v.ownerId != null ? v.ownerId : undefined }); cfSave('project', p, v);
   const pn = V.route === 'pipeline' ? pipeNow() : null; if (pn && !pn.fixed && !v.stageId) { p.pipe = pn.id; const f1 = pipeFirst(pn); if (f1 && !stagesIn(pn).some(x => x.id === p.stage)) p.stage = f1.id; }
   // Started somewhere other than the first stage: put them there, quietly unless the automatic emails were asked for.
   const st = v.stageId && S.settings.stages.find(x => x.id === v.stageId && !x.off); if (st && st.id !== p.stage) { if (st.only) p.pipe = st.only; else delete p.pipe; setStage(p, st.id, { silent: !v.auto }); }
@@ -666,7 +674,7 @@ ACT['proj.wf'] = d => openModal('Start a workflow', `<form data-form="proj.wf"><
 FORM['proj.wf'] = v => { const w = S.workflows.find(x => x.id === v.wf); if (w) startRun(w, proj(v.id), { force: true }); closeModal(); toast('Workflow started'); commit(); };
 
 /* What a lead's page shows is one layout for the whole business (S.settings.custom.leadView): set once, every lead follows it. */
-const LV_FIELDS = [['value', 'Value'], ['date', 'Event date'], ['venue', 'Location'], ['services', 'Services'], ['package', 'Package'], ['budget', 'Budget'], ['source', 'Lead source'], ['pipeline', 'Pipeline']];
+const LV_FIELDS = [['value', 'Value'], ['date', 'Event date'], ['venue', 'Location'], ['services', 'Services'], ['package', 'Package'], ['budget', 'Budget'], ['source', 'Lead source'], ['owner', 'Owner'], ['pipeline', 'Pipeline']];
 const LV_CARDS = [['next', 'What to do next'], ['notes', 'Notes and recent history'], ['client', 'Contact'], ['pay', 'Payments'], ['calls', 'Calls and sessions'], ['team', 'Team and workflows']];
 const LV_EVENT = ['date', 'venue', 'services', 'package', 'budget'];   // details that only fit a business built around an event
 const lvAll = () => LV_FIELDS.filter(x => x[0] !== 'pipeline' || (S.settings.pipelines || []).length).concat(czFields('project').concat(czFields('contact')).map(f => ['f:' + f.id, f.label]));
@@ -674,7 +682,8 @@ const lvLabel = k => (k === 'package' ? kw('Package', 'Offer') : (lvAll().find(x
 const lvTitle = p => stage(p.stage).kind === 'lead' || p.status === 'lost' ? 'Lead details' : 'Client details';
 function leadViewNow() {
   const c = czGet().leadView || {}, other = S.settings.studio.kind === 'other', all = lvAll().map(x => x[0]), off = c.off || [];
-  const fields = c.fields ? c.fields.filter(k => all.includes(k)).concat(all.filter(k => !c.fields.includes(k) && !off.includes(k) && (other || k !== 'value'))) : all.filter(k => (other ? !LV_EVENT.includes(k) : k !== 'value'));   // a wedding business reads the value off the package; anyone else types it
+  const auto = k => k !== 'owner' || ownersOn();   // Owner joins the page by itself once the business has more than one person
+  const fields = c.fields ? c.fields.filter(k => all.includes(k)).concat(all.filter(k => !c.fields.includes(k) && !off.includes(k) && (other || k !== 'value') && auto(k))) : all.filter(k => (other ? !LV_EVENT.includes(k) : k !== 'value') && auto(k));   // a wedding business reads the value off the package; anyone else types it
   return { fields, cards: c.cards || {}, hideEmpty: c.hideEmpty == null ? other : !!c.hideEmpty, own: !!c.fields };
 }
 function lvValue(k, p, c) {
@@ -685,10 +694,12 @@ function lvValue(k, p, c) {
   if (k === 'package') { const g = pkg(p.packageId); return g ? esc(g.name) + ' (' + money(g.price) + ')' : ''; }
   if (k === 'budget') return esc(p.budget || '');
   if (k === 'source') return esc(p.source || '');
+  if (k === 'owner') { const ppl = peopleNow(), cur = personKey(p.ownerId); return `<select class="inp" style="width:auto;padding:4px 8px" data-chg="proj.owner" data-id="${p.id}" id="lead-owner" aria-label="Owner"><option value="">No owner</option>${opts(ppl.map(x => [x.id, x.name]).concat(cur && !ppl.some(x => x.id === cur) ? [[cur, personName(cur)]] : []), cur)}</select>`; }
   if (k === 'pipeline') return `<select class="inp" style="width:auto;padding:4px 8px" data-chg="proj.pipe" data-id="${p.id}" aria-label="Pipeline">${opts(pipesNow().map(x => [x.id, x.name]), p.pipe || '')}</select>`;
   const f = czFields().find(x => 'f:' + x.id === k), o = f && (f.on === 'contact' ? c : p), v = f && o ? o[f.id] : '';
   return v == null || v === '' ? '' : esc(f.type === 'date' ? fmtD(v) : v);
 }
+CHG['proj.owner'] = (v, d) => { const p = proj(d.id); if (!p) return; if (setOwner(p, v, personName(v))) { toast(v ? 'Given to ' + personName(v) : 'No owner now'); commit(); } };
 ACT['lead.view'] = () => {
   const lv = leadViewNow(), all = lvAll(), rows = lv.fields.concat(all.map(x => x[0]).filter(k => !lv.fields.includes(k))), tabs = tabsNow(true).filter(t => t[0] !== 'overview'), shown = tabsNow().map(t => t[0]);
   openModal('Customize view', `<form data-form="lead.view" id="lv-form"><p class="small muted" style="margin-bottom:14px">This sets what every lead and client page shows. You set it once.</p>
@@ -703,7 +714,7 @@ ACT['lead.view'] = () => {
 ACT['lv.mv'] = (d, el) => { const row = el && el.closest ? el.closest('.lv-row') : null; if (!row) return; const to = d.dir === '-1' ? row.previousElementSibling : row.nextElementSibling; if (!to) return; if (d.dir === '-1') row.parentNode.insertBefore(row, to); else row.parentNode.insertBefore(to, row); el.focus(); };
 FORM['lead.view'] = () => {
   const rows = [...document.querySelectorAll('#lv-rows .lv-row')], on = r => r.querySelector('input').checked, c = czEdit(), t = czGroup('tabs');
-  c.leadView = { fields: rows.filter(on).map(r => r.dataset.k), off: rows.filter(r => !on(r)).map(r => r.dataset.k), hideEmpty: document.getElementById('lv-empty').checked, cards: {} };
+  c.leadView = { fields: rows.filter(on).map(r => r.dataset.k), off: rows.filter(r => !on(r) && (r.dataset.k !== 'owner' || ownersOn())).map(r => r.dataset.k), hideEmpty: document.getElementById('lv-empty').checked, cards: {} };
   document.querySelectorAll('#lv-form [data-lvc]').forEach(i => { if (!i.checked) c.leadView.cards[i.dataset.lvc] = false; });
   t.hidden = t.hidden || {}; document.querySelectorAll('#lv-form [data-lvt]').forEach(i => { t.hidden[i.dataset.lvt] = !i.checked; });
   closeModal(); toast('Saved. Every lead now looks like this.'); commit();

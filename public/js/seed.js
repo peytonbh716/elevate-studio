@@ -127,11 +127,13 @@ function otherSetup(s) {
     { id: 'pk2', name: 'Premium offer', svc: 'photo', price: 10000, desc: 'Everything in the main offer, plus the extra access or done-for-you work you charge more for' },
     { id: 'pk3', name: 'Monthly retainer', svc: 'photo', price: 1500, desc: 'Ongoing work billed each month. Use a repeating invoice for this one' }
   ];
+  // Equal payments, one each month on the same day.
+  const monthly = (id, name, n) => ({ id, name, parts: Array.from({ length: n }, (_, i) => ({ label: `Payment ${i + 1} of ${n}`, pct: 100 / n, rule: i ? { type: 'months_after', months: i } : { type: 'on_booking' } })) });
   s.addons = [{ id: 'ad1', name: 'Extra one-to-one call', price: 300 }, { id: 'ad2', name: 'Rush delivery', price: 500 }, { id: 'ad3', name: 'Extra month of support', price: 1000 }];
   s.planTpls = [
     { id: 'pl1', name: 'Paid in full', parts: [{ label: 'Paid in full', pct: 100, rule: { type: 'on_booking' } }] },
     { id: 'pl2', name: 'Half now, half in 30 days', parts: [{ label: 'First payment', pct: 50, rule: { type: 'on_booking' } }, { label: 'Second payment', pct: 50, rule: { type: 'after_booking', days: 30 } }] },
-    { id: 'pl3', name: 'Three monthly payments', parts: [{ label: 'Payment 1 of 3', pct: 34, rule: { type: 'on_booking' } }, { label: 'Payment 2 of 3', pct: 33, rule: { type: 'after_booking', days: 30 } }, { label: 'Payment 3 of 3', pct: 33, rule: { type: 'after_booking', days: 60 } }] }
+    monthly('pl3', 'Three monthly payments', 3), monthly('pl4', 'Six monthly payments', 6), monthly('pl5', 'Twelve monthly payments', 12)
   ];
   const copy = {
     e1: ['Application auto-reply', 'Got your application, {{client.firstName}}', 'Hey {{client.firstName}},\n\nI got your application. Thank you for taking the time.\n\nThe next step is a short call so I can hear where you are and what you want. Pick a time that works here: {{scheduler.link}}\n\nIf you have a question first, just reply to this email.' + o],

@@ -109,6 +109,8 @@ function createLead(d, opt = {}) {
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
+  // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
+  const own = opt.ownerId !== undefined ? opt.ownerId : !opt.silent ? leadOwnerNext() : ''; if (own) p.ownerId = own;
   S.projects.push(p);
   log(p, 'lead', `New lead via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
@@ -225,6 +227,7 @@ function invStatus(inv) {
 }
 function dueFor(rule, p, base) {
   if (rule.type === 'after_booking') return addDays(base, rule.days || 0);
+  if (rule.type === 'months_after') return addMonths(base, rule.months || 0);   // the same day each month, for a plan that runs 6 or 12 months
   if (rule.type === 'before_event') { const d = p.eventDate ? addDays(p.eventDate, -(rule.days || 0)) : addDays(base, 30); return d < base ? base : d; }
   if (rule.type === 'on_event') return p.eventDate || addDays(base, 30);
   return base;
@@ -499,12 +502,21 @@ function receiveMessage(p, body) {
 }
 
 /* ---------- tasks ---------- */
-function addTask(d) { const t = { id: uid('t'), title: d.title, projectId: d.projectId || '', due: d.due || '', done: false, auto: !!d.auto, created: nowISO(), notes: d.notes || '', remindAt: d.remindAt || '', repeat: d.repeat || '' }; S.tasks.push(t); return t; }
+/* People. A lead can have an owner and a task can be for one person. A person is someone who can sign in, or someone on the
+   team list who cannot (settings.team). Both are plain ids here; the screens turn them into names. */
+// Who a new lead goes to: nobody, one person, or the next person in turn.
+function leadOwnerNext() { const m = S.settings.meta || {}, to = m.leadsTo || ''; if (!to) return ''; if (to !== 'turns') return to; const who = (m.turnWho || []).filter(Boolean); if (!who.length) return ''; const i = (Number(m.turnAt) || 0) % who.length; m.turnAt = i + 1; return who[i]; }
+// Giving a lead to a person, or to nobody. Open tasks on that lead that were the old owner's go with it.
+function setOwner(p, id, name) { const was = p.ownerId || ''; id = id || ''; if (was === id) return false; if (id) p.ownerId = id; else delete p.ownerId; S.tasks.forEach(t => { if (t.projectId === p.id && !t.done && (t.who || '') === was) { if (id) t.who = id; else delete t.who; } }); log(p, 'edit', id ? 'Owner: ' + (name || 'changed') : 'Owner removed'); return true; }
+// Someone left the team: their leads and tasks go back to nobody, and they leave the rota for new leads.
+function personGone(id) { if (!id) return; S.projects.forEach(p => { if (p.ownerId === id) delete p.ownerId; }); S.tasks.forEach(t => { if (t.who === id) delete t.who; }); const m = S.settings.meta || {}; if (m.leadsTo === id) m.leadsTo = ''; if (m.turnWho) m.turnWho = m.turnWho.filter(x => x !== id); }
+// A task on a lead is for that lead's owner unless it names someone else.
+function addTask(d) { const lead = d.projectId ? proj(d.projectId) : null, who = d.who != null ? d.who : (lead && lead.ownerId) || ''; const t = { id: uid('t'), title: d.title, projectId: d.projectId || '', due: d.due || '', done: false, auto: !!d.auto, created: nowISO(), notes: d.notes || '', remindAt: d.remindAt || '', repeat: d.repeat || '' }; if (who) t.who = who; S.tasks.push(t); return t; }
 /* Ticking off a repeating task adds the next one. */
 function setTaskDone(t, on) {
   t.done = !!on; if (!on || !t.repeat || t.repeated) return;
   const step = s => t.repeat === 'daily' ? addDays(s, 1) : t.repeat === 'weekly' ? addDays(s, 7) : addMonths(s, 1);
-  t.repeated = true; addTask({ title: t.title, projectId: t.projectId, notes: t.notes, repeat: t.repeat, due: step(t.due || today()), remindAt: t.remindAt ? step(t.remindAt.slice(0, 10)) + t.remindAt.slice(10) : '' });
+  t.repeated = true; addTask({ title: t.title, projectId: t.projectId, who: t.who || '', notes: t.notes, repeat: t.repeat, due: step(t.due || today()), remindAt: t.remindAt ? step(t.remindAt.slice(0, 10)) + t.remindAt.slice(10) : '' });
 }
 
 /* ---------- smart reminders: to-dos the CRM adds by itself ---------- */
@@ -549,7 +561,7 @@ function smartWanted(td) {
 function smartTasks(td) {
   const want = smartWanted(td), keys = new Set(want.map(w => w.key)), have = new Set(); let changed = false;
   S.tasks.forEach(t => { if (t.smart) have.add(t.smart); });
-  want.forEach(w => { if (have.has(w.key)) return; have.add(w.key); S.tasks.push({ id: uid('t'), title: w.title, projectId: w.projectId, due: w.due, done: false, auto: true, smart: w.key, created: nowISO(), notes: '', remindAt: '', repeat: '' }); changed = true; });
+  want.forEach(w => { if (have.has(w.key)) return; have.add(w.key); const lead = w.projectId ? proj(w.projectId) : null, t = { id: uid('t'), title: w.title, projectId: w.projectId, due: w.due, done: false, auto: true, smart: w.key, created: nowISO(), notes: '', remindAt: '', repeat: '' }; if (lead && lead.ownerId) t.who = lead.ownerId; S.tasks.push(t); changed = true; });
   // The reason went away (it was signed, paid or answered) or the reminder was switched off: clear the task so the list stays true.
   const off = t => !taskRule(t.smart.split(':')[0]).on, n0 = S.tasks.length;
   S.tasks = S.tasks.filter(t => !(t.smart && !t.done && !keys.has(t.smart) && off(t)));   // switched off: its open reminders go away
@@ -563,8 +575,8 @@ function taskReminders() {
   const d = new Date(), nl = `${today()}T${pad(d.getHours())}:${pad(d.getMinutes())}`; let changed = false;
   S.tasks.forEach(t => {
     if (t.done || t.hidden || !t.remindAt || t.reminded || t.remindAt > nl) return;
-    t.reminded = true; changed = true; emit('task.reminder', proj(t.projectId) || null, { taskId: t.id, title: t.title, due: t.due || '' });
-    if (typeof document !== 'undefined' && typeof toast === 'function') toast('Reminder: ' + t.title);
+    t.reminded = true; changed = true; emit('task.reminder', proj(t.projectId) || null, { taskId: t.id, title: t.title, due: t.due || '', who: t.who || '' });
+    if (typeof document !== 'undefined' && typeof toast === 'function' && (typeof taskMine !== 'function' || taskMine(t))) toast('Reminder: ' + t.title);
   });
   return changed;
 }

@@ -40,6 +40,28 @@ function dateBlock(ds) {
 }
 // One word for a wedding business, another for everyone else.
 const kw = (wed, other) => ((S.settings.studio || {}).kind === 'other' ? other : wed);
+/* People: everyone who can sign in, then the people on the team list who cannot. The same person listed both ways counts once
+   (the login wins), so an owner an import brought in by name becomes that person's own as soon as they have a login. */
+let PPL = null;
+function peopleAll() {
+  const me = typeof ME !== 'undefined' && ME ? ME : null, nm = t => t.name || String(t.email || '').split('@')[0] || 'Someone', low = s => String(s || '').trim().toLowerCase();
+  const raw = (me && (me.people || me.team)) || [], key = raw.map(t => t.id + (t.name || '')).join() + '|' + (S.settings.team || []).map(t => t && t.id + (t.name || '') + (t.email || '')).join(); if (PPL && PPL.key === key) return PPL.v;
+  const logins = raw.map(t => ({ id: t.id, name: nm(t), email: low(t.email), login: true, owner: !!(t.owner || t.role === 'owner') }));
+  const crew = (S.settings.team || []).filter(t => t && t.name).map(t => { const same = logins.find(l => (t.id === 'tm1' && l.owner) || (low(t.email) && low(t.email) === l.email) || low(t.name) === low(l.name)); return { id: t.id, name: t.name, email: low(t.email), login: false, is: same ? same.id : '' }; });
+  PPL = { key, v: { logins, crew } }; return PPL.v;
+}
+const peopleNow = () => { const a = peopleAll(); return a.logins.concat(a.crew.filter(c => !c.is)); };
+// One id for one person: a team-list entry that is really a login answers to that login.
+function personKey(id) { if (!id) return ''; const a = peopleAll(), c = a.crew.find(x => x.id === id); return c && c.is ? c.is : id; }
+function personName(id) { if (!id) return ''; const a = peopleAll(), x = a.logins.find(t => t.id === id) || a.crew.find(t => t.id === id); return x ? x.name : 'Someone who left'; }
+const meId = () => (typeof ME !== 'undefined' && ME && ME.user && ME.user.id) || '';
+const isMe = id => !!id && !!meId() && personKey(id) === meId();
+const ownerOf = p => (p.ownerId ? personName(p.ownerId) : '');
+// Owner tools show once there is someone to choose between: a second login, a lead that has an owner, or a rule for new leads.
+const ownersOn = () => peopleAll().logins.length > 1 || !!(S.settings.meta || {}).leadsTo || S.projects.some(p => p.ownerId);
+const ownerChoices = () => { const me = meId(); return (me ? [['me', 'Mine']] : []).concat(peopleNow().filter(x => x.id !== me).map(x => [x.id, x.name]), [['none', 'No owner']]); };
+const ownerHit = (id, f) => !f || (f === 'me' ? isMe(id) : f === 'none' ? !id : personKey(id) === f);
+const taskMine = t => !t.who || !meId() || isMe(t.who);
 const opts = (list, val) => list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(v) === String(val ?? '') ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 const fld = (label, name, val = '', o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><input id="f-${esc(o.id || name)}" name="${esc(name)}" type="${o.type || 'text'}" value="${esc(val)}" ${o.req ? 'required' : ''} ${o.attrs || ''}>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
 const sel = (label, name, list, val, o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><select id="f-${esc(o.id || name)}" name="${esc(name)}" ${o.attrs || ''}>${o.blank != null ? `<option value="">${esc(o.blank)}</option>` : ''}${opts(list, val)}</select>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
@@ -155,7 +177,7 @@ function navCounts() {
   const td = today();
   return {
     inbox: S.messages.filter(m => (m.dir === 'in' && !m.read) || m.status === 'queued').length,
-    tasks: S.tasks.filter(t => !t.done && t.due && t.due <= td).length,
+    tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due <= td && taskMine(t)).length,
     pipeline: activeProjects().filter(p => isNewStage(p) && !p.firstResponseAt).length
   };
 }
@@ -452,7 +474,7 @@ const QUICK = [['lead.new', 'New lead', 'Add someone who got in touch'], ['quick
 ACT['quick.open'] = () => openModal('What do you want to do?', `<div class="quick" id="quick">${QUICK.map(q => `<button type="button" class="quick-b" data-act="${q[0]}"${q[3] ? ` data-to="${q[3]}"` : ''}><b>${q[1]}</b><span class="small muted">${q[2]}</span></button>`).join('')}</div>`, { noFocus: true });
 ACT['quick.go'] = d => { closeModal(); go(d.to); };
 ACT['quick.task'] = () => openModal('New task', `<form data-form="quick.task"><div class="fgrid">${fld('What needs doing', 'title', '', { req: 1, full: 1 })}${fld('Due', 'due', today(), { type: 'date' })}</div>${foot('Add task')}</form>`);
-FORM['quick.task'] = v => { if (!String(v.title || '').trim()) return toast('Type the task.', 'bad'); addTask({ title: String(v.title).trim(), due: v.due || '' }); closeModal(); toast('Task added'); commit(); };
+FORM['quick.task'] = v => { if (!String(v.title || '').trim()) return toast('Type the task.', 'bad'); addTask({ title: String(v.title).trim(), due: v.due || '', who: typeof taskWhoNew === 'function' ? taskWhoNew('') : '' }); closeModal(); toast('Task added'); commit(); };
 /* Claude does the work through the studio's own Claude (the connection on the Integrations page). There is no Claude inside
    the CRM: a button here opens Claude in a new tab with the request already typed, so nobody pays for an API. */
 const claudeUrl = t => 'https://claude.ai/new?q=' + encodeURIComponent(t);
