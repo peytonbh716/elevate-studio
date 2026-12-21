@@ -320,6 +320,8 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.73.0', ['Texts: record a voice or video message right in Elevate. Open a lead or Messages, press Record, then Send.', 'Voice messages run up to 2 minutes and video up to 30 seconds. Your browser asks before it uses the microphone or camera.']],
+  ['2.72.0', ['Forms: send people to different pages based on their answers. Open a form, then After sending, then Send some people somewhere else.', 'A short message can show for 4 seconds before they are sent on.']],
   ['2.71.0', ['Forms: put a rounded box around each answer, or show answers as buttons, 1 to 3 across. Open a form, then Look, then Answer choices.', 'One question can have its own look, and one button gives every form the same look.']],
   ['2.70.0', ['Every tutorial now has a short video with sound. Setup, then Tutorials.', 'Setup, then Status, now says how updates reach your copy, with one button to turn on automatic updates.', 'New accounts see the quick tour the first time they open Elevate.']],
   ['2.69.0', ['Press the eye on a pipeline card for a quick look without leaving the board.', 'Every move on the board can be undone for a few seconds.', 'Press any detail on a lead to change it right there.', 'Previous and Next on a lead page step through the list you came from. The arrow keys do the same, and N adds a lead.', 'Home asks how a call went once it has ended, and looks back at last week on Mondays.']],

@@ -239,8 +239,8 @@ const fbPageList = () => [['', 'Choose a page']].concat(cfPages(FB).map((x, n) =
 /* For a lead form: rules on several answers, events sent to Meta when the answers match, and spam protection. */
 function fbLeadSecs() {
   const rules = FB.metaRules || [], rl = FB.rules || [], metaOn = typeof ME === 'undefined' || !ME || !!(ME.config || {}).meta, chk = (label, path, on) => `<label class="check"><input type="checkbox" data-fb="${path}" id="fb-${path.replace(/\./g, '-')}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
-  return { rules: fbSec('Rules that use several answers', `<div id="fb-rules"><p class="small" style="margin-bottom:10px">Skip people ahead, send them to different pages, or end the form without sending it, based on a combination of answers. Rules are checked from the top and the first one that matches is used. The Flow map shows where each one leads.</p>
-    ${rl.map((r, i) => `<div class="fb-rule"><div class="fgrid">${fbSel('When', `rules.${i}.any`, [['', 'Every line below is true'], ['1', 'Any line below is true']], r.any ? '1' : '')}${fbSel('Then', `rules.${i}.then`, FB_THENS, fbThen(r))}${fbThen(r) === 'page' ? fbSel('Page to skip to', `rules.${i}.to`, fbPageList(), String(r.to || '')) : fbIn(r.then === 'end' ? 'Send them to this page (optional)' : 'Page to send them to', `rules.${i}.url`, r.url || '', { attrs: 'placeholder="https://yourwebsite.com/next-step"' })}${r.then === 'end' ? fbIn('Or show this message', `rules.${i}.msg`, r.msg || '', { attrs: 'maxlength="600" placeholder="Thanks for your interest. We are not the right fit for this one."' }) : ''}</div>${(r.when || []).map((c, j) => fbCondRow('rules', i, c, j)).join('')}<div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-act="fb.rlCond" data-i="${i}">Add a condition</button><button type="button" class="btn sm ghost" data-act="fb.rlDel" data-i="${i}">Remove this rule</button></div></div>`).join('')}
+  return { rules: fbSec('Rules that use several answers', `<div id="fb-rules"><p class="small" style="margin-bottom:10px">Skip people ahead, or end the form without sending it, based on a combination of answers. To send people to different pages after they submit, use step 2, After sending. Rules are checked from the top and the first one that matches is used. The Flow map shows where each one leads.</p>
+    ${rl.map((r, i) => fbThen(r) === 'url' ? '' : `<div class="fb-rule"><div class="fgrid">${fbSel('When', `rules.${i}.any`, [['', 'Every line below is true'], ['1', 'Any line below is true']], r.any ? '1' : '')}${fbSel('Then', `rules.${i}.then`, FB_THENS.slice(1), fbThen(r))}${fbThen(r) === 'page' ? fbSel('Page to skip to', `rules.${i}.to`, fbPageList(), String(r.to || '')) : fbIn(r.then === 'end' ? 'Send them to this page (optional)' : 'Page to send them to', `rules.${i}.url`, r.url || '', { attrs: 'placeholder="https://yourwebsite.com/next-step"' })}${r.then === 'end' ? fbIn('Or show this message', `rules.${i}.msg`, r.msg || '', { attrs: 'maxlength="600" placeholder="Thanks for your interest. We are not the right fit for this one."' }) : ''}</div>${(r.when || []).map((c, j) => fbCondRow('rules', i, c, j)).join('')}<div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-act="fb.rlCond" data-i="${i}">Add a condition</button><button type="button" class="btn sm ghost" data-act="fb.rlDel" data-i="${i}">Remove this rule</button></div></div>`).join('')}
     <div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-act="fb.rlAdd" id="fb-rl-add">Add a rule</button></div></div>`),
   meta: fbSec('Send an event to Meta', `<p class="small" style="margin-bottom:10px">Tell Meta when a lead is the kind you want, so your ads find more of them. An event is sent only when the answers match its conditions.</p>${metaOn ? '' : '<p class="note small" style="margin-bottom:10px">Meta is not connected yet. Connect it under Setup, Integrations, and these events start sending.</p>'}
     <datalist id="fb-mev"><option value="Qualified Lead"><option value="Lead"><option value="Schedule"><option value="CompleteRegistration"></datalist>
@@ -249,7 +249,7 @@ function fbLeadSecs() {
   spam: fbSec('Spam protection', `${FB.blocked ? `<p style="margin-bottom:8px">${pill(FB.blocked + ' blocked so far', 'good')}</p>` : ''}<p class="small" style="margin-bottom:10px">Bots are stopped without a puzzle: a hidden trap, and a check that the form was not sent faster than a person can type. That part is always on.</p>
     <div class="stack tight">${chk('One lead per person: if someone sends this form again within a day, their lead is updated', 'spam.dup', FB.spam.dup !== false)}${chk('Refuse email addresses and phone numbers that cannot be real', 'spam.check', FB.spam.check !== false)}</div><p class="small muted" style="margin-top:8px">With Twilio connected, each phone number is also checked with the phone network before the lead is saved.</p>`) };
 }
-ACT['fb.rlAdd'] = () => { FB.rules = FB.rules || []; if (FB.rules.length >= 20) return toast('A form can have up to 20 of these rules.', 'bad'); FB.rules.push({ id: uid('rl'), then: 'url', url: '', msg: '', any: '', when: [{ f: '', op: 'is', v: '' }, { f: '', op: 'is', v: '' }] }); fbTouch(); render(); };
+ACT['fb.rlAdd'] = () => { FB.rules = FB.rules || []; if (FB.rules.length >= 20) return toast('A form can have up to 20 of these rules.', 'bad'); FB.rules.push({ id: uid('rl'), then: 'end', url: '', msg: '', any: '', when: [{ f: '', op: 'is', v: '' }, { f: '', op: 'is', v: '' }] }); fbTouch(); render(); };
 ACT['fb.rlDel'] = d => { FB.rules.splice(Number(d.i), 1); fbTouch(); render(); };
 ACT['fb.rlCond'] = d => { const r = (FB.rules || [])[Number(d.i)]; if (!r) return; r.when = r.when || []; if (r.when.length < 8) r.when.push({ f: '', op: 'is', v: '' }); fbTouch(); render(); };
 ACT['fb.rlCondDel'] = d => { const r = (FB.rules || [])[Number(d.i)]; if (!r) return; r.when.splice(Number(d.j), 1); fbTouch(); render(); };
@@ -264,6 +264,27 @@ function fbAfterBody() {
     ${fbIn('Or send them to a page on your website (optional)', 'redirect', FB.redirect, { full: 1, attrs: 'placeholder="https://yourwebsite.com/thank-you"', help: 'Leave empty to show the thank-you message.' })}
     ${fbEnds() ? fbIn('Heading when an answer ends the form early', 'endTitle', FB.endTitle, { full: 1, attrs: 'placeholder="Thank you"' }) + fbArea('Message when an answer ends the form early', 'endBody', FB.endBody, { h: 70, attrs: 'placeholder="Based on your answers, we are not the right fit. Thank you for your interest."' }) : ''}</div>`;
 }
+/* "Send some people somewhere else": after the form is sent and the lead is saved, people whose answers match go to another
+   page. These are the form's rules with then "url"; everyone else gets the thank-you message or the page above. */
+function fbGoBody() {
+  const rl = FB.rules || [], mine = rl.map((r, i) => [r, i]).filter(x => fbThen(x[0]) === 'url'), open = FBX.goOpen;
+  const card = ([r, i], n) => { const on = open === r.id, ok = /^https:\/\//i.test(r.url || '');
+    return `<div class="fb-go${on ? ' on' : ''}"><div class="fb-go-head"><span class="fb-go-n">${n + 1}</span><div class="grow"><div class="fb-go-if">When ${fbCondText(r)}</div><div class="small ${ok ? 'muted' : 'fb-go-miss'}">${ok ? 'Goes to ' + esc(fbShort(r.url)) : r.url ? 'The page has to start with https://' : 'Choose the page to send them to'}${ok && r.msg ? ', after a short message' : ''}</div></div><button type="button" class="btn sm${on ? ' primary' : ''}" data-act="fb.goOpen" data-id="${r.id}">${on ? 'Done' : 'Edit'}</button></div>
+      ${on ? `<div class="fb-go-body">${(r.when || []).map((c, j) => fbCondRow('rules', i, c, j)).join('')}
+        <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="fb.rlCond" data-i="${i}">Add another answer</button></div>
+        <div class="fgrid" style="margin-top:10px">${(r.when || []).length > 1 ? fbSel('Send them when', `rules.${i}.any`, [['1', 'Any one of these answers is given'], ['', 'All of these answers are given']], r.any ? '1' : '') : ''}${fbIn('Send them to this page', `rules.${i}.url`, r.url || '', { full: 1, attrs: 'placeholder="https://yourwebsite.com/next-step"' })}${fbIn('Show this message first (optional)', `rules.${i}.msg`, r.msg || '', { full: 1, attrs: 'maxlength="600" placeholder="Thanks for applying. Taking you to the next step."', help: 'It shows for 4 seconds, then they are sent to the page.' })}</div>
+        <div class="row" style="margin-top:10px">${n > 0 ? `<button type="button" class="btn sm ghost" data-act="fb.goUp" data-i="${i}">Move up</button>` : ''}<button type="button" class="btn sm ghost" data-act="fb.goCopy" data-i="${i}">Make a copy</button><button type="button" class="btn sm ghost" data-act="fb.goDel" data-i="${i}">Remove</button></div></div>` : ''}</div>`; };
+  return `<p class="small" style="margin-bottom:10px">Send people to a different page based on what they answered. For example, send people who are not a fit to your free videos, and everyone else to your calendar. Their answers are saved either way.</p>
+    ${mine.map(card).join('')}
+    <div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-act="fb.goAdd" id="fb-go-add">${mine.length ? 'Add another' : 'Send some people somewhere else'}</button></div>
+    ${mine.length ? `<p class="small muted" style="margin-top:10px">${mine.length > 1 ? 'Checked from the top. The first one that matches is used. ' : ''}Everyone else ${/^https?:\/\//i.test(FB.redirect || '') ? 'goes to ' + esc(fbShort(FB.redirect)) : 'sees your thank-you message'}.</p>` : ''}`;
+}
+ACT['fb.goAdd'] = () => { FB.rules = FB.rules || []; if (FB.rules.length >= 20) return toast('A form can have up to 20 of these.', 'bad'); const r = { id: uid('rl'), then: 'url', url: '', msg: '', any: '1', when: [{ f: '', op: 'is', v: '' }] }; FB.rules.push(r); FBX.goOpen = r.id; fbTouch(); render(); };
+ACT['fb.goOpen'] = d => { FBX.goOpen = FBX.goOpen === d.id ? '' : d.id; render(); };
+ACT['fb.goDel'] = d => { const r = (FB.rules || [])[Number(d.i)]; if (!r) return; FB.rules.splice(Number(d.i), 1); FBX.goOpen = ''; fbTouch(); render(); };
+ACT['fb.goCopy'] = d => { const r = (FB.rules || [])[Number(d.i)]; if (!r) return; if (FB.rules.length >= 20) return toast('A form can have up to 20 of these.', 'bad'); const c = JSON.parse(JSON.stringify(r)); c.id = uid('rl'); FB.rules.splice(Number(d.i) + 1, 0, c); FBX.goOpen = c.id; fbTouch(); render(); };
+// Move it above the one before it in this list (other kinds of rule may sit between them).
+ACT['fb.goUp'] = d => { const rl = FB.rules || [], i = Number(d.i); let j = i - 1; while (j >= 0 && fbThen(rl[j]) !== 'url') j--; if (j < 0 || !rl[i]) return; const r = rl.splice(i, 1)[0]; rl.splice(j, 0, r); fbTouch(); render(); };
 // Where the website code goes, builder by builder. The names are the ones each builder uses for its "paste code here" block.
 const FB_SITES = [
   ['showit', 'Showit', ['In the Showit design app, select the canvas where the form should go.', 'Click the Element icon in the bottom toolbar and choose Embed Code.', 'Click the new box and paste the code under Embed Info on the right.', 'Size the box on desktop and on mobile, then publish.']],
@@ -306,7 +327,7 @@ function fbSideHTML() {
     + `<div class="fb-end"><button type="button" class="btn sm danger" data-act="form.del" data-id="${FB.id}">Delete this form</button></div>`;
   const groups = [
     ['fields', 'Questions', questions],
-    ['after', 'After sending', (lead ? fbSec('Book a call', fbCalendar(), true, { key: 'Calendar' }) : '') + fbSec('Thank-you message', fbAfterBody(), true, { key: 'After someone submits' })],
+    ['after', 'After sending', (lead ? fbSec('Book a call', fbCalendar(), true, { key: 'Calendar' }) : '') + fbSec('Thank-you message', fbAfterBody(), true, { key: 'After someone submits' }) + (lead ? fbSec('Send some people somewhere else', fbGoBody(), (FB.rules || []).some(r => fbThen(r) === 'url'), { key: 'Other pages' }) : '')],
     ['share', lead ? 'Add to site' : 'Send it', fbSec(lead ? 'Put it on my site' : 'Send it to a client', fbShareBody(), true, { key: 'Share' })],
     ['adv', 'Advanced', adv]
   ];
@@ -470,7 +491,7 @@ function fbMapRule(r, i) {
   return `<div class="fbm-edit">${(r.when || []).map((c, j) => fbCondRow('rules', i, c, j)).join('')}
     <div class="row" style="margin-top:8px"><button type="button" class="btn sm" data-act="fb.rlCond" data-i="${i}">Add a condition</button></div>
     <div class="fgrid" style="margin-top:10px">${(r.when || []).length > 1 ? sel('When', P + 'any', [['', 'Every line above is true'], ['1', 'Any line above is true']], r.any ? '1' : '') : ''}${sel('Then', P + 'then', FB_THENS, kind)}
-      ${kind === 'page' ? sel('Page to skip to', P + 'to', fbPageList(), String(r.to || '')) : inp(kind === 'end' ? 'Send them to this page (optional)' : 'Page to send them to', P + 'url', r.url, 'https://yourwebsite.com/next-step')}${kind === 'end' ? inp('Or show this message', P + 'msg', r.msg, 'Thanks for your interest.') : ''}</div></div>`;
+      ${kind === 'page' ? sel('Page to skip to', P + 'to', fbPageList(), String(r.to || '')) : inp(kind === 'end' ? 'Send them to this page (optional)' : 'Page to send them to', P + 'url', r.url, 'https://yourwebsite.com/next-step')}${kind === 'end' ? inp('Or show this message', P + 'msg', r.msg, 'Thanks for your interest.') : kind === 'url' ? inp('Show this message first (optional)', P + 'msg', r.msg, 'Thanks for applying. Taking you to the next step.') : ''}</div></div>`;
 }
 function fbMapHTML() {
   const pages = cfPages(FB), rules = FB.rules || [], lines = [], bk = FB.booking && FB.booking.when; let bn = 0, ends = false;
@@ -574,10 +595,10 @@ function fbProblems() {
   if (!String(FB.name || '').trim()) out.push('Give the form a name.');
   if (FB.redirect && !cfUrl(FB.redirect)) out.push('The page to send people to must start with https://');
   const pgs = cfPages(FB).length;
-  (FB.rules || []).forEach((r, i) => { const k = fbThen(r), n = 'Rule ' + (i + 1) + ' in "Rules that use several answers"', to = Number(r.to);
+  let goN = 0, ruleN = 0; (FB.rules || []).forEach((r, i) => { const k = fbThen(r), n = k === 'url' ? 'Number ' + (++goN) + ' under "Send some people somewhere else"' : 'Rule ' + (++ruleN) + ' in "Rules that use several answers"', to = Number(r.to);
     if (!(r.when || []).some(c => c.f)) out.push(n + ' needs at least one question.');
     if (k === 'url' && !/^https:\/\//i.test(r.url || '')) out.push(n + ' needs a page that starts with https://');
-    if (k === 'end' && r.url && !/^https:\/\//i.test(r.url)) out.push('The page in rule ' + (i + 1) + ' must start with https://');
+    if (k === 'end' && r.url && !/^https:\/\//i.test(r.url)) out.push('The page in rule ' + ruleN + ' must start with https://');
     if (k === 'page' && !(to >= 2 && to <= pgs)) out.push(n + ' needs a page to skip to.'); else if (k === 'page' && to - 1 <= cfHome(r, FB)) out.push(n + ' can only skip to a page that comes after its questions.'); });
   FB.fields.forEach(fl => (fl.logic || []).forEach(r => { if ((r.then === 'url' || r.then === 'endurl') && !/^https:\/\//i.test(r.url || '')) out.push('The rule on "' + (fl.label || 'a question') + '" needs a page that starts with https://'); if (r.then === 'meta' && !metaName(r.event)) out.push('The rule on "' + (fl.label || 'a question') + '" needs an event name.'); }));
   const bk = FB.kind === 'lead' && FB.booking && FB.booking.when ? FB.booking : null;

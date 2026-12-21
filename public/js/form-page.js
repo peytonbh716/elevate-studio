@@ -45,7 +45,8 @@
         say({ crmFormSubmitted: KEY });
         try { document.dispatchEvent(new CustomEvent('crm:form-submitted', { detail: { form: form.name, answers: answers } })); } catch (e) { /* the studio's own code failed; the lead is already saved */ }
       },
-      onDone: function (answers, res) { var to = res.redirect || form.redirect; if (cfUrl(to)) leave(cfUrl(to)); },
+      // A rule's own message stays up for 4 seconds, long enough to read, before they are sent on.
+      onDone: function (answers, res) { var to = cfUrl(res.redirect || form.redirect); if (!to) return; if (res.note) setTimeout(function () { leave(to); }, 4000); else leave(to); },
       // The form ended early for these answers: nothing was sent. A rule may send them to another page.
       onEnd: function (answers, end) { if (end && cfUrl(end.url)) leave(cfUrl(end.url)); }
     });

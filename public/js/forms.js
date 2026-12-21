@@ -223,8 +223,9 @@ function cfEndHTML(form, opt, msg) {
   const o = opt || {}, st = cfStyle(form, o.look);
   return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done cf-ended"><h1 class="cf-title">${cfEsc(form.endTitle || 'Thank you')}</h1><p>${cfEsc(msg || form.endBody || 'Based on your answers, we are not the right fit. Thank you for your interest.')}</p></div></div>`;
 }
-function cfDoneHTML(form, opt, thanks) {
+function cfDoneHTML(form, opt, thanks, note) {
   const o = opt || {}, st = cfStyle(form, o.look);
+  if (note) return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done cf-note"><h1 class="cf-title">${cfEsc(thanks || form.thanks || 'Thank you!')}</h1><p>${cfEsc(note)}</p></div></div>`;
   return `<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done"><h1 class="cf-title">${cfEsc(thanks || form.thanks || 'Thank you!')}</h1>${form.thanksBody ? `<p>${cfEsc(form.thanksBody)}</p>` : ''}</div></div>`;
 }
 
@@ -303,7 +304,7 @@ function cfMount(host, form, opt) {
         const r = await o.onSubmit(a, hp, resume ? { resume: resume } : {}); if (r && r.keep) { btn.disabled = false; return; }
         if (o.onSaved) o.onSaved(a, r || {});
         if (book === 'after') { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait">Pick a time to finish.</div></div>`); await o.onCalendar(a, { back: false }); }
-        draw(cfDoneHTML(form, o, r && r.thanks)); if (o.onDone) o.onDone(a, r || {});
+        draw(cfDoneHTML(form, o, r && r.thanks, r && r.note)); if (o.onDone) o.onDone(a, r || {});
       } catch (x) { err.textContent = x.message || 'That did not work. Try again.'; err.hidden = false; btn.disabled = false; }
     } finally { busy = false; }
   };
