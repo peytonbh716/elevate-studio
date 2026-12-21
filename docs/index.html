@@ -20,107 +20,54 @@ p{margin:0}button{font:inherit;cursor:pointer}
 <body>
 
 <style>
-.top{width:min(100%,560px);padding:22px 0 0;display:flex;align-items:center;justify-content:space-between}
+.top{width:min(100%,600px);padding:22px 0 0;display:flex;align-items:center;justify-content:space-between}
 .brand{font:700 22px/1 "Bricolage Grotesque",sans-serif;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .beta{font-size:13px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
-.intro{width:min(100%,560px);text-align:center;padding:44px 0 26px}
+.intro{width:min(100%,600px);text-align:center;padding:40px 0 24px}
 .intro h1{font-size:clamp(34px,7vw,50px)}
 .intro p{color:var(--muted);margin-top:10px}
+.video{display:block;width:min(100%,600px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--line);background:#000}
+.steps{width:min(100%,600px);margin:0;padding:0;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:22px}
+.steps li{display:grid;grid-template-columns:44px 1fr auto;gap:6px 16px;align-items:center;padding:22px 24px}
+.steps li+li{border-top:1px solid var(--line)}
+.num{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:700 20px/1 "Bricolage Grotesque",sans-serif;background:var(--panel2);border:1px solid var(--line)}
+.steps h2{font-size:clamp(21px,4.4vw,25px)}
+.steps p{color:var(--muted);font-size:16px;margin-top:3px}
+.btn{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;padding:12px 20px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-weight:600;text-decoration:none;transition:border-color .15s,transform .15s,box-shadow .15s}
+.btn:hover{border-color:var(--b)}
+.btn.go{border:0;background:var(--grad);color:#0b0c14;padding:14px 24px;box-shadow:0 8px 28px rgba(164,139,255,.32)}
+.btn.go:hover{transform:translateY(-2px);box-shadow:0 12px 34px rgba(164,139,255,.48)}
+.tip{grid-column:2/-1;font-size:15px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-top:8px}
+.tip b{color:var(--ink);font-weight:600}
+.after{width:min(100%,600px);text-align:center;color:var(--muted);margin-top:18px}.after b{color:var(--ink);font-weight:600}
+.help{width:min(100%,600px);text-align:center;margin-top:14px;font-size:15px;color:var(--muted)}.help a{color:var(--ink)}
+@media (max-width:520px){.steps li{grid-template-columns:38px 1fr;padding:20px 18px}.num{width:38px;height:38px;font-size:18px}.steps .btn{grid-column:2;justify-self:start;margin-top:8px}.tip{grid-column:1/-1}}
 </style>
 <header class="top"><span class="brand">Elevate</span><span class="beta">Beta</span></header>
 <div class="intro">
   <h1>Install Elevate</h1>
-  <p>Watch the video, then follow the 4 steps. It takes a few minutes.</p>
+  <p>Three steps. It takes a few minutes, and you only do it once.</p>
 </div>
-
-<style>
-.card{width:min(100%,560px);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:22px 26px 24px}
-.dots{display:flex;gap:6px;margin-bottom:22px}.dots i{flex:1;height:5px;border-radius:5px;background:var(--line);transition:background .3s}.dots i.on{background:var(--b)}
-.step{display:none}.step.on{display:block;animation:in .28s ease-out}
-@keyframes in{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
-.count{font-size:14px;font-weight:600;color:var(--muted)}
-.step h2{font-size:clamp(24px,4.6vw,30px);margin-top:4px}
-.step p{color:var(--muted);margin-top:8px}
-.pic{margin-top:20px;background:var(--panel2);border:1px solid var(--line);border-radius:16px;min-height:150px;padding:20px;display:grid;align-content:center;justify-items:center;gap:10px;text-align:center}
-.go{display:inline-flex;align-items:center;justify-content:center;padding:15px 26px;border:0;border-radius:13px;background:var(--grad);color:#0b0c14;font-weight:600;text-decoration:none;box-shadow:0 8px 28px rgba(164,139,255,.32);transition:transform .15s,box-shadow .15s}
-.go:hover{transform:translateY(-2px);box-shadow:0 12px 34px rgba(164,139,255,.48)}
-.go[aria-disabled=true]{filter:saturate(.3) brightness(.8);box-shadow:none;cursor:not-allowed}.go[aria-disabled=true]:hover{transform:none}
-.note{font-size:14px;color:var(--muted)}
-.acct{width:min(100%,300px);display:flex;align-items:center;justify-content:space-between;background:#0e111c;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:16px}
-.acct em{font-style:normal;font-size:13px;font-weight:600;color:var(--good)}
-.prog{width:min(100%,300px);height:10px;border-radius:10px;background:#0e111c;border:1px solid var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--grad);border-radius:10px;animation:build 3.2s ease-in-out infinite}
-@keyframes build{0%{width:6%}70%,100%{width:100%}}
-.addr{font:500 14px/1.3 ui-monospace,Menlo,monospace;color:var(--muted);background:#0e111c;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
-.fake{padding:11px 20px;border-radius:10px;background:var(--grad);color:#0b0c14;font-weight:600;font-size:16px}
-.list{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:10px}.list li{display:flex;gap:12px;align-items:flex-start;color:var(--muted)}.list b{color:var(--ink);font-weight:600}
-.list li::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--good);margin-top:8px}
-.nav{display:flex;justify-content:space-between;gap:10px;margin-top:22px}
-.nav button{padding:13px 22px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-weight:600}
-.nav button:hover{border-color:var(--b)}.nav .next{background:var(--ink);color:#0b0c14;border-color:var(--ink);margin-left:auto}
-.nav [hidden]{display:none}
-.video{display:block;width:min(100%,560px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--line);background:#000}
-.help{width:min(100%,560px);text-align:center;margin-top:18px;font-size:15px;color:var(--muted)}.help a{color:var(--ink)}
-</style>
-<video class="video" id="vid" controls playsinline preload="metadata" poster="install.jpg" src="install.mp4"></video>
-<main class="card" aria-live="polite">
-  <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-
-  <section class="step" data-n="1">
-    <span class="count">Step 1 of 4</span>
-    <h2>Press this button</h2>
-    <p>Cloudflare opens in a new tab. Come back here for step 2.</p>
-    <div class="pic"><a class="go" id="deploy" href="https://deploy.workers.cloudflare.com/?url=https://github.com/peytonbh716/elevate-studio" target="_blank" rel="noopener">Install Elevate</a><span class="note">You need a Cloudflare account and a GitHub account. Both are free.</span></div>
-  </section>
-
-  <section class="step" data-n="2">
-    <span class="count">Step 2 of 4</span>
-    <h2>Sign in to Cloudflare and connect GitHub</h2>
-    <p>Both are free. No account yet? Choose Sign up. Then, on Cloudflare's form, open "Git account" and connect your GitHub.</p>
-    <div class="pic" aria-hidden="true"><div class="acct"><span>Cloudflare</span><em>Signed in</em></div><div class="acct"><span>GitHub</span><em>Connected</em></div></div>
-  </section>
-
-  <section class="step" data-n="3">
-    <span class="count">Step 3 of 4</span>
-    <h2>Press Deploy and wait</h2>
-    <p>Leave every other box as it is. In a few minutes Cloudflare shows your address.</p>
-    <div class="pic" aria-hidden="true"><div class="prog"><i></i></div><div class="addr">your-studio.workers.dev</div></div>
-  </section>
-
-  <section class="step" data-n="4">
-    <span class="count">Step 4 of 4</span>
-    <h2>Open your address</h2>
-    <p>Choose "Create your studio" right away. The first person to do it becomes the owner.</p>
-    <div class="pic" aria-hidden="true"><div class="addr">your-studio.workers.dev</div><div class="fake">Create your studio</div></div>
-  </section>
-
-  <section class="step" data-n="5">
-    <span class="count">Done</span>
-    <h2>You are in</h2>
-    <ul class="list">
-      <li><span><b>Follow the Setup checklist</b> on your Home page.</span></li>
-      <li><span><b>Turn on 2-step sign-in.</b> It is on that checklist.</span></li>
-      <li><span><b>Turn on automatic updates.</b> One button, also on that checklist. New versions then install overnight.</span></li>
-    </ul>
-  </section>
-
-  <div class="nav"><button type="button" id="back">Back</button><button type="button" class="next" id="next">Next</button></div>
-</main>
+<video class="video" controls playsinline preload="metadata" poster="install.jpg" src="install.mp4"></video>
+<ol class="steps">
+  <li>
+    <span class="num" aria-hidden="true">1</span>
+    <div><h2>Make a Cloudflare account</h2><p>It is free. Your CRM runs there.</p></div>
+    <a class="btn" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">Open Cloudflare</a>
+  </li>
+  <li>
+    <span class="num" aria-hidden="true">2</span>
+    <div><h2>Make a GitHub account</h2><p>It is free. It keeps your copy up to date.</p></div>
+    <a class="btn" href="https://github.com/signup" target="_blank" rel="noopener">Open GitHub</a>
+  </li>
+  <li>
+    <span class="num" aria-hidden="true">3</span>
+    <div><h2>Install</h2><p>Connect GitHub when Cloudflare asks, then press Deploy.</p></div>
+    <a class="btn go" href="https://deploy.workers.cloudflare.com/?url=https://github.com/peytonbh716/elevate-studio" target="_blank" rel="noopener">Install Elevate</a>
+    <p class="tip"><b>See an empty page called "Select a repository"?</b> That happens once, right after you connect GitHub. Come back here and press Install Elevate again.</p>
+  </li>
+</ol>
+<p class="after">When Cloudflare shows your address, open it and choose <b>Create your studio</b>.</p>
 <p class="help">Stuck on a step? <a href="report.html">Tell us what happened</a>.</p>
-
-
-<script>
-// One step shows at a time. The step is remembered on this device, so someone who goes to Cloudflare and comes back lands where they were.
-const steps = [...document.querySelectorAll('.step')], dots = [...document.querySelectorAll('.dots i')], back = document.getElementById('back'), next = document.getElementById('next');
-let at = 0; try { at = Math.min(steps.length - 1, Math.max(0, Number(localStorage.getItem('elevate-step')) || 0)); } catch (e) { /* nothing saved */ }
-function show(n) {
-  at = Math.max(0, Math.min(steps.length - 1, n));
-  steps.forEach((s, i) => s.classList.toggle('on', i === at)); dots.forEach((d, i) => d.classList.toggle('on', i <= at - (at === steps.length - 1 ? 1 : 0) || at === steps.length - 1));
-  back.hidden = at === 0; next.hidden = at === steps.length - 1; next.textContent = at === steps.length - 2 ? 'I did it' : 'Next';
-  try { localStorage.setItem('elevate-step', String(at)); } catch (e) { /* private window */ }
-}
-back.addEventListener('click', () => show(at - 1)); next.addEventListener('click', () => show(at + 1));
-document.getElementById('deploy').addEventListener('click', e => { if (e.currentTarget.getAttribute('aria-disabled') === 'true') e.preventDefault(); else setTimeout(() => show(1), 400); });
-show(at);
-</script>
 </body>
 </html>
