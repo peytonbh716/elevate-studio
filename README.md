@@ -13,7 +13,10 @@ You need a free Cloudflare account and a free GitHub account. Press the button, 
 wait a few minutes. Cloudflare shows your CRM's address. Open it and choose **Create your studio** right away: the
 first person to do that becomes the owner.
 
-Your copy updates itself once a day (see `.github/workflows/update-elevate.yml`). Your data is never touched by an update.
+Then turn on automatic updates, once: in your CRM go to Setup, then Status, and press **Turn on automatic updates**.
+GitHub opens with one small file filled in; press Commit changes twice. From then on your copy updates itself once a day.
+(Cloudflare cannot copy that file in for you, which is why it is one button and not zero.) Your data is never touched by
+an update.
 
 The rest of this page is the other way to install: from a folder on your own computer, with Claude's help. Use it if you
 want Claude to change how your copy works.

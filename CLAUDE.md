@@ -40,7 +40,17 @@ themselves in Cloudflare, on the page named "Workers plans". Never enter their c
 
 ## Updating to a new version
 
-Read `UPDATE.md` and follow it step by step. Never unzip a new version over the old folder, and never create a
+First find out how this CRM was installed. Setup, then Status, in the CRM says which.
+
+- **One-click install** (the owner pressed "Install Elevate" and never had a folder): the code lives in a copy on the
+  owner's GitHub, and Cloudflare publishes every change to it. A job in that copy, "Update Elevate", installs new versions
+  every night. Cloudflare cannot copy that job in at install time, so the copy starts without it: Status shows
+  "Automatic updates are off" and a button that opens GitHub with the file filled in. The owner presses Commit changes
+  twice, once. Do not do this for them from a terminal and do not ask for a GitHub password or token. To update right away
+  after that: on GitHub, Actions, "Update Elevate", Run workflow. `UPDATE.md` is not for this kind of install.
+- **Folder install** (this folder, put online with `npx wrangler deploy`): read `UPDATE.md` and follow it step by step.
+
+Read `UPDATE.md` and follow it step by step for a folder install. Never unzip a new version over the old folder, and never create a
 second studio when an update seems to have lost the data: it means the wrong database is connected, and `UPDATE.md`
 says how to fix that.
 
@@ -112,6 +122,8 @@ that way.
 | The owner's own smart reminders | `taskRulesOwn` in `smartWanted` (`public/js/engine.js`) and `task.rules` (`public/js/views-b.js`) |
 | Workflow starts on a tag, a lost lead, days with no reply, a date coming up | `TRIGGERS`, `trigger`, `timeTriggers` in `public/js/engine.js`; the settings are in `wfcSide` in `public/js/views-c.js` |
 | Board cards (quick look, the dot, initials), undo on a move, Previous and Next on a lead | `leadCard`, `card.peek`, `V.walk` in `public/js/views-a.js` |
+| How Status knows the way updates arrive (one-click copy or folder) and the "Turn on automatic updates" button | `buildInfo` in `scripts/build.mjs` (runs when Cloudflare builds; keeps only the owner and repository names), `GIT` in `src/worker.js`, `updatesBlock` in `public/js/status.js`, the last step of `startSteps` in `public/js/views-a.js`. The job itself is `.github/workflows/update-elevate.yml`; `scripts/update-elevate.yml` is the same text, kept where Cloudflare's import can copy it |
+| Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4` |
 | The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
 | A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
 | Business rules: stages, invoices, contracts, workflows, reminders | `public/js/engine.js` |
@@ -547,8 +559,8 @@ only when `siteHtml` draws a preview (`fill` and `demoOk`). Keep it that way: a 
 a `<video>` or any sample name, review or number. `test/h/e2e24.mjs` checks this. Never put a claim a studio would have to
 check (a number, a place, a turnaround time, a review) in the wording part.
 
-The looks' fonts come from Google Fonts like every other look (`FONTS`). Hosting them in this folder instead would need
-`font-src 'self'` added to both Content-Security-Policy headers, which is a change to a protection: ask the owner first.
+The looks' fonts come from Google Fonts like every other look (`FONTS`). A studio's own uploaded fonts are the one other
+source (see "Uploaded fonts"); any further font source is a change to a protection: ask the owner first.
 
 Templates are optional: "Start blank" is always offered, and the gallery opens by itself only on a studio's first visit to the
 Website page. To add a section kind, add it to `BLOCKS` and `draw` in `src/site.js` and to `SB_KIT` and `SB_ART` in
@@ -919,8 +931,10 @@ section it belongs to; do not bring tabs back.
   come in at `/api/in/sendblue/<studio>/<secret>`.
 - Starting setups: `baseState()` is the wedding one; `otherSetup()` in `public/js/seed.js` swaps in the one for a business that
   sells by application and a call. `applyKind` in `portal.js` only ever applies it to a studio with no real clients.
-- Tutorials: `TUTORIALS` in `public/js/portal.js`. Each has written steps and plays `/help/<id>.mp4` when that file exists.
-- Website fonts: `ownFonts` in `src/site.js` (any Google Font by name). Uploaded font files are not supported: the site's
-  Content-Security-Policy only allows fonts from Google, and that must not be loosened unless the owner asks.
+- Tutorials: `TUTORIALS` in `public/js/portal.js`. Each has written steps and plays `public/help/<id>.mp4` (`tour.mp4` is the
+  first-run tour). A tutorial with no file shows its steps only. The videos show a made-up sample studio, never a real
+  client. When a screen changes, change the written steps too, so the steps and the video say the same thing.
+- Website fonts: `ownFonts` in `src/site.js` (any Google Font by name, plus the studio's own uploaded fonts). The site's
+  Content-Security-Policy allows fonts from Google and from the CRM's own address only: see "Uploaded fonts". Do not loosen it.
 - Buying a domain: `/api/site/registrar/*` in `src/worker.js`, through the studio's own Cloudflare account. The price is read from
   Cloudflare right before buying and must match what the owner agreed to. Never buy without `confirm: true` from the owner's click.

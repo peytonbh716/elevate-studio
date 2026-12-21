@@ -1,6 +1,6 @@
 {
   // Elevate on Cloudflare. `npx wrangler deploy` puts it online; nothing here needs editing first.
-  "name": "wedding-studio-crm",
+  "name": "elevate",
   "main": "src/worker.js",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,7 +17,7 @@
   // it several questions, so this is what makes the CRM feel fast.
   "placement": { "mode": "smart" },
   // The database. Cloudflare creates it on the first deploy.
-  "d1_databases": [{ "binding": "DB", "database_name": "wedding-studio-crm" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "elevate" }],
   // Runs workflows, reminders, autopay and the email queue every minute, even with the CRM closed.
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }

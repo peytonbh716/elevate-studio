@@ -1,5 +1,8 @@
 # Updating to a new version
 
+Installed with the one-click button? Then there is no folder, and none of this page applies: the copy on the owner's
+GitHub updates itself every night once the owner has pressed "Turn on automatic updates" under Setup, then Status.
+
 These steps are for Claude (or anyone comfortable with a terminal). The owner's clients, projects, settings and
 connections all live in their Cloudflare database. Updating replaces the program, not the data.
 
@@ -24,7 +27,7 @@ The owner knows a new version exists because the CRM tells them: a line across t
    changes in the new folder. If a change no longer fits, tell the owner instead of forcing it.
 5. `npm run check`. Every line must say ok.
 6. `npx wrangler deploy --dry-run` and read the list of bindings it prints. The D1 database must be the same one as
-   before (`wedding-studio-crm` unless the owner renamed it). If it offers to create a **new** database, stop: step 3
+   before (the `database_name` in the old folder's `wrangler.jsonc`: `wedding-studio-crm` on older installs, `elevate` on newer ones). If it offers to create a **new** database, stop: step 3
    was skipped or pointed at the wrong folder.
 7. `npx wrangler deploy`
 8. `node scripts/after-update.mjs https://their-crm-address`
@@ -47,8 +50,8 @@ The owner knows a new version exists because the CRM tells them: a line across t
   tables added by the new version do no harm to the old one.
 - **Data looks wrong.** In the CRM: Setup, then Status, then Restore next to the backup labelled "Before an update".
 - **The CRM will not open at all.** Cloudflare keeps a minute-by-minute history of the database (7 days on the free
-  plan, 30 days on the paid plan). `npx wrangler d1 time-travel info wedding-studio-crm` shows where it stands, and
-  `npx wrangler d1 time-travel restore wedding-studio-crm --timestamp=UNIX_TIME` puts it back. Tell the owner before
+  plan, 30 days on the paid plan). `npx wrangler d1 time-travel info DATABASE_NAME` shows where it stands (the name is in `wrangler.jsonc`), and
+  `npx wrangler d1 time-travel restore DATABASE_NAME --timestamp=UNIX_TIME` puts it back. Tell the owner before
   you do this: it undoes everything since that time.
 
 ## If the old folder is gone
