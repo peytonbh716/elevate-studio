@@ -34,7 +34,7 @@ const pic = (v, cls, alt, eager) => { const i = img(v); return i ? `<img class="
 // A film link becomes a player from YouTube or Vimeo, the only two places a film may come from.
 const film = u => { u = String(u || ''); let m = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,20})/.exec(u); if (m) return 'https://www.youtube-nocookie.com/embed/' + m[1]; m = /vimeo\.com\/(?:video\/)?(\d{5,14})/.exec(u); return m ? 'https://player.vimeo.com/video/' + m[1] + '?dnt=1' : ''; };
 const social = u => { u = cut(u, 200); return /^https:\/\/(www\.)?(instagram|facebook|tiktok|youtube|pinterest|vimeo)\.com\/[\w@./-]{1,150}$/.test(u) ? u : ''; };
-export const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+export const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /* Sample words and stand-in pictures. They are shown only to the owner, in the builder's preview, wherever a part of the
    site is still empty, so a new site looks finished from the first minute. They are never sent to a visitor: the public
@@ -361,10 +361,12 @@ export function pagesOf(s) {
    letters, numbers and spaces, so it is safe inside the link and the style. The older Google address is used on purpose: it
    sends whichever weights a font has and skips the ones it lacks, where the newer one fails on a weight a font lacks. */
 const fontName = v => { const n = String(v || '').trim().replace(/\s+/g, ' '); return /^[A-Za-z0-9 ]{2,50}$/.test(n) ? n : ''; };
-function ownFonts(s) {
+function ownFonts(s, mine) {
   const f = s.fonts || {}, head = fontName(f.head), body = fontName(f.body); if (!head && !body) return '';
+  // A font the studio uploaded is served from this address; any other name is asked of Google.
+  const up = (Array.isArray(mine) ? mine : []).filter(m => m && fontName(m.name) === m.name && /^\/api\/public\/asset\/[\w.-]+$/.test(m.url || '')), own = n => up.find(m => m.name === n), names = [...new Set([head, body].filter(Boolean))];
   const link = n => `<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=${n.replace(/ /g, '+')}:300,400,500,600,700,400italic&display=swap">`;
-  return '\n' + [...new Set([head, body].filter(Boolean))].map(link).join('\n') + `\n<style>html[data-t]:root{${head ? `--display:'${head}',Georgia,serif;` : ''}${body ? `--text:'${body}',system-ui,sans-serif;` : ''}}</style>`;
+  return '\n' + names.filter(n => !own(n)).map(link).join('\n') + `\n<style>${names.filter(own).map(n => `@font-face{font-family:'${n}';src:url('${own(n).url}');font-display:swap}`).join('')}html[data-t]:root{${head ? `--display:'${head}',Georgia,serif;` : ''}${body ? `--text:'${body}',system-ui,sans-serif;` : ''}}</style>`;
 }
 export function siteHtml(d, url, o) {
   o = o || {}; const pv = !!o.preview, s = d.site || {}, t = TEMPLATES[s.template] ? s.template : 'editorial', name = cut(d.name, 80) || 'Studio', SM = SAMPLE[t], pages = pagesOf(s), page = pages.find(p => p.slug === (o.page || '')); if (!page) return null;
@@ -437,7 +439,7 @@ export function siteHtml(d, url, o) {
 <meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">${firstPic ? `<meta property="og:image" content="${esc(new URL(firstPic.url, url).href)}">` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${[].concat(FONTS[t]).map(f => `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${f}&display=swap">`).join('\n')}
-<link rel="stylesheet" href="/css/site.css">${NEW5[t] ? '\n<link rel="stylesheet" href="/css/site5.css">' : ''}${ownFonts(s)}
+<link rel="stylesheet" href="/css/site.css">${NEW5[t] ? '\n<link rel="stylesheet" href="/css/site5.css">' : ''}${ownFonts(s, d.fonts)}
 <link rel="icon" href="/icon-192.png">
 ${pv ? '' : `<script type="application/ld+json">${ld}</script>`}
 </head>

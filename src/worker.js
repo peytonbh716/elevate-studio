@@ -715,8 +715,8 @@ app.use((req, res, next) => {
   const framed = req.path.startsWith('/f/'), bookPage = req.path.startsWith('/book/'), o = req.origin;
   // A public form may carry the studio's own code and may sit inside any website. It is served in a locked box ("sandbox"):
   // the page gets no cookies and cannot act as a logged-in user, whatever code the form carries.
-  const formCsp = `default-src 'self' ${o} https:; script-src 'self' ${o} 'unsafe-inline' https:; style-src 'self' ${o} 'unsafe-inline' https:; font-src https: data:; img-src 'self' ${o} https: data:; connect-src 'self' ${o} https:; frame-src https:; form-action 'self' ${o}; base-uri 'none'; frame-ancestors *; sandbox allow-scripts allow-forms allow-popups allow-top-navigation`;
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': framed ? formCsp : `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https:; frame-src ${req.path.startsWith('/q/') ? "'self' https://calendly.com" : 'https://www.youtube-nocookie.com https://player.vimeo.com'}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors ${bookPage ? '*' : "'none'"}` });   // the booking page may sit inside the studio's own website; it has no login and no custom code
+  const formCsp = `default-src 'self' ${o} https:; script-src 'self' ${o} 'unsafe-inline' https:; style-src 'self' ${o} 'unsafe-inline' https:; font-src ${o} https: data:; img-src 'self' ${o} https: data:; connect-src 'self' ${o} https:; frame-src https:; form-action 'self' ${o}; base-uri 'none'; frame-ancestors *; sandbox allow-scripts allow-forms allow-popups allow-top-navigation`;
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': framed ? formCsp : `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https:; frame-src ${req.path.startsWith('/q/') ? "'self' https://calendly.com" : 'https://www.youtube-nocookie.com https://player.vimeo.com'}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors ${bookPage ? '*' : "'none'"}` });   // the booking page may sit inside the studio's own website; it has no login and no custom code
   // The locked form page counts as "another site" to the browser, so the two public form addresses answer any origin. They never use cookies.
   if (req.path.startsWith('/api/public/form/')) { res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }); if (req.method === 'OPTIONS') return res.status(204).send(''); }
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
@@ -1781,15 +1781,21 @@ const aiError = (status, msg) => (status === 401 || status === 403 ? 'Your AI pr
    Small on purpose: the browser shrinks each photo before sending it, and it is kept in the database, so this works with no extra storage.
    Anyone with a proposal's link must be able to see its photos, so they are public by address; the address cannot be guessed. */
 const ASSET_MAX = 1.6e6, ASSET_QUOTA = 250e6, ASSET_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+/* A studio's own font files are kept the same way. A font is data, not code: the browser only ever draws letters with it.
+   The first bytes must say it is a font, it is sent back as a font and as a download (never shown as a page), and any
+   page may load it, because the locked form page counts as another site. `font-src 'self'` in the headers allows only this. */
+const FONT_TYPES = ['font/woff2', 'font/woff', 'font/ttf', 'font/otf'];
+const fontBytes = (type, b) => { const h = b && b.length > 12 ? String.fromCharCode(b[0], b[1], b[2], b[3]) : ''; return type === 'font/woff2' ? h === 'wOF2' : type === 'font/woff' ? h === 'wOFF' : h === 'OTTO' || h === 'true' || h === '\x00\x01\x00\x00'; };
 app.post('/api/assets', auth, staff, sameSite, raw({ limit: ASSET_MAX }), wrap(async (req, res) => {
-  const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), sid = req.user.studio_id; if (!ASSET_TYPES.includes(type)) throw new HttpError(400, 'Photos must be JPEG, PNG or WebP.');
-  if (!req.body || !req.body.length) throw new HttpError(400, 'That photo was empty.');
+  const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), sid = req.user.studio_id; const font = FONT_TYPES.includes(type); if (!font && !ASSET_TYPES.includes(type)) throw new HttpError(400, 'Photos must be JPEG, PNG or WebP.');
+  if (!req.body || !req.body.length) throw new HttpError(400, font ? 'That font file was empty.' : 'That photo was empty.');
+  if (font && !fontBytes(type, req.body)) throw new HttpError(400, 'That file is not a font this can use. Try the .woff2 or .ttf copy.');
   const [u] = await q('select coalesce(sum(size), 0) as n from assets where studio_id=$1', [sid]); if (Number(u.n) + req.body.length > ASSET_QUOTA) throw new HttpError(400, 'Your stored images are full. Remove unused ones or link to images hosted elsewhere.');
   const id = `${sid}.${rid(18)}`; await q('insert into assets(id, studio_id, type, size, data) values($1,$2,$3,$4,$5)', [id, sid, type, req.body.length, req.body]); res.json({ url: '/api/public/asset/' + id });
 }));
 app.get('/api/public/asset/:id', wrap(async (req, res) => {
-  if (!tokenOk(req.params.id)) throw new HttpError(404, 'Not found.'); const [a] = await q('select type, data from assets where id=$1', [req.params.id]); if (!a || !ASSET_TYPES.includes(a.type)) throw new HttpError(404, 'Not found.');
-  res.set({ 'Cache-Control': 'public, max-age=31536000, immutable' }).sendBytes(Buffer.from(a.data instanceof ArrayBuffer ? new Uint8Array(a.data) : a.data), a.type);
+  if (!tokenOk(req.params.id)) throw new HttpError(404, 'Not found.'); const [a] = await q('select type, data from assets where id=$1', [req.params.id]); const font = !!a && FONT_TYPES.includes(a.type); if (!a || (!font && !ASSET_TYPES.includes(a.type))) throw new HttpError(404, 'Not found.');
+  res.set(Object.assign({ 'Cache-Control': 'public, max-age=31536000, immutable' }, font ? { 'Access-Control-Allow-Origin': '*', 'Content-Disposition': 'attachment; filename="font"' } : {})).sendBytes(Buffer.from(a.data instanceof ArrayBuffer ? new Uint8Array(a.data) : a.data), a.type);
 }));
 
 /* ---------- updates, backups and status ---------- */

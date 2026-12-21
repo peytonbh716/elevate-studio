@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.65.1";
+export const VERSION = "2.66.0";
 // The email markup from core.js, on its own, for sendOne in worker.js.
 
 /* Email text carries a little markup, so one string works as plain text and as a designed email:
@@ -91,6 +91,13 @@ const LOOKS = [
 ];
 // A studio's own logo or tab icon: a file it uploaded here, or an image on the web.
 const brandImg = v => (/^https:\/\/[^\s"'<>]+$/i.test(v || '') || /^\/api\/public\/asset\/[\w.-]+$/.test(v || '') ? v : '');
+/* A studio's own font files (Customize, Brand): the name it is picked by and the stored file. A font file is not code, and
+   it is only ever loaded from this CRM's own address. Every font list offers these beside the built-in ones. */
+const fontLabel = v => { const n = String(v || '').replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).trim(); return n.length >= 2 ? n : ''; };
+function myFonts() { let b = null; try { b = (S.settings.custom || {}).brand || (S.settings.studio || {}).brand; } catch (e) { b = null; } const l = b && b.myFonts; return Array.isArray(l) ? l.filter(f => f && f.name && fontLabel(f.name) === f.name && /^\/api\/public\/asset\/[\w.-]+$/.test(f.url || '')).slice(0, 6) : []; }
+const isMyFont = n => !!n && myFonts().some(f => f.name === n), myFontOpts = () => myFonts().map(f => [f.name, f.name + ' (your font)']);
+const myFontCss = list => (list || []).map(f => `@font-face{font-family:"${f.name}";src:url("${f.url}");font-display:swap}`).join('');
+function myFontsOn() { if (typeof document === 'undefined') return; const css = myFontCss(myFonts()); let el = document.getElementById('my-fonts'); if (!css) { if (el) el.remove(); return; } if (!el) { el = document.createElement('style'); el.id = 'my-fonts'; document.head.appendChild(el); } if (el.textContent !== css) el.textContent = css; }
 /* A studio's own colors and fonts, laid over the theme. Text on buttons is picked for contrast, and the highlight
    color is only used for text where it stays readable. */
 function applyBrand() {
@@ -106,7 +113,8 @@ function applyBrand() {
   if (ac) { const on = sf || bg || theme('--surface'); set('--accent', ac); set('--btn-bg', ac); set('--accent-ink', lum(ac) > 0.4 ? '#111111' : '#ffffff'); set('--accent-text', con(ac, on) >= 4.5 ? ac : (ink || theme('--ink'))); set('--accent-soft', `color-mix(in srgb, ${ac} 14%, ${on})`); }
   const fams = [b.headFont, b.font].filter(Boolean).map(f => String(f).replace(/[^\w ]/g, '')), stack = ', system-ui, -apple-system, "Segoe UI", sans-serif';
   if (b.headFont) set('--font-display', `"${fams[0]}"${stack}`); if (b.font) set('--font-body', `"${String(b.font).replace(/[^\w ]/g, '')}"${stack}`);
-  let link = document.getElementById('brand-fonts'); const href = fams.length ? 'https://fonts.googleapis.com/css2?' + fams.filter((f, i) => fams.indexOf(f) === i).map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
+  myFontsOn(); const web = fams.filter(f => !isMyFont(f));   // a font the studio uploaded comes from here, not from Google
+  let link = document.getElementById('brand-fonts'); const href = web.length ? 'https://fonts.googleapis.com/css2?' + web.filter((f, i) => web.indexOf(f) === i).map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
   if (href) { if (!link) { link = document.createElement('link'); link.id = 'brand-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); } if (link.getAttribute('href') !== href) link.setAttribute('href', href); } else if (link) link.remove();
 }
 // Neon comes dark or light. The light one is saved as 'prism-light' so it travels everywhere a theme does (client pages too).
@@ -1682,7 +1690,7 @@ function galleryEmail(d) {
 // draft: the owner's working copy (what the builder shows). Visitors are only ever sent the published copy.
 function siteData(draft) {
   const st = S.settings.studio, s = (draft && S.settings.siteDraft) || S.settings.site || {}, c = s.contact || {}, f = S.forms.find(x => x.id === c.formId && x.token) || S.forms.find(x => x.token && x.kind !== 'questionnaire') || null;
-  return { name: st.name, owner: st.owner, email: c.showEmail ? st.email || '' : '', slug: typeof STUDIO_SLUG === 'string' ? STUDIO_SLUG : '', site: s,
+  return { name: st.name, owner: st.owner, fonts: myFonts(), email: c.showEmail ? st.email || '' : '', slug: typeof STUDIO_SLUG === 'string' ? STUDIO_SLUG : '', site: s,
     packages: s.showPackages === false ? [] : S.packages.slice(0, 6).map(p => ({ name: p.name, desc: p.desc, price: s.showPrices && p.price ? money(p.price) : '' })),
     formToken: c.form === false || !f ? '' : f.token, booking: !!c.booking && (S.settings.sessionTypes || []).some(t => !t.off) };
 }
@@ -1793,7 +1801,7 @@ function formBooking(f) {
 /* What a visitor's browser needs to draw a form. "map" (where answers are copied to) stays on the server. */
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null;
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, look: S.settings.studio.look || '', form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: f.style || {}, css: str(f.css, 20000), code: str(f.code, 20000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, look: S.settings.studio.look || '', form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: f.style || {}, fonts: myFonts().filter(m => Object.keys(f.style || {}).some(k => /font$/i.test(k) && f.style[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
     fields: f.fields.map(fl => ({ id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', text: fl.text || '', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
