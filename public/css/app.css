@@ -1014,6 +1014,19 @@ html:root[data-theme="prism-light"] .btn:not(.primary):not(.ghost):not(.busy):ho
 @media (max-width:980px){.fbm{padding:20px 64px 40px 14px}}
 
 /* 2.42 form builder: text styles, and room under the preview so the end of the form scrolls into view */
+/* form builder: how answer choices look (three small drawings to pick from, then how many across) */
+.fb-otiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.fb-otile{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:10px 10px 8px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);color:var(--ink-2);cursor:pointer;font:inherit;text-align:center}
+.fb-otile b{font-size:13.5px;font-weight:600} .fb-otile:hover{border-color:var(--muted)} .fb-otile.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);color:var(--ink)}
+.fb-odraw{display:flex;flex-direction:column;gap:5px;justify-content:center;min-height:44px}
+.fb-odraw i{display:block;height:15px;border-radius:5px;position:relative}
+.fb-odraw i::before{content:"";position:absolute;left:6px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;border:1.5px solid var(--muted)} .fb-odraw i::after{content:"";position:absolute;left:19px;right:22%;top:50%;height:3px;margin-top:-1.5px;border-radius:2px;background:var(--line-2)}
+.fb-odraw i:first-child::before{border-color:var(--accent);background:var(--accent)} .fb-odraw-plain i::before{left:0} .fb-odraw-plain i::after{left:13px}
+.fb-odraw-box i{border:1.5px solid var(--line-2)} .fb-odraw-box i:first-child{border-color:var(--accent)}
+.fb-odraw-pill{flex-direction:row;align-items:center;justify-content:center;gap:5px} .fb-odraw-pill i{flex:1;max-width:46px;border-radius:999px;border:1.5px solid var(--line-2)} .fb-odraw-pill i::before{display:none} .fb-odraw-pill i::after{left:22%;right:22%} .fb-odraw-pill i:first-child{background:var(--accent);border-color:var(--accent)} .fb-odraw-pill i:first-child::after{background:var(--accent-ink);opacity:.55}
+.fb-orow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
+.seg.fb-oseg{display:flex;max-width:100%} .seg.fb-oseg button{flex:1 1 auto;padding:7px 10px;font-size:13.5px;white-space:nowrap}
+.fb-oone{display:flex;flex-direction:column;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)} .fb-oone p{margin:0}
 .fbx-text{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
 .fbx-text-row{display:grid;grid-template-columns:minmax(0,1fr) 84px auto;gap:8px;align-items:center;margin-top:4px}
 .fbx-tgs{display:flex;gap:4px}.fbx-tg{min-width:38px;justify-content:center;padding-left:0;padding-right:0}
