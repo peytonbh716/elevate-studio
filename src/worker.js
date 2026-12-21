@@ -108,7 +108,9 @@ const MIGRATIONS = [
   // Audio, video and pictures attached to a text. Kept in pieces small enough for one database row each.
   { v: 14, sql: [`create table if not exists text_media(id text primary key, studio_id text not null, type text not null, size integer not null default 0, created_at text not null default (${NOW}))`, 'create table if not exists text_media_chunks(media_id text not null, n integer not null, data blob not null, primary key (media_id, n))', 'create index if not exists text_media_studio on text_media(studio_id)'] },
   // 2.46.0: a comment on a film remembers the moment it was written at (seconds into the film; -1 for a note that has none).
-  { v: 15, sql: ['select 1'], columns: [['gallery_notes', 't', 'integer not null default -1']] }
+  { v: 15, sql: ['select 1'], columns: [['gallery_notes', 't', 'integer not null default -1']] },
+  // 2.75.0: how far people get through a public form. Counts only (opened, started, each question answered, sent), by day. Nothing about who.
+  { v: 16, sql: ['create table if not exists form_stats(studio_id text not null, token text not null, day text not null, k text not null, n integer not null default 0, primary key (studio_id, token, day, k))'] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -1957,6 +1959,25 @@ app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res
   if (!r.out) throw new HttpError(404, 'This form is not available.');
   const ph = r.out.lookup && (await studioCfg(studioOfToken(req.params.token)).catch(() => ({}))).twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(req.params.token, ph); res.json(r.out);
 }));
+/* Form results. The public form page says when it was opened, when someone started it and which questions got an answer; the
+   server adds one to a counter for that form and day. No answers, names, addresses or devices are kept: only how many. */
+const FS_KEY = /^(view|start|q:[A-Za-z0-9_-]{1,40})$/;
+const formCount = (sid, token, keys) => Promise.all(keys.map(k => q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, token, new Date().toISOString().slice(0, 10), k])));
+app.post('/api/public/form/:token/seen', limit('fseen', 90, 6e5), wrap(async (req, res) => {
+  const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This form is not available.');
+  const ev = Array.isArray((req.body || {}).ev) ? [...new Set(req.body.ev.map(String).filter(k => FS_KEY.test(k)))].slice(0, 40) : []; if (!ev.length) return res.json({ ok: true });
+  const sid = studioOfToken(token); if (!(await q('select 1 as x from studios where id=$1', [sid]))[0]) throw new HttpError(404, 'This form is not available.');
+  await formCount(sid, token, ev); res.json({ ok: true });
+}));
+// What the builder's Results page shows: totals for one of the studio's own forms over the last so many days.
+app.get('/api/formstats', auth, staff, wrap(async (req, res) => {
+  const token = String(req.query.token || ''), sid = req.user.studio_id, days = Math.max(1, Math.min(365, Number(req.query.days) || 30)); if (!tokenOk(token) || studioOfToken(token) !== sid) throw new HttpError(404, 'That form was not found.');
+  const since = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10), rows = await q('select k, sum(n) as n, min(day) as first from form_stats where studio_id=$1 and token=$2 and day >= $3 group by k', [sid, token, since]);
+  const first = (await q('select min(day) as d from form_stats where studio_id=$1 and token=$2', [sid, token]))[0] || {}, out = { view: 0, start: 0, done: 0, q: {}, days, since, first: first.d || '' };
+  rows.forEach(r => { const n = Number(r.n) || 0; if (r.k.startsWith('q:')) out.q[r.k.slice(2)] = n; else if (r.k in out) out[r.k] = n; });
+  await q('delete from form_stats where studio_id=$1 and day < $2', [sid, new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10)]).catch(() => { });
+  res.json(out);
+}));
 app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res) => {
   if (!tokenOk(req.params.token)) throw new HttpError(404, 'This form is not available.');
   const b = req.body || {}, st = formStampRead(req.params.token, b.stamp), answers = b.answers && typeof b.answers === 'object' ? b.answers : {}, sid = studioOfToken(req.params.token);
@@ -1966,7 +1987,9 @@ app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res
   const bot = !!b.website_url || (!loose && st.age < 1500);   // the hidden field only bots fill in, or sent faster than a person can
   if (!bot && st && st.ph && typeof answers[st.ph] === 'string' && answers[st.ph].trim() && !(await phoneLookup(await studioCfg(sid), answers[st.ph]))) throw new HttpError(400, 'That phone number does not look right. Please check it.');
   const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { bot, part: b.part === true, resume: String(b.resume || '').slice(0, 80) } }));
-  if (r.out.error) throw new HttpError(400, r.out.error); res.json(r.out);
+  if (r.out.error) throw new HttpError(400, r.out.error);
+  if (!bot && !b.part) await q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, req.params.token, new Date().toISOString().slice(0, 10), 'done']).catch(() => { });   // a sent form, for the Results page
+  res.json(r.out);
 }));
 
 /* Spam protection for public forms, with nothing for a real person to solve.

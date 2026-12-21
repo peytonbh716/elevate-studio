@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.74.0";
+export const VERSION = "2.76.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -374,7 +374,7 @@ function leadCall(p, met) {
 }
 /* The numbers for one set of leads, by what their stages mean. */
 function pipeNumbers(list) {
-  const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled').map(a => a.projectId)), out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
+  const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled' && salesAppt(a)).map(a => a.projectId)), out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
   list.forEach(p => { const c = leadCall(p, met); if (c.call) out.booked++; if (c.took) out.taken++; if (c.miss) out.missed++; if (c.won && c.took) out.wonCall++; if (c.won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++; });
   return out;
 }
@@ -1175,12 +1175,21 @@ function slotsFor(type, dateStr, skipId, hostId) {
   const use = only ? [only] : ids; if (use.length === 1) return slotsHost(type, dateStr, skipId, use[0]);
   const all = new Set(); use.forEach(h => slotsHost(type, dateStr, skipId, h).forEach(t => all.add(t))); return Array.from(all).sort((x, y) => x - y);
 }
+/* Each event type may have its own rules; an empty one falls back to the main setting on the Scheduler page.
+   minNoticeHrs and maxDays: how soon and how far ahead it can be booked. ownHours + days: its own weekly hours.
+   maxPerDay: no more than this many of it in one day. bufferSide: free time kept before it, after it, or both. */
+const typeNotice = t => (t && t.minNoticeHrs !== '' && t.minNoticeHrs != null && !isNaN(Number(t.minNoticeHrs)) ? Math.max(0, Number(t.minNoticeHrs)) : Number(S.settings.availability.minNoticeHrs) || 0);
+const typeMaxDays = t => (t && Number(t.maxDays) > 0 ? Number(t.maxDays) : Number(S.settings.availability.maxDays) || 30);
+const typeWins = (t, hid, dow) => (t && t.ownHours && t.days ? t.days[dow] || [] : hostWins(hid, dow));
+// A booking that is not a sales call (a coaching call with a client, say) stays out of show rates, close rates and the pipeline.
+const salesAppt = a => !!a && !a.plain;
 function slotsHost(type, dateStr, skipId, hid) {
   const av = S.settings.availability, off = dayDiff(dateStr, today()), mini = type.kind === 'mini', dur = Number(type.duration) || 30;
-  if (off < 0 || (!mini && off > av.maxDays)) return [];
-  const wins = mini ? (type.dates || []).filter(d => d.date === dateStr && d.start < d.end) : hostWins(hid, pd(dateStr).getDay()); if (!wins.length) return [];
+  if (off < 0 || (!mini && off > typeMaxDays(type))) return [];
+  const wins = mini ? (type.dates || []).filter(d => d.date === dateStr && d.start < d.end) : typeWins(type, hid, pd(dateStr).getDay()); if (!wins.length) return [];
+  if (!mini && type.kind !== 'group' && Number(type.maxPerDay) > 0 && S.appts.filter(a => a.status !== 'cancelled' && a.id !== skipId && a.typeId === type.id && a.start.slice(0, 10) === dateStr).length >= Number(type.maxPerDay)) return [];
   if (!mini && hid === HOST_ME && av.blockEventDays && (S.projects.some(p => p.status === 'active' && p.bookedAt && p.eventDate === dateStr) || (S.busyDays || []).includes(dateStr))) return [];
-  const minT = Date.now() + av.minNoticeHrs * 36e5, buf = (Number(type.buffer) || 0) * 6e4, cap = typeCap(type), step = mini ? dur + (Number(type.buffer) || 0) : (Number(type.step) || 30);
+  const minT = Date.now() + typeNotice(type) * 36e5, buf = (Number(type.buffer) || 0) * 6e4, bufB = !mini && type.bufferSide === 'after' ? 0 : buf, bufA = !mini && type.bufferSide === 'before' ? 0 : buf, cap = typeCap(type), step = mini ? dur + (Number(type.buffer) || 0) : (Number(type.step) || 30);
   const ext = hostExt(hid).filter(e => e.start.slice(0, 10) <= dateStr && e.end.slice(0, 10) >= dateStr);
   const day = S.appts.filter(a => a.status !== 'cancelled' && a.id !== skipId && apptHost(a) === hid && a.start.slice(0, 10) === dateStr), out = [];
   for (const w of wins) {
@@ -1189,7 +1198,7 @@ function slotsHost(type, dateStr, skipId, hid) {
       if (s < minT) continue;
       const same = a => cap > 1 && a.typeId === type.id && a.start === start;   // others already in this same group time
       if (day.filter(same).length >= cap) continue;
-      if (day.filter(a => !same(a)).concat(ext).some(a => s < new Date(a.end).getTime() + buf && new Date(a.start).getTime() - buf < e)) continue;
+      if (day.filter(a => !same(a)).concat(ext).some(a => s < new Date(a.end).getTime() + bufB && new Date(a.start).getTime() - bufA < e)) continue;   // bufB: free time before this one; bufA: free time after it
       out.push(t);
     }
   }
@@ -1211,14 +1220,17 @@ function apptEmail(p, a, key) {
 const remindLimit = hrs => { const d = new Date(Date.now() + hrs * 36e5); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 function bookAppt(type, dateStr, mins, who, opt = {}) {
   let p = who.projectId ? proj(who.projectId) : null;
-  if (!p && who.email) { const c = S.contacts.find(x => x.email && x.email.toLowerCase() === who.email.toLowerCase()); if (c) p = S.projects.find(x => x.contactId === c.id && x.status === 'active'); }
-  if (!p && who.name) {
+  // Someone you already know is never made into a new lead: the booking goes on the lead they have. For an event that is not a
+  // sales call, or one that adds no leads, that is any lead of theirs, the newest first; otherwise the one that is still open.
+  if (!p && who.email) { const c = S.contacts.find(x => x.email && x.email.toLowerCase() === who.email.toLowerCase()); if (c) { const theirs = S.projects.filter(x => x.contactId === c.id); p = theirs.find(x => x.status === 'active') || (type.plain || type.noLead ? theirs.slice().sort((x, y) => String(y.created || '').localeCompare(String(x.created || '')))[0] : null) || null; } }
+  if (!p && who.name && !type.noLead) {
     const pt = type.projType || '';   // a session type (engagement, boudoir, mini session) starts its own kind of project, dated the day of the session
     p = createLead(Object.assign({ name: who.name, email: who.email, phone: who.phone || '', source: 'Booking page', notes: who.notes || '' }, pt ? { type: pt, projectName: `${who.name} ${pt}`, eventDate: dateStr, estValue: Number(type.price) || 0 } : {}), { via: 'Booking page' });
     if (who.tracking && Object.keys(who.tracking).length) p.tracking = who.tracking;
   }
   const answers = (type.questions || []).map((q, i) => ({ q, a: String((who.answers || [])[i] || '').slice(0, 1000) })).filter(x => x.a);
   const a = { id: uid('a'), typeId: type.id, title: type.name, projectId: p ? p.id : '', name: who.name || (p ? contactOf(p).name : ''), email: who.email || '', start: `${dateStr}T${hmStr(mins)}`, end: `${dateStr}T${hmStr(mins + (Number(type.duration) || 30))}`, status: 'confirmed', notes: who.notes || '', location: type.location || '', answers, token: typeof mkToken === 'function' ? mkToken() : '', created: nowISO() };
+  if (type.plain) a.plain = true;
   // The host: the one asked for if still free, else whoever is free with the fewest bookings. The meeting link: a Zoom
   // meeting made for this booking, else the host's own meeting link, else what the event type says.
   const hid = type.kind && type.kind !== 'one' ? HOST_ME : (who.hostId && hostsOf(type).includes(who.hostId) ? who.hostId : pickHost(type, dateStr, mins) || hostsOf(type)[0]), hh = hostById(hid);
@@ -1235,7 +1247,7 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
     apptEmail(p, a, 'appt');
     emit('appointment.booked', p, { session: type.name, start: a.start, end: a.end, location: a.location, answers, host: a.hostId || '' });
     // Booking again after a no-show, a cancelled call or a follow-up puts them back on "call booked", in the standard pipeline or one of your own.
-    if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, 'consult', { auto: true }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');
+    if (type.plain) { /* not a sales call: the lead stays where it is */ } else if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, 'consult', { auto: true }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');
     if (a.price && type.invoice) {   // a paid session: one invoice for the full price, due now
       const inv = newInvoice(p, { title: type.name, items: [{ desc: `${type.name}, ${fmtLong(dateStr)} at ${hm12(mins)}`, qty: 1, price: a.price }] });
       inv.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(inv).total, due: today(), paidAt: null, method: '' }]; a.invoiceId = inv.id;
@@ -1243,7 +1255,7 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
       const tpl = S.emailTpls.find(t => t.key === 'invoice'), x = { 'invoice.number': inv.number, 'payment.amount': money(invTotals(inv).total), 'payment.due': fmtD(today()) };
       if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true });
     }
-    trigger('appointment_booked', p);
+    if (!type.plain) trigger('appointment_booked', p);   // workflows that start when a call is booked are for sales calls
   }
   return a;
 }
