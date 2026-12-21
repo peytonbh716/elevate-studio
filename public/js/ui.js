@@ -208,7 +208,7 @@ function renderShell() {
   <aside class="rail" id="rail"><div class="brand" id="brand"></div>
     <nav class="nav" id="nav" aria-label="Main"></nav><div class="rail-foot" id="rail-foot"></div></aside>
   <div class="main"><div id="banners"></div>
-    <div class="topbar"><div class="search"><input id="search" type="search" placeholder="Search, or type what you want to do" autocomplete="off" aria-label="Search everything, or type a command" title="Search or jump anywhere (Ctrl K or /)"><div id="search-pop" class="search-pop hide"></div></div>
+    <div class="topbar"><div class="search"><input id="search" type="search" placeholder="Search, or type what you want to do" autocomplete="off" aria-label="Search everything, or type a command" title="Search or jump anywhere"><div id="search-pop" class="search-pop hide"></div></div>
       <button class="btn primary" data-act="quick.open" id="quick-btn" aria-haspopup="dialog"><span aria-hidden="true">+</span> New</button></div>
     <main class="content" id="content"></main></div>`;
 }
@@ -339,14 +339,18 @@ ACT['do.for'] = d => { closeModal(); go('project-' + d.id); setTimeout(() => { c
 function cmdMatch(q) { const words = q.replace(/^(go to|open|show)\s+/, '').split(/\s+/).filter(Boolean), dos = doMatch(q), seen = new Set(dos.map(c => c[0])); return dos.map(doBtn).join('') + cmdList().filter(c => !seen.has(c[0]) && words.every(w => c[0].toLowerCase().includes(w))).slice(0, 5).map(cmdBtn).join(''); }
 function searchStart() { const pop = $('#search-pop'), box = $('#search'); if (!pop || !box || document.activeElement !== box) return pop && pop.classList.add('hide'); const all = cmdList(), pick = ['New lead', 'New task'].map(n => all.find(c => c[0] === n)).concat(all.filter(c => c[1] === 'go').slice(0, 3)).filter(Boolean); pop.innerHTML = `<div class="cmd-tip small muted">Type a name to find a client, an email or an invoice. Or type what you want to do, such as "send an invoice".</div>${pick.map(cmdBtn).join('')}`; pop.classList.remove('hide'); }
 document.addEventListener('focusin', e => { if (e.target.id === 'search' && e.target.value.trim().length < 2) searchStart(); });
+/* Keyboard shortcuts are off unless the studio turns them on (Customize, Menu). keyTyping looks at the box the key really went to,
+   also inside a form preview, which draws in its own closed-off part of the page, so typing is never taken for a shortcut. */
+const keysOn = () => !!(S.settings && S.settings.custom && S.settings.custom.keys);
+function keyTyping(e) { const t = (e.composedPath && e.composedPath()[0]) || e.target || {}; return /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || '') || !!t.isContentEditable || !!(e.target && e.target.shadowRoot) || !!(t.closest && t.closest('[contenteditable]')); }
 document.addEventListener('keydown', e => {   // N adds a lead; on a lead's page the arrow keys step to the one before and after
-  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') || e.target.isContentEditable || $('#modal-root .modal') || !$('#search')) return;
+  if (!keysOn() || e.ctrlKey || e.metaKey || e.altKey || keyTyping(e) || $('#modal-root .modal') || !$('#search')) return;
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); ACT['lead.new']({}); }
   else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && V.route === 'project') { const b = document.querySelectorAll('#lead-walk button')[e.key === 'ArrowLeft' ? 0 : 1]; if (b && !b.disabled) { e.preventDefault(); b.click(); } }
 });
 document.addEventListener('keydown', e => {
   const box = $('#search'); if (!box) return;
-  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) && !e.target.isContentEditable && !$('#modal-root .modal'))) { e.preventDefault(); box.focus(); box.select(); return; }
+  if (keysOn() && ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !e.ctrlKey && !e.metaKey && !keyTyping(e) && !$('#modal-root .modal')))) { e.preventDefault(); box.focus(); box.select(); return; }
   if (e.target !== box) return; const pop = $('#search-pop'), items = pop ? [...pop.querySelectorAll('button')] : [];
   if (e.key === 'Enter' && items.length) { e.preventDefault(); (pop.querySelector('button.at') || items[0]).click(); box.value = ''; box.blur(); pop.classList.add('hide'); }
   else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) { e.preventDefault(); const i = items.findIndex(b => b.classList.contains('at')), n = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((b, k) => b.classList.toggle('at', k === (i < 0 && e.key === 'ArrowUp' ? items.length - 1 : i < 0 ? 0 : n))); const at = pop.querySelector('button.at'); if (at) at.scrollIntoView({ block: 'nearest' }); }

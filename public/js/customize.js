@@ -143,7 +143,7 @@ const CZ = {
     ${czImg('logo', 'Your logo', 'Shown at the top of your client pages: the portal, forms and booking page.', b.logo)}
     ${czImg('icon', 'Browser tab icon', 'The small picture on the browser tab. A square image works best.', b.icon)}</div>`; },
   menu: () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, lab = (czGet().nav || {}).labels || {};
-    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p><label class="check" style="margin-bottom:14px"><input type="checkbox" data-chg="cz.simple" ${simpleOn() ? 'checked' : ''}><span><b>Short menu.</b> Off as standard: every page shows. Tick it to keep the five pages used most and fold the rest under "More".</span></label>
+    return `<div class="card"><div class="card-head"><h2>Menu</h2><button class="btn sm" data-act="cz.reset" data-g="nav">Reset the menu</button></div><p class="small muted" style="margin-bottom:12px">Rename anything, reorder the sections, and hide pages you do not use.</p><label class="check" style="margin-bottom:14px"><input type="checkbox" data-chg="cz.keys" id="cz-keys" ${czGet().keys ? 'checked' : ''}><span><b>Keyboard shortcuts.</b> Off unless you tick this. N adds a lead, / or Ctrl+K jumps to search, and the arrow keys step between leads. They never fire while you are typing.</span></label><label class="check" style="margin-bottom:14px"><input type="checkbox" data-chg="cz.simple" ${simpleOn() ? 'checked' : ''}><span><b>Short menu.</b> Off as standard: every page shows. Tick it to keep the five pages used most and fold the rest under "More".</span></label>
     <div class="stack tight">${secs.map(([k, , items], i) => { const std = NAV.find(s => s[0] === k); return `<div class="cz-sec"><div class="cz-row">${czMove('nav', k, i, secs.length)}${czName('nav', 's:' + k, lab['s:' + k] || '', std[1])}${czShow('nav', 's:' + k, !hid['s:' + k], NAV_LOCK.includes('s:' + k))}</div>
       ${items.map(([r]) => `<div class="cz-row sub">${czName('nav', r, lab[r] || '', std[2].find(x => x[0] === r)[1])}${czShow('nav', r, !hid[r], NAV_LOCK.includes(r))}</div>`).join('')}</div>`; }).join('')}</div></div>`; },
   words: () => { const w = czGet().words || {};
@@ -235,6 +235,7 @@ document.addEventListener('input', e => { if (e.target.id !== 'cz-ask') return; 
 ACT['cz.tab'] = d => { V.cz = d.t; render(); };
 const czGroup = g => { const c = czEdit(); return (c[g] = c[g] || {}); };
 CHG['cz.credit'] = on => { S.settings.studio.credit = !!on; commit(); };
+CHG['cz.keys'] = on => { const c = czEdit(); if (on) c.keys = true; else delete c.keys; commit(); };
 CHG['cz.simple'] = on => { czEdit().simple = !!on; commit(); };
 /* The side menu is yours: switch whole sections on or off, and pin any single page (Scheduler, Forms) as its own quick link.
    "Edit menu" at the foot of the side menu opens this without leaving the page. */
