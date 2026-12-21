@@ -720,8 +720,11 @@ app.use((req, res, next) => {
   // The locked form page counts as "another site" to the browser, so the two public form addresses answer any origin. They never use cookies.
   if (req.path.startsWith('/api/public/form/')) { res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }); if (req.method === 'OPTIONS') return res.status(204).send(''); }
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
-  // Nothing a browser may do without being asked: no camera, microphone or location. Pages that must not sit inside another site say so twice, for old browsers too.
-  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), usb=(), interest-cohort=()');
+  // Nothing a browser may do without being asked: no location, and no camera or microphone on any page but the app itself.
+  // The app (/app, behind the login) may ask for them, to record a voice or video message for a text; the browser still asks
+  // the person first. Forms, the booking page, portals and every other page stay shut. Pages that must not sit inside another site say so twice, for old browsers too.
+  const rec = req.path === '/app' ? 'self' : '';
+  res.set('Permissions-Policy', `camera=(${rec}), microphone=(${rec}), geolocation=(), usb=(), interest-cohort=()`);
   if (!framed && !bookPage) res.set({ 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin' });
   // Answers that carry studio or client data are never kept by a browser or a shared computer.
   if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
@@ -1297,6 +1300,14 @@ app.post('/api/textmedia', auth, staff, sameSite, limit('tmup', 60, 36e5), raw({
   const id = `${sid}.${rid(18)}`; await q('insert into text_media(id, studio_id, type, size) values($1,$2,$3,$4)', [id, sid, type, req.body.length]);
   for (let n = 0, at = 0; at < req.body.length; n++, at += TM_PART) await q('insert into text_media_chunks(media_id, n, data) values($1,$2,$3)', [id, n, req.body.subarray(at, at + TM_PART)]);
   res.json({ url: baseUrl(req) + '/api/public/tm/' + id, type, size: req.body.length });
+}));
+// A recording that was made and then not used ("Record again") is removed straight away. Only the studio's own, and only in its
+// first 15 minutes, so nothing that has been sent a while ago can be pulled out from under a phone that is still fetching it.
+app.delete('/api/textmedia/:id', auth, staff, sameSite, limit('tmup', 60, 36e5), wrap(async (req, res) => {
+  const id = String(req.params.id || ''), sid = req.user.studio_id; if (!tokenOk(id) || !id.startsWith(sid + '.')) throw new HttpError(404, 'Not found.');
+  const [m] = await q('select created_at from text_media where id=$1 and studio_id=$2', [id, sid]); if (!m) return res.json({ ok: true });
+  if (Date.now() - new Date(String(m.created_at).replace(' ', 'T').replace(/Z?$/, 'Z')).getTime() > 9e5) throw new HttpError(400, 'That one can no longer be removed.');
+  await q('delete from text_media_chunks where media_id=$1', [id]); await q('delete from text_media where id=$1 and studio_id=$2', [id, sid]); res.json({ ok: true });
 }));
 app.get('/api/public/tm/:id', limit('tmget', 600, 6e4), wrap(async (req, res) => {
   if (!tokenOk(req.params.id)) throw new HttpError(404, 'Not found.'); const [m] = await q('select type, size from text_media where id=$1', [req.params.id]); if (!m || !TM_TYPES.includes(m.type)) throw new HttpError(404, 'Not found.');

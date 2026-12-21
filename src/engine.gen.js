@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.70.1";
+export const VERSION = "2.73.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -1690,6 +1690,8 @@ function formGoesTo(form, a) {
   for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return r.url; }
   return form.redirect || '';
 }
+// The message a matching "send them to a page" rule shows for a moment before they leave.
+function formGoesNote(form, a) { const r = (form.rules || []).find(x => x && x.then === 'url' && /^https:\/\//i.test(x.url || '') && (x.when || []).some(c => c && c.f) && formRuleHit(x, form, a)); return r ? String(r.msg || '').slice(0, 600) : ''; }
 function cleanAnswers(form, raw) {
   const a = {};
   form.fields.forEach(fl => {
@@ -1965,7 +1967,7 @@ function publicFormSubmit(token, raw, x) {
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
   const p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
-  const to = formGoesTo(f, a); return { thanks: f.thanks, redirect: /^https?:\/\//i.test(to || '') ? to : '' };
+  const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '' };
 }
 function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };

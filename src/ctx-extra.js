@@ -101,6 +101,8 @@ function formGoesTo(form, a) {
   for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return r.url; }
   return form.redirect || '';
 }
+// The message a matching "send them to a page" rule shows for a moment before they leave.
+function formGoesNote(form, a) { const r = (form.rules || []).find(x => x && x.then === 'url' && /^https:\/\//i.test(x.url || '') && (x.when || []).some(c => c && c.f) && formRuleHit(x, form, a)); return r ? String(r.msg || '').slice(0, 600) : ''; }
 function cleanAnswers(form, raw) {
   const a = {};
   form.fields.forEach(fl => {
@@ -376,7 +378,7 @@ function publicFormSubmit(token, raw, x) {
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
   const p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
-  const to = formGoesTo(f, a); return { thanks: f.thanks, redirect: /^https?:\/\//i.test(to || '') ? to : '' };
+  const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '' };
 }
 function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
