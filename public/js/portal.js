@@ -234,7 +234,7 @@ function welcomeStudio() { const st = S.settings.studio;
   openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div>${welcomeFoot(true, '<button class="btn primary">Continue</button>')}</form>`);
 }
 function welcomeKind() {
-  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Pipeline, emails, workflows, forms, contracts and payment plans are set up for weddings.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Coaching or services</b><span>Coaching, consulting, an agency, or any service people apply for. Set up around applications, calls and closing.</span></button></div><p class="small muted" style="margin-top:12px">Everything it sets up can be changed later.</p>`);
+  openModal('What kind of business is this?', `<div class="wl-kinds" data-nowords><button type="button" class="wl-kind" data-act="welcome.kind" data-k="wedding"><b>Weddings</b><span>Photo, video or both. Pipeline, emails, workflows, forms, contracts and payment plans are set up for weddings.</span></button><button type="button" class="wl-kind" data-act="welcome.kind" data-k="other"><b>Coaching or services</b><span>Coaching, consulting, an agency, or any service people apply for. Set up around applications, calls and closing.</span></button></div><label class="check" style="margin-top:14px"><input type="checkbox" id="wl-simple"><span>Start with the short menu: Home, Pipeline, Calendar, Messages and Money, with the rest one press away under More.</span></label><p class="small muted" style="margin-top:10px">Everything here can be changed later, under Setup, then Customize.</p>`);
 }
 // Taking the wedding wording out of a new studio. A studio with real clients in it is never rewritten.
 /* The kind of business changes words, never features. Switching it (Settings, Business details) renames the stages that still
@@ -315,9 +315,21 @@ function welcomeTour(first, id) {
 ACT['help.open'] = d => welcomeTour(V.tutFirst, d.id);
 FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; commit(); if (WL_AUTO) { S.settings.meta.welcomed = true; closeModal(); toast('Welcome, ' + first(v.owner)); save(); return; } welcomeKind(); };
 ACT['welcome.skip'] = () => { S.settings.meta.setup = true; S.settings.meta.welcomed = true; closeModal(); save(); };
-ACT['welcome.kind'] = d => { applyKind(d.k); S.settings.meta.welcomed = true; commit(); welcomeTour(true); };
+ACT['welcome.kind'] = d => { const sm = document.getElementById('wl-simple'); if (sm && sm.checked && typeof czEdit === 'function') czEdit().simple = true; applyKind(d.k); S.settings.meta.welcomed = true; commit(); welcomeTour(true); };
 ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if (v && v.pause) v.pause(); closeModal(); if (S.settings.studio.owner && S.settings.studio.owner !== 'Your Name') toast('Welcome, ' + first(S.settings.studio.owner)); };
 ACT['help.tour'] = () => welcomeTour(false);
+/* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
+const WHATS_NEW = [
+  ['2.69.0', ['Press the eye on a pipeline card for a quick look without leaving the board.', 'Every move on the board can be undone for a few seconds.', 'Press any detail on a lead to change it right there.', 'Previous and Next on a lead page step through the list you came from. The arrow keys do the same, and N adds a lead.', 'Home asks how a call went once it has ended, and looks back at last week on Mondays.']],
+  ['2.68.0', ['Leads: more filters, saved views, and long tables load a page at a time.', 'Tick leads and press "Email them" to write to all of them at once.', 'Contacts: merge duplicates, and keep a company, website and social handle.', 'Workflows can start on a tag, a chosen form, a lead marked lost, days with no reply, or a date coming up.', 'Reports: leads by stage, and by owner.']],
+  ['2.67.0', ['Calendar has Month, Week and List.', 'Settings, Lists: edit lead sources, project types, expense categories and deliverables in place.', 'Add your own smart reminders under Tasks.', '"+ New" starts a proposal, contract or invoice.']],
+  ['2.66.0', ['Upload your own brand fonts under Setup, Customize, Brand.']]
+];
+const verNum = v => String(v || '').split('.').map(n => Number(n) || 0).reduce((a, n) => a * 1000 + n, 0);
+function whatsNew() { if (typeof ME === 'undefined' || !ME || !ME.version || typeof document === 'undefined') return; let seen = ''; try { seen = localStorage.getItem('crm-seen-version') || ''; localStorage.setItem('crm-seen-version', ME.version); } catch (e) { return; }
+  if (!seen || verNum(seen) >= verNum(ME.version) || !WHATS_NEW.some(x => verNum(x[0]) > verNum(seen)) || !S.settings.meta.welcomed) return;
+  const t = document.createElement('div'); t.className = 'toast undo'; t.id = 'news-toast'; t.setAttribute('role', 'status'); const s = document.createElement('span'); s.textContent = 'Elevate was updated.'; const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-undo'; b.textContent = 'See what changed'; b.addEventListener('click', () => { t.remove(); ACT['help.news']({ since: seen }); }); t.append(s, b); const host = document.getElementById('toasts'); if (host) { host.appendChild(t); setTimeout(() => t.remove(), 20000); } }
+ACT['help.news'] = d => { const since = d && d.since ? verNum(d.since) : 0, list = WHATS_NEW.filter(x => verNum(x[0]) > since).slice(0, 4); openModal('What changed', `<div class="stack" id="news">${(list.length ? list : WHATS_NEW.slice(0, 2)).map(x => `<div><h4 style="margin-bottom:6px">Version ${x[0]}</h4><ul class="news-list">${x[1].map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('')}</div><div class="modal-foot"><button type="button" class="btn primary" data-act="modal.close">Done</button></div>`); };
 ACT['help.report'] = () => { const v = typeof ME !== 'undefined' && ME && ME.version ? ME.version : ''; window.open(REPORT_URL + (v ? '?v=' + encodeURIComponent(v) : ''), '_blank', 'noopener'); };
 
 /* ---------- start-up ---------- */
@@ -331,7 +343,7 @@ async function boot() {
   if (!HOSTED && S.settings.email.mode === 'live') S.settings.email.mode = 'log';
   tick(); renderShell();
   const r = parseHash(); V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio';
-  render(); save(); maybeWelcome();
+  render(); save(); maybeWelcome(); whatsNew();
   setInterval(() => { if (!tick()) return; save(); const a = document.activeElement; if (!$('#modal-root').classList.contains('open') && !(a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable))) render(); }, 60000);
 }
 /* The app did not open. When the server simply did not answer (it was busy, or the connection dropped) the data is untouched, so

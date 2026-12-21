@@ -325,6 +325,8 @@ function runImport(records, opt = {}) {
   (ex.calls || []).forEach(t => { const list = S.settings.sessionTypes = S.settings.sessionTypes || []; if (list.some(x => impKey(x.name) === impKey(t.name))) return; const slug = impKey(t.name).replace(/ /g, '-') || 'call';
     list.push({ id: uid('st'), slug: list.some(x => x.slug === slug) ? slug + '-' + (list.length + 1) : slug, kind: 'one', name: t.name, duration: t.duration, buffer: t.buffer, location: t.location, desc: t.desc, imp: id }); sum.calls = (sum.calls || 0) + 1; });
   sum.people = (S.settings.team || []).filter(t => t.imp === id).length; sum.tasks = S.tasks.length - t0; sum.stages = pipe && pipe.made ? 0 : Math.max(0, S.settings.stages.length - st0); const m = S.settings.meta; m.imports = [sum].concat(impList().filter(x => x.id !== id)).slice(0, 12); m.lastImport = sum;
+  // A field this import made that only ever holds a handful of answers (a status, a tier) becomes a dropdown, so it can be filtered by.
+  (S.settings.custom && S.settings.custom.fields || []).filter(f => f.imp === id && f.type === 'text').forEach(f => { const seen = {}; let n = 0, long = false; S.projects.forEach(p => { const v = p.imp === id ? String(p[f.id] == null ? '' : p[f.id]).trim() : ''; if (!v) return; n++; seen[v] = (seen[v] || 0) + 1; if (v.length > 40) long = true; }); const vals = Object.keys(seen); if (!long && vals.length >= 2 && vals.length <= 12 && n >= vals.length * 3) { f.type = 'select'; f.options = vals.sort((a, b) => seen[b] - seen[a]); } });
   return sum;
 }
 /* Every import still in this CRM, newest first. One made before this list was kept is found by what it left behind. */

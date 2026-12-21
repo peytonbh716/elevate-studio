@@ -126,7 +126,7 @@ const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'prop
 let S = {};
 /* True when this code runs in the hosted app (a real server keeps the data and runs automations). */
 const HOSTED = typeof window !== 'undefined' && !!window.__HOSTED__;
-const V = { route: 'dashboard', id: null, tab: 'overview', mode: 'studio', portalProject: null, pipeView: 'board', calMonth: null, f: {}, lf: { show: 'leads', q: '', stage: '', src: '', sort: 'created', dir: -1 } };
+const V = { route: 'dashboard', id: null, tab: 'overview', mode: 'studio', portalProject: null, pipeView: 'board', calMonth: null, f: {}, lf: { show: 'leads', q: '', stage: '', src: '', sort: 'created', dir: -1, more: {}, n: 100, view: '' } };
 
 /* ---------- saving one record at a time ----------
    Two copies of the data can change at once: this browser and the server (another person, a client signing, an automation).

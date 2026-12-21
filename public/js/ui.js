@@ -296,6 +296,9 @@ const DO_LIST = [
   ['Send an invoice', 'do.pick', 'data-kind="invoice"', 'invoice invoices bill billing charge deposit retainer payment', 'Pick the client, then the invoice opens'],
   ['Send a proposal', 'do.pick', 'data-kind="proposal"', 'proposal proposals quote quotes estimate pricing offer', 'Pick the client, then the proposal opens'],
   ['Send a contract', 'do.pick', 'data-kind="contract"', 'contract contracts agreement sign signature signed', 'Pick the client, then the contract opens'],
+  ['Add a note', 'do.pick', 'data-kind="note"', 'note notes jot write remember', 'Pick the lead, then type the note'],
+  ['Log a call', 'do.pick', 'data-kind="call"', 'call calls phone log logged spoke talked rang', 'Pick the lead, then say how it went'],
+  ['Clear or delete tasks', 'task.clearAll', '', 'delete clear remove tasks task done finished tidy', 'Opens Clear tasks'],
   ['Write an email', 'go', 'data-to="inbox"', 'email emails message write reply inbox mail', 'Opens Emails'],
   ['Set my hours and booking link', 'go', 'data-to="scheduler"', 'hours availability available booking bookings book call calls schedule scheduler scheduling calendly meeting link', 'Opens the Scheduler'],
   ['Change my packages and prices', 'start.pkg', '', 'price prices pricing package packages add-on addon addons rate rates', 'Opens Templates, Packages'],
@@ -312,6 +315,7 @@ const DO_LIST = [
   ['Back up or check for an update', 'go', 'data-to="status"', 'backup back restore version update updates status', 'Opens Status'],
   ['Change my password or 2-step sign-in', 'set.open', 'data-s="security"', 'password 2-step two-step security login sign-in signin authenticator', 'Opens Settings, Security'],
   ['Add a teammate', 'set.open', 'data-s="team"', 'team teammate staff assistant second shooter associate employee login logins invite', 'Opens Settings, Team'],
+  ['See what changed in this version', 'help.news', '', 'new whats changed update updates version release news', 'Opens the list of changes'],
   ['Watch the tutorial', 'help.tour', '', 'help tutorial tutorials how learn guide lost stuck', 'Opens the tutorials']
 ];
 const DO_SKIP = new Set('a an the my me i to do how can want need please for of on in up new make create add send set get it is this that with and or from change edit open show go'.split(' '));
@@ -324,14 +328,19 @@ function doMatch(q) {
 }
 const doBtn = c => `<button data-act="${c[1]}" ${c[2] || 'data-id=""'} class="cmd"><span><b>${esc(c[0])}</b><span class="small muted cmd-how">${esc(c[4])}</span></span><span class="small muted nowrap">Do this</span></button>`;
 // "Send an invoice" needs a client first: pick one, and the right window opens on their page.
-ACT['do.pick'] = d => { const list = S.projects.filter(p => p.status === 'active').sort((x, y) => String(y.updatedAt || y.createdAt || '').localeCompare(String(x.updatedAt || x.createdAt || ''))).slice(0, 60), word = { invoice: 'invoice', proposal: 'proposal', contract: 'contract' }[d.kind] || 'invoice';
+ACT['do.pick'] = d => { const list = S.projects.filter(p => p.status === 'active').sort((x, y) => String(y.updatedAt || y.createdAt || '').localeCompare(String(x.updatedAt || x.createdAt || ''))).slice(0, 60), word = { invoice: 'invoice', proposal: 'proposal', contract: 'contract', note: 'note', call: 'call' }[d.kind] || 'invoice', ask = word === 'note' ? 'Who is the note about?' : word === 'call' ? 'Who did you talk to?' : 'Who is the ' + word + ' for?';
   $('#search-pop')?.classList.add('hide');
-  if (!list.length) { toast('Add the client first, then send the ' + word + ' from their page.'); return ACT['lead.new']({}); }
-  openModal('Who is the ' + word + ' for?', `<div class="stack"><input class="inp" id="do-find" placeholder="Type a name" aria-label="Find a client" autocomplete="off"><div class="list do-list">${list.map(p => `<button type="button" class="item click" data-act="do.for" data-kind="${word}" data-id="${p.id}" data-n="${esc(String(p.name || '').toLowerCase())}"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}</div></div></button>`).join('')}</div></div>`); };
+  if (!list.length) { toast(word === 'note' || word === 'call' ? 'Add the lead first.' : 'Add the client first, then send the ' + word + ' from their page.'); return ACT['lead.new']({}); }
+  openModal(ask, `<div class="stack"><input class="inp" id="do-find" placeholder="Type a name" aria-label="Find a client" autocomplete="off"><div class="list do-list">${list.map(p => `<button type="button" class="item click" data-act="do.for" data-kind="${word}" data-id="${p.id}" data-n="${esc(String(p.name || '').toLowerCase())}"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}</div></div></button>`).join('')}</div></div>`); };
 ACT['do.for'] = d => { closeModal(); go('project-' + d.id); setTimeout(() => { const a = ACT[d.kind + '.new']; if (typeof a === 'function') a({ id: d.id }); }, 80); };
 function cmdMatch(q) { const words = q.replace(/^(go to|open|show)\s+/, '').split(/\s+/).filter(Boolean), dos = doMatch(q), seen = new Set(dos.map(c => c[0])); return dos.map(doBtn).join('') + cmdList().filter(c => !seen.has(c[0]) && words.every(w => c[0].toLowerCase().includes(w))).slice(0, 5).map(cmdBtn).join(''); }
 function searchStart() { const pop = $('#search-pop'), box = $('#search'); if (!pop || !box || document.activeElement !== box) return pop && pop.classList.add('hide'); const all = cmdList(), pick = ['New lead', 'New task'].map(n => all.find(c => c[0] === n)).concat(all.filter(c => c[1] === 'go').slice(0, 3)).filter(Boolean); pop.innerHTML = `<div class="cmd-tip small muted">Type a name to find a client, an email or an invoice. Or type what you want to do, such as "send an invoice".</div>${pick.map(cmdBtn).join('')}`; pop.classList.remove('hide'); }
 document.addEventListener('focusin', e => { if (e.target.id === 'search' && e.target.value.trim().length < 2) searchStart(); });
+document.addEventListener('keydown', e => {   // N adds a lead; on a lead's page the arrow keys step to the one before and after
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') || e.target.isContentEditable || $('#modal-root .modal') || !$('#search')) return;
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); ACT['lead.new']({}); }
+  else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && V.route === 'project') { const b = document.querySelectorAll('#lead-walk button')[e.key === 'ArrowLeft' ? 0 : 1]; if (b && !b.disabled) { e.preventDefault(); b.click(); } }
+});
 document.addEventListener('keydown', e => {
   const box = $('#search'); if (!box) return;
   if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) && !e.target.isContentEditable && !$('#modal-root .modal'))) { e.preventDefault(); box.focus(); box.select(); return; }

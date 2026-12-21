@@ -140,6 +140,9 @@ function setStage(p, id, opt = {}) {
   log(p, 'stage', `Moved to ${st.name}${opt.auto ? ' automatically' : ''}`, opt.ts);
   if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }
   if (!opt.silent) { emit('stage.changed', p, { stage: id, stage_name: st.name }); trigger('stage_entered', p, { stageId: id, from }); }
+  // A pipeline can hand its new clients to another pipeline (a sales pipeline to a delivery one): they land in its first stage.
+  const plw = !opt.noHop && st.kind !== 'lead' && st.role !== 'none' ? (S.settings.pipelines || []).find(x => x.id === p.pipe && x.wonTo && x.wonTo !== x.id) : null, to = plw ? (S.settings.pipelines || []).find(x => x.id === plw.wonTo) : null;
+  if (to) { const own2 = stagesOn().filter(s2 => s2.only === to.id), first = (own2.length ? own2 : stagesOn().filter(s2 => !s2.only && (!to.stages || !to.stages.length || to.stages.includes(s2.id))))[0]; if (first) { if (!(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); p.pipe = to.id; log(p, 'stage', `Moved to the ${to.name} pipeline`, opt.ts); setStage(p, first.id, { auto: true, step: true, noHop: true, ts: opt.ts, silent: opt.silent }); } }
 }
 /* The pipeline tells us how a call went: moving someone to "No-show or canceled" marks their call as missed, and
    moving them on from "Call booked" to a later stage means the call happened. */
@@ -161,7 +164,7 @@ function cancelAppt(a, opt = {}) {
   if (p.status === 'active' && (p.stage === 'consult' || stage(p.stage).role === 'call')) setStage(p, 'noshow', { auto: true });
 }
 function advance(p, id, opt) { const to = pipeStageFor(p, id); if (stageIdx(to) > stageIdx(p.stage)) setStage(p, to, Object.assign({ auto: true }, opt)); }
-function markLost(p, reason) { p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); }
+function markLost(p, reason) { const was = p.status; p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); if (was !== 'lost') trigger('marked_lost', p); }
 function ensureDeliverables(p) {
   if (p.deliverables && p.deliverables.length) return;
   p.deliverables = S.settings.deliverables.filter(r => r.svc === 'any' || p.services === 'both' || r.svc === p.services)
@@ -383,7 +386,7 @@ function submitForm(fs, answers, opt = {}) {
   fs.answers = answers; fs.status = 'submitted'; fs.submittedAt = opt.ts || nowISO();
   applyMapped(f, answers, p, contactOf(p));
   log(p, 'form', `Questionnaire completed: ${f.name}`, opt.ts);
-  if (!opt.silent) { emit('form.submitted', p, { form: f.name }); trigger('form_submitted', p); }
+  if (!opt.silent) { emit('form.submitted', p, { form: f.name }); trigger('form_submitted', p, { formId: f.id }); }
 }
 function formLeadData(form, answers) {
   const d = {};
@@ -469,7 +472,7 @@ function sendEmail(p, m, opt = {}) {
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
   const msg = { id: uid('m'), projectId: p.id, dir: 'out', to: m.to || c.email, subject: m.subject, body: m.body, ts: opt.ts || nowISO(), auto: !!opt.auto, status: mode === 'live' ? 'sending' : gmail ? (opt.auto ? 'queued' : 'sending') : 'logged', read: true };
   S.messages.push(msg);
-  if (!opt.auto) {
+  if (!opt.auto && !opt.bulk) {   // one email written to many people is not a personal reply: it moves nobody along
     if (!p.firstResponseAt) p.firstResponseAt = msg.ts;
     advance(p, 'responded');
   }
@@ -590,7 +593,7 @@ function taskReminders() {
 
 /* ---------- workflows ---------- */
 const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
-const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', manual: 'Started by hand' };
+const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', manual: 'Started by hand' };
 const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
 const STEP_MORE = { if: 'If / else', wait: 'Wait', note: 'Add a note', untag: 'Remove a tag', start: 'Start another workflow', stop: 'End this workflow' };
@@ -621,7 +624,9 @@ function wfOffPath(run, s) { let cur = s; for (let n = 0; n < 30 && cur.in; n++)
 const META_EVENTS = [['Lead', 'Lead'], ['Schedule', 'Schedule (call booked)'], ['Purchase', 'Purchase (with the booking value)']];
 function trigger(type, p, ctx = {}) {
   if (p && p.noAuto) return;   // an imported project stays quiet until the studio turns automation on for it
-  S.workflows.filter(w => w.active && w.trigger.type === type && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)).forEach(w => startRun(w, p, type === 'stage_entered' ? { stageId: ctx.stageId } : {}));
+  S.workflows.filter(w => w.active && w.trigger.type === type && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)
+    && (type !== 'tag_added' || !String(w.trigger.tag || '').trim() || String(w.trigger.tag).trim().toLowerCase() === String(ctx.tag || '').trim().toLowerCase())
+    && (type !== 'form_submitted' || !w.trigger.formId || w.trigger.formId === ctx.formId)).forEach(w => startRun(w, p, type === 'stage_entered' ? { stageId: ctx.stageId } : {}));
 }
 /* A workflow that starts on a standard stage also starts when a lead enters a stage of its own pipeline that means the same thing
    (once, not again when it moves between two stages of that meaning). */
@@ -629,9 +634,21 @@ function stageHit(want, got, from) {
   if (want === got) return true; const st = S.settings.stages.find(s => s.id === got), r = STD_ROLE[want]; if (!st || !st.only || !r || st.role !== r) return false;
   return ((S.settings.stages.find(s => s.id === from) || {}).role || '') !== r;
 }
+/* Workflows that start on the clock: a lead who has not answered for some days, and a date that is coming up.
+   Each starts once for the email or the date it is about (kept on the project), so a daily look never starts it twice. */
+function timeTriggers(td) {
+  const ws = S.workflows.filter(w => w.active && (w.trigger.type === 'no_reply' || w.trigger.type === 'before_date')); if (!ws.length) return false;
+  let changed = false; const lastOut = {}, lastIn = {};
+  if (ws.some(w => w.trigger.type === 'no_reply')) S.messages.forEach(m => { if (!m.projectId) return; if (m.dir === 'in' || m.status === 'received') { if (m.ts > (lastIn[m.projectId] || '')) lastIn[m.projectId] = m.ts; } else if (m.status === 'sent' || m.status === 'logged') { if (m.ts > (lastOut[m.projectId] || '')) lastOut[m.projectId] = m.ts; } });
+  for (const w of ws) { const days = Math.max(1, Number(w.trigger.days) || 3);
+    for (const p of S.projects) { if (p.status !== 'active' || p.noAuto) continue; const seen = p.wfAt || {};
+      if (w.trigger.type === 'no_reply') { const out = lastOut[p.id]; if (!out || stage(p.stage).kind !== 'lead' || (lastIn[p.id] || '') > out || dayDiff(td, dayOf(out)) < days || seen[w.id] === out) continue; p.wfAt = Object.assign({}, seen, { [w.id]: out }); startRun(w, p, { force: !!w.again }); changed = true; }
+      else { if (!p.eventDate || p.eventDate < td || dayDiff(p.eventDate, td) > days || seen[w.id] === p.eventDate) continue; if (w.trigger.booked !== false && !p.bookedAt) continue; p.wfAt = Object.assign({}, seen, { [w.id]: p.eventDate }); startRun(w, p, { force: true }); changed = true; } } }
+  return changed;
+}
 function startRun(w, p, opt = {}) {
   if (!opt.force && S.runs.some(r => r.wfId === w.id && r.projectId === p.id && (!w.again || r.status === 'active'))) return null;   // once per client, unless the workflow is set to run again
-  const run = { id: uid('r'), wfId: w.id, name: w.name, stopWhenBooked: !!w.stopWhenBooked, stopOnLeave: !!w.stopOnLeave && w.trigger.type === 'stage_entered', stageId: opt.stageId || w.trigger.stageId || '', projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
+  const run = { id: uid('r'), wfId: w.id, name: w.name, onLost: w.trigger.type === 'marked_lost', stopWhenBooked: !!w.stopWhenBooked, stopOnLeave: !!w.stopOnLeave && w.trigger.type === 'stage_entered', stageId: opt.stageId || w.trigger.stageId || '', projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
   S.runs.push(run); log(p, 'workflow', `Workflow started: ${w.name}`, opt.ts); return run;
 }
 function stepDue(step, run, p) {
@@ -680,7 +697,7 @@ function execStep(run, s, p, ts) {
   else if (s.type === 'claude') { const t = addTask({ title: fill(s.title, p), projectId: p.id, due: today(), auto: true }); t.forClaude = true; }
   else if (s.type === 'form') sendForm(p, s.formId, { ts });
   else if (s.type === 'stage') setStage(p, s.stageId, { auto: true, step: true });
-  else if (s.type === 'tag') { const c = contactOf(p); c.tags = c.tags || []; if (s.title && !c.tags.includes(s.title)) c.tags.push(s.title); }
+  else if (s.type === 'tag') { const c = contactOf(p); c.tags = c.tags || []; if (s.title && !c.tags.includes(s.title)) { c.tags.push(s.title); trigger('tag_added', p, { tag: s.title }); } }
   else if (s.type === 'untag') { const c = contactOf(p); if (c.tags) c.tags = c.tags.filter(x => x !== s.title); }
   else if (s.type === 'if') s.result = wfIf(s, p, run);
   else if (s.type === 'note') log(p, 'note', 'Note: ' + fill(s.title || '', p));
@@ -754,7 +771,7 @@ function tick(force) {
   for (const run of S.runs) {
     if (run.status !== 'active') continue;
     const p = proj(run.projectId);
-    if (!p || p.status !== 'active') { run.status = 'stopped'; changed = true; continue; }
+    if (!p || (p.status !== 'active' && !(run.onLost && p.status === 'lost'))) { run.status = 'stopped'; changed = true; continue; }   // a workflow that starts on "marked lost" is the one kind that runs for a lost lead
     for (let guard = 0; guard < 400; guard++) {
       const s = run.steps.find(x => x.status === 'pending' || x.status === 'approval');
       if (!s) { run.status = 'done'; changed = true; break; }
@@ -787,6 +804,7 @@ function tick(force) {
     if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true });
     changed = true;
   }
+  if (timeTriggers(td)) changed = true;
   if (smartTasks(td)) changed = true;
   if (taskReminders()) changed = true;
   if (apptReminders()) changed = true;
