@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.63.0";
+export const VERSION = "2.64.0";
 // The email markup from core.js, on its own, for sendOne in worker.js.
 
 /* Email text carries a little markup, so one string works as plain text and as a designed email:
@@ -386,6 +386,22 @@ function homePipe() {
   // Not said: the first pipeline of your own, as long as nobody is left in the standard one.
   const own = ps.filter(x => x.own); return own.length && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
 }
+// A lead still sitting where leads start: the standard first stage, or the first lead stage of a pipeline of the owner's own.
+function isNewStage(p) {
+  if (p.stage === 'inquiry') return true; const st = S.settings.stages.find(x => x.id === p.stage); if (!st || !st.only) return false;
+  const f1 = S.settings.stages.find(x => x.only === st.only && !x.off && x.kind === 'lead' && x.role !== 'lost'); return !!f1 && f1.id === st.id;
+}
+/* The standard stages turned into a pipeline of the owner's own, so every stage can be renamed, moved or removed. Everyone keeps the
+   stage they are in. Automatic moves and workflows go by what a stage means, so they carry on as before. Returns the new pipeline. */
+function stdUnlock(name) {
+  const st = S.settings.stages, std = st.filter(x => !x.only), pls = (S.settings.pipelines = S.settings.pipelines || []), id = uid('pl'), map = {};
+  const pl = { id, name: String(name || 'Pipeline').slice(0, 30), own: true, stages: ['none'], names: {}, types: [], team: '' }; pls.push(pl);
+  std.filter(x => !x.off).forEach(x => { const n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: id, role: x.role || STD_ROLE[x.id] || roleGuess(x.name, x.kind) }; if (x.side) n.side = true; n.kind = roleKind(n.role); map[x.id] = n.id; st.push(n); });
+  const near = sid => { let i = std.findIndex(x => x.id === sid); while (i > 0 && !map[std[i].id]) i--; return map[(std[i] || std[0]).id] || Object.values(map)[0]; };
+  S.projects.forEach(p => { if (p.pipe && pls.some(x => x.id === p.pipe && x.own && x !== pl)) return; const was = p.stage; p.pipe = id; p.stage = map[was] || near(was); reachNote(p, p.stage, p.stageAt); });
+  S.runs.forEach(r => { const p = S.projects.find(x => x.id === r.projectId); if (r.stageId && map[r.stageId] && p && p.pipe === id) r.stageId = map[r.stageId]; });
+  const m = S.settings.meta; m.homePipe = id; m.pipe = id; return pl;
+}
 function createLead(d, opt = {}) {
   const c = upsertContact(d);
   const p = {
@@ -463,7 +479,7 @@ function okItems() {
 function briefing() {
   const td = today(), since = Date.now() - 864e5, act = activeProjects(), n = (k, one, many) => k + ' ' + (k === 1 ? one : many);
   const fresh = act.filter(p => new Date(p.created).getTime() > since).length;
-  const wait = act.filter(p => p.stage === 'inquiry' && !p.firstResponseAt).length + S.messages.filter(m => m.dir === 'in' && !m.read).length;
+  const wait = act.filter(p => isNewStage(p) && !p.firstResponseAt).length + S.messages.filter(m => m.dir === 'in' && !m.read).length;
   const ok = okItems().length, calls = S.appts.filter(a => a.status === 'confirmed' && a.start.slice(0, 10) === td).sort((a, b) => a.start.localeCompare(b.start));
   const events = act.filter(p => p.bookedAt && p.eventDate === td), tasks = S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due <= td).length;
   const parts = S.invoices.filter(i => i.status !== 'draft' && proj(i.projectId) && proj(i.projectId).status === 'active').flatMap(i => i.schedule.filter(x => !x.paidAt && x.due && x.due <= td)), owed = parts.reduce((t, x) => t + (Number(x.amount) || 0), 0);
@@ -812,7 +828,7 @@ function smartWanted(td) {
   const add = (rule, ref, p, title, due) => out.push({ key: rule + ':' + ref, projectId: p.id, title, due: due || td });
   for (const p of S.projects) {
     if (!ok(p)) continue;
-    if (R.lead_reply.on && p.stage === 'inquiry' && !p.firstResponseAt && since(p.created) >= R.lead_reply.days) add('lead_reply', p.id, p, `Reply to ${who(p)}`);
+    if (R.lead_reply.on && isNewStage(p) && !p.firstResponseAt && since(p.created) >= R.lead_reply.days) add('lead_reply', p.id, p, `Reply to ${who(p)}`);
     if (R.wedding_prep.on && p.bookedAt && p.eventDate && p.eventDate >= td && dayDiff(p.eventDate, td) <= R.wedding_prep.days) add('wedding_prep', p.id, p, `Prepare for ${who(p)}'s event on ${fmtD(p.eventDate)}`, addDays(p.eventDate, -1));
   }
   for (const pr of S.proposals) { const p = proj(pr.projectId); if (R.proposal_wait.on && ok(p) && (pr.status === 'sent' || pr.status === 'viewed') && since(pr.sentAt) >= R.proposal_wait.days) add('proposal_wait', pr.id, p, `Follow up on the proposal for ${who(p)}`); }
@@ -1038,8 +1054,11 @@ function tick(force) {
   // The morning briefing goes out once a day, at 7:30 in the studio's own time zone or the first run after it.
   { const mt = S.settings.meta || (S.settings.meta = {}), nowD = new Date(); if (mt.briefDay !== td && nowD.getHours() * 60 + nowD.getMinutes() >= 450) { mt.briefDay = td; changed = true; if ((S.settings.alerts || {}).brief !== false && nowD.getHours() < 12) { const b = briefing(); if (b) emit('briefing.daily', null, b); } } }
   for (const p of S.projects) {
-    if (p.status === 'active' && p.bookedAt && p.eventDate && p.eventDate < td && stageIdx(p.stage) < stageIdx('editing') && stageIdx('editing') >= 0) { setStage(p, 'editing', { auto: true }); changed = true; }
-    if (p.status === 'active' && p.stage === 'editing' && p.deliverables.length && p.deliverables.every(d => d.done) && stageIdx('delivered') >= 0) { setStage(p, 'delivered', { auto: true }); changed = true; }
+    // After the date, a booked client moves on to the stage that means "in progress", and to "completed" once everything is delivered.
+    // In a pipeline of the owner's own that goes by what its stages mean, and only when it has such a stage.
+    const sp = S.settings.stages.find(x => x.id === p.stage) || {}, has = r => S.settings.stages.some(x => x.only === sp.only && !x.off && x.role === r);
+    if (p.status === 'active' && p.bookedAt && p.eventDate && p.eventDate < td && (sp.only ? sp.role === 'won' && has('active') : stageIdx(p.stage) < stageIdx('editing') && stageIdx('editing') >= 0)) { const was = p.stage; setStage(p, 'editing', { auto: true }); if (p.stage !== was) changed = true; }
+    if (p.status === 'active' && (sp.only ? sp.role === 'active' && has('done') : p.stage === 'editing' && stageIdx('delivered') >= 0) && p.deliverables.length && p.deliverables.every(d => d.done)) { const was = p.stage; setStage(p, 'delivered', { auto: true }); if (p.stage !== was) changed = true; }
   }
   /* repeating invoices: when a copy is due, create it, send it, and move the date forward */
   for (const inv of S.invoices.slice()) {
@@ -1185,7 +1204,7 @@ function moveAppt(a, dateStr, mins, opt = {}) {
   if (!p) return a;
   log(p, 'appt', `${a.title} moved to ${fmtD(dateStr)} at ${hm12(mins)}${opt.by === 'client' ? ' by the client' : ''}`); apptEmail(p, a, 'appt');
   emit('appointment.rescheduled', p, { session: a.title, start: a.start, end: a.end, by: opt.by || 'studio', host: a.hostId || '', location: a.location });
-  if (p.status === 'active' && p.stage === 'noshow') setStage(p, 'consult', { auto: true });
+  if (p.status === 'active' && (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched'].includes(stage(p.stage).role))) setStage(p, 'consult', { auto: true });
   return a;
 }
 /* One reminder email before each call or session. Settings: Scheduler, "Remind clients". */
@@ -1437,6 +1456,7 @@ function clearSamples() {
 }
 function addSampleClients() {
   const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); });
+  const hp0 = typeof homePipe === 'function' ? homePipe() : null;   // where leads start, before the samples arrive
   const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString();
   const noon = ds => new Date(pd(ds).getTime() + 12 * 36e5).toISOString();
   S.settings.meta.sample = true;
@@ -1510,6 +1530,8 @@ function addSampleClients() {
   [[b8.id, 2, 45, 'Timeline planning call'], [b8.id, 6, 30, 'Venue walkthrough notes']].forEach(([pid, d, m, note]) => S.time.push({ id: uid('tm'), projectId: pid, date: addDays(today(), -d), minutes: m, note }));
   S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts)));
   SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
+  // A business that runs on a pipeline of its own gets the samples in that pipeline, each in the stage that means the same.
+  if (hp0 && typeof pipeStageFor === 'function') S.projects.forEach(p => { if (had.projects.has(p.id) || p.pipe) return; const want = p.stage, f1 = S.settings.stages.find(x => x.only === hp0.id && !x.off && x.kind === 'lead' && x.role !== 'lost') || S.settings.stages.find(x => x.only === hp0.id && !x.off); if (!f1) return; p.pipe = hp0.id; p.stage = f1.id; p.stage = pipeStageFor(p, want); S.runs.forEach(r => { if (r.projectId === p.id && r.stageId === want) r.stageId = p.stage; }); });
 }
 
 /* ===== src/ctx-extra.js ===== */
