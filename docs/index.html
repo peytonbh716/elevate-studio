@@ -39,6 +39,7 @@ p{margin:0}button{font:inherit;cursor:pointer}
 .btn.go{border:0;background:var(--grad);color:#0b0c14;padding:14px 24px;box-shadow:0 8px 28px rgba(164,139,255,.32)}
 .btn.go:hover{transform:translateY(-2px);box-shadow:0 12px 34px rgba(164,139,255,.48)}
 .tip{grid-column:2/-1;font-size:15px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-top:8px}
+.tip summary{cursor:pointer}.tip[open] summary{margin-bottom:6px}
 .tip b{color:var(--ink);font-weight:600}
 .after{width:min(100%,600px);text-align:center;color:var(--muted);margin-top:18px}.after b{color:var(--ink);font-weight:600}
 .help{width:min(100%,600px);text-align:center;margin-top:14px;font-size:15px;color:var(--muted)}.help a{color:var(--ink)}
@@ -66,6 +67,7 @@ p{margin:0}button{font:inherit;cursor:pointer}
     <div><h2>Install</h2><p>Connect GitHub when Cloudflare asks, then press Deploy.</p></div>
     <a class="btn go" href="https://deploy.workers.cloudflare.com/?url=https://github.com/peytonbh716/elevate-studio" target="_blank" rel="noopener">Install Elevate</a>
     <p class="tip"><b>See an empty page called "Select a repository"?</b> That happens once, right after you connect GitHub. Come back here and press Install Elevate again.</p>
+    <details class="tip"><summary><b>See a GitHub settings page instead?</b></summary>Your GitHub is already connected to another Cloudflare account. Scroll to the bottom of that page and press <b>Uninstall</b>, then come back here and press Install Elevate again. If you have a website that updates through that connection, or this does not work, make a new GitHub account and use that instead.</details>
   </li>
 </ol>
 <p class="after">When the build says Success, Cloudflare shows your address (it ends in workers.dev). Open it and choose <b>Create your account</b>. Do it right away: the first person to do it is the owner.</p>
