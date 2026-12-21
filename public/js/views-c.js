@@ -475,17 +475,20 @@ const adNorm = v => { let s = String(v == null ? '' : v); try { s = decodeURICom
 const adVals = p => Object.keys(p.tracking || {}).filter(k => !/^(page_url|referrer|fbclid|gclid|msclkid|ttclid)$/.test(k)).map(k => adNorm(p.tracking[k])).filter(Boolean);
 const adFromMeta = p => { const t = p.tracking || {}; return !!t.fbclid || /facebook|instagram|meta|\bfb\b|\big\b/i.test(String(t.utm_source || '') + ' ' + String(t.utm_medium || '')); };
 const adOf = p => { const t = p.tracking || {}; return t.utm_content || t.utm_campaign || ''; };
-function adsRange() { const k = V.f.adsPer || '30', td = today(); return k === 'month' ? [td.slice(0, 8) + '01', td] : [addDays(td, -(Number(k) || 30) + 1), td]; }
+function adsRange() {
+  // The Numbers overview uses the same time frame as its other tiles. Meta keeps about three years of spend.
+  if (V.route === 'numbers') { const [a, b] = periodRange(S.settings.meta.period || 'd30'), lo = addDays(today(), -1090); return [a < lo ? lo : a, addDays(b, -1)]; }
+  const k = V.f.adsPer || '30', td = today(); return k === 'month' ? [td.slice(0, 8) + '01', td] : [addDays(td, -(Number(k) || 30) + 1), td]; }
 const adsOn = () => HOSTED && typeof ME !== 'undefined' && ME && !!(ME.config || {}).metaAds;
 function adsLoad(force) {
   if (!adsOn()) return; const [since, until] = adsRange(), key = since + '|' + until; if (ADS.busy || (!force && ADS.key === key && (ADS.data || ADS.err))) return;
   ADS.busy = true; ADS.key = key; ADS.err = '';
-  api('GET', `/api/ads?since=${since}&until=${until}`).then(j => { ADS.data = j; }).catch(e => { ADS.data = null; ADS.err = e.message || 'Meta could not be reached.'; }).then(() => { ADS.busy = false; if (['ads', 'dashboard'].includes(V.route)) render(); });
+  api('GET', `/api/ads?since=${since}&until=${until}`).then(j => { ADS.data = j; }).catch(e => { ADS.data = null; ADS.err = e.message || 'Meta could not be reached.'; }).then(() => { ADS.busy = false; if (['ads', 'dashboard', 'numbers'].includes(V.route)) render(); });
 }
 /* One row per campaign, ad set or ad, with the leads that came from it and how far they got. */
 function adsRows(by) {
   const [since, until] = adsRange(), inR = p => { const d = dayOf(p.created); return d >= since && d <= until; }, leads = S.projects.filter(inR), used = new Set(), rows = [], spendOn = !!(ADS.data && ADS.key === since + '|' + until);
-  const live = S.appts.filter(a => a.status !== 'cancelled' && a.projectId), withCall = new Set(live.map(a => a.projectId)), took = new Set(live.filter(a => a.outcome === 'showed').map(a => a.projectId));
+  const live = S.appts.filter(a => a.status !== 'cancelled' && a.projectId && salesAppt(a)), withCall = new Set(live.map(a => a.projectId)), took = new Set(live.filter(a => a.outcome === 'showed').map(a => a.projectId));
   const fill = (r, list) => { r.leads = list; r.calls = list.filter(p => withCall.has(p.id)).length; r.taken = list.filter(p => took.has(p.id)).length; const won = list.filter(p => p.bookedAt); r.booked = won.length; r.revenue = won.reduce((s, p) => s + projMoney(p).total, 0); return r; };
   if (spendOn) {
     const g = new Map(); (ADS.data.rows || []).forEach(x => { const id = x[by + '_id'] || x[by], r = g.get(id) || { id, name: x[by] || id, sub: by === 'campaign' ? '' : x.campaign || '', spend: 0, clicks: 0 }; r.spend += Number(x.spend) || 0; r.clicks += Number(x.clicks) || 0; g.set(id, r); });
@@ -503,14 +506,47 @@ VIEWS.ads = () => {
   const cell = (v, d) => `<td class="num">${v == null || v === '' ? '<span class="muted">—</span>' : v}</td>`, per1 = (a, b) => (a != null && b ? adsMoney(a / b) : null);
   const tile = (l, v, n) => `<div class="hs"><span class="hs-l">${l}</span><b class="hs-v">${v}</b>${n ? `<span class="hs-n">${n}</span>` : ''}</div>`;
   return `<div class="page-head"><div><h1>Ads</h1><p>Which ads brought leads, calls and bookings, from your own pipeline.</p></div><div class="row"><select class="inp" style="width:auto" data-chg="ads.per" id="ads-per" aria-label="Time frame">${opts([['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['month', 'This month']], per)}</select>${on ? `<button class="btn" data-act="ads.refresh">${ADS.busy ? 'Loading…' : 'Refresh'}</button>` : ''}</div></div>
-  ${on ? (ADS.err ? `<div class="card"><p class="note">Meta did not send your ad spend: ${esc(ADS.err)}</p></div>` : '') : `<div class="card"><div class="card-head"><h2>Add what each ad cost</h2><button class="btn primary" data-act="ads.connect" id="ads-connect">Connect my ad account</button></div><p class="small">Leads are already matched to ads below from the tracking on each lead. Connect your Meta ad account to add spend, cost per lead and return.</p></div>`}
+  <div class="stack ads-body" id="ads-body">${on ? (ADS.err ? `<div class="card"><p class="note">Meta did not send your ad spend: ${esc(ADS.err)}</p></div>` : '') : `<div class="card"><div class="card-head"><h2>Add what each ad cost</h2><button class="btn primary" data-act="ads.connect" id="ads-connect">Connect my ad account</button></div><p class="small">Leads are already matched to ads below from the tracking on each lead. Connect your Meta ad account to add spend, cost per lead and return.</p></div>`}
   <div class="home-stats" id="ads-tiles">${tile('Ad spend', t.hasSpend ? adsMoney(t.spend) : '—', cur ? 'In ' + esc(cur) : '')}${tile('Leads from ads', t.leads, per1(t.hasSpend ? t.spend : null, t.leads) ? per1(t.spend, t.leads) + ' each' : '')}${tile('Calls booked', t.calls, t.taken + ' happened')}${tile(kw('Booked', 'Closed'), t.booked, per1(t.hasSpend ? t.spend : null, t.booked) ? per1(t.spend, t.booked) + ' each' : '')}${tile('Booked value', money(t.revenue), t.hasSpend && t.spend ? (Math.round(t.revenue / t.spend * 10) / 10) + ' times the spend' : '')}${tile('Profit from ads', t.hasSpend ? money(Math.round(t.revenue - t.spend)) : '—', t.hasSpend ? 'Booked value less spend' : '')}</div>
   <div class="card"><div class="card-head"><h2>By ${by === 'adset' ? 'ad set' : by}</h2><div class="seg" role="group" aria-label="Group by">${ADS_BY.map(x => `<button type="button" class="${by === x[0] ? 'on' : ''}" data-act="ads.by" data-k="${x[0]}">${x[1]}</button>`).join('')}</div></div>
     ${rows.length ? `<div class="table-wrap"><table class="table" id="ads-table"><thead><tr><th>${ADS_BY.find(x => x[0] === by)[1]}</th><th class="num">Spend</th><th class="num">Leads</th><th class="num">Cost per lead</th><th class="num">Calls booked</th><th class="num">Calls taken</th><th class="num">Booked</th><th class="num">Booked value</th><th class="num">Cost per booking</th><th class="num">Return</th></tr></thead><tbody>
       ${rows.map(r => { const open = V.f.adsOpen === r.id; return `<tr class="click" data-act="ads.open" data-id="${esc(r.id)}" aria-expanded="${open}"><td><b>${esc(r.name)}</b>${r.sub ? `<div class="small muted">${esc(r.sub)}</div>` : ''}</td>${cell(r.spend == null ? null : adsMoney(r.spend))}${cell(r.leads.length)}${cell(per1(r.spend, r.leads.length))}${cell(r.calls)}${cell(r.taken)}${cell(r.booked)}${cell(r.revenue ? money(r.revenue) : r.booked ? money(0) : null)}${cell(per1(r.spend, r.booked))}${cell(r.spend ? (Math.round(r.revenue / r.spend * 10) / 10) + 'x' : null)}</tr>${open ? `<tr class="ads-leads"><td colspan="10">${r.leads.length ? r.leads.map(p => `<a class="tag" href="#project-${p.id}" data-act="go" data-to="project-${p.id}">${esc(coupleName(contactOf(p)))} · ${esc(p.status === 'lost' ? 'Lost' : stage(p.stage).name)}</a>`).join(' ') : '<span class="small muted">No leads from this one in this time frame.</span>'}</td></tr>` : ''}`; }).join('')}</tbody></table></div><p class="small muted" style="margin-top:10px">Leads are counted by the day they inquired. Press a row to see who they are.</p>`
     : empty('No leads from ads in this time frame', 'Leads show here when they arrive with ad tracking. See the steps below.')}</div>
   <div class="card"><div class="card-head"><h2>How a lead is matched to an ad</h2></div><ol class="howto"><li>On your lead form, open After submit and press <b>Add the ad tracking set</b>.</li><li>In Meta Ads Manager, open each ad, find <b>URL parameters</b>, and paste this line:</li></ol>
-    <div class="row"><input class="inp" id="ads-utm" readonly value="utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign={{campaign.name}}&amp;utm_term={{adset.name}}&amp;utm_content={{ad.name}}"><button class="btn sm" data-act="copy" data-from="ads-utm">Copy</button></div><p class="small muted" style="margin-top:8px">Meta fills in the names. Each new lead then carries the campaign, ad set and ad it came from, and shows here.</p></div>`;
+    <div class="row"><input class="inp" id="ads-utm" readonly value="utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign={{campaign.name}}&amp;utm_term={{adset.name}}&amp;utm_content={{ad.name}}"><button class="btn sm" data-act="copy" data-from="ads-utm">Copy</button></div><p class="small muted" style="margin-top:8px">Meta fills in the names. Each new lead then carries the campaign, ad set and ad it came from, and shows here.</p></div></div>`;
+};
+/* Numbers, Overview: how leads turn into calls and sales, and what the ads that brought them cost. One time frame for all of it.
+   The sales rates are salesStats (the same figures as Reports and Home); the funnel follows the leads that came in during the time frame. */
+VIEWS.numbers = () => {
+  const k = S.settings.meta.period || 'd30', s = salesStats(k), pc = v => (v == null ? '—' : v + '%'), app = kw('Inquiries', 'Applications'), one = kw('inquiry', 'application'), sale = kw('booking', 'sale'), won = kw('Booked', 'Closed');
+  const tile = (key, label, big, note) => `<div class="kpi" data-kpi="${key}"><span>${label}</span><b>${big}</b><em class="muted">${note || ''}</em></div>`;
+  // The funnel counts a lead once at each step, by its bookings in the scheduler or by what its stages say, whichever shows more.
+  const [a, b] = periodRange(k), inR = p => { const d = dayOf(p.created); return d >= a && d < b; }, mine = S.projects.filter(inR), live = S.appts.filter(x => x.status !== 'cancelled' && x.projectId && salesAppt(x)), met = new Set(live.map(x => x.projectId)), showed = new Set(live.filter(x => x.outcome === 'showed').map(x => x.projectId)), f = { leads: mine.length, booked: 0, taken: 0, won: 0 };
+  mine.forEach(p => { const c = leadCall(p, met), won = !!p.bookedAt || c.won, took = showed.has(p.id) || c.took; if (c.call || took || won && met.has(p.id)) f.booked++; if (took) f.taken++; if (won) f.won++; });
+  const of = n => (f.leads ? Math.round(n / f.leads * 100) + '% of ' + app.toLowerCase() : '');
+  adsLoad(); const on = adsOn(), t = adsTotals(adsRows('campaign')), sp = t.hasSpend ? t.spend : null, per = n => (sp != null && n ? adsMoney(sp / n) : '—'), cur = ADS.data && ADS.data.currency && ADS.data.currency !== (S.settings.currency || 'USD') ? ADS.data.currency : '';
+  return `<div class="page-head"><div><h1>Numbers</h1><p>How leads turn into calls and ${sale}s, and what your ads cost.</p></div><div class="row"><select class="inp" style="width:auto" data-chg="stats.period" id="num-period" aria-label="Time frame">${opts(PERIODS, k)}</select></div></div>
+  <div class="stack num-body" id="num-body">
+  <div><h2 class="num-h">Sales</h2><div class="kpis" id="num-sales">
+    ${tile('apps', app, s.leads, '')}
+    ${tile('app-call', one[0].toUpperCase() + one.slice(1) + ' to call booked', pc(s.callRate), s.leads ? `${s.called} of ${s.leads} booked a call` : '')}
+    ${tile('show', 'Show rate', pc(s.showRate), s.unmarked ? `<a href="#scheduler" data-act="go" data-to="scheduler">${s.unmarked} call${s.unmarked === 1 ? '' : 's'} not marked yet</a>` : s.marked ? `${s.showed} of ${s.marked} calls` : 'No calls yet')}
+    ${tile('close', 'Close rate', pc(s.closeRate), s.showed ? `${s.closed} of ${s.showed} calls that happened` : '')}
+    ${tile('app-won', one[0].toUpperCase() + one.slice(1) + ' to ' + won.toLowerCase(), pc(s.leadRate), s.leads ? `${s.won} of ${s.leads}` : '')}
+    ${tile('sales', won, s.booked, s.booked ? money(s.value) + ' · average ' + money(Math.round(s.value / s.booked)) : '')}
+    ${tile('cash', 'Cash collected', money(s.cash), '')}
+  </div></div>
+  <div class="card funnel" id="num-funnel"><div class="card-head"><h2>Where leads stop</h2><span class="small muted">Of the ${f.leads} that came in during this time</span></div>${f.leads ? hbars([[app, f.leads, ''], ['Booked a call', f.booked, of(f.booked)], ['Call happened', f.taken, of(f.taken)], [won, f.won, of(f.won)]]) : '<p class="small muted">No leads came in during this time frame.</p>'}</div>
+  <div><div class="row between"><h2 class="num-h">Ads</h2>${on ? '<a href="#ads" data-act="go" data-to="ads" class="small">See every ad</a>' : ''}</div>
+  ${on ? (ADS.err ? `<div class="card" style="margin-bottom:12px"><p class="note">Meta did not send your ad spend: ${esc(ADS.err)}</p></div>` : '') : `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>Add what your ads cost</h2><button class="btn primary" data-act="ads.connect" id="num-connect">Connect my ad account</button></div><p class="small">Leads are already matched to your ads from the tracking on each lead. Connect your Meta ad account to see spend, cost per ${one}, cost per call, cost per ${sale} and return.</p></div>`}
+  <div class="kpis" id="num-ads">
+    ${tile('spend', 'Ad spend', sp != null ? adsMoney(sp) : ADS.busy ? 'Loading…' : '—', cur ? 'In ' + esc(cur) : '')}
+    ${tile('cpa', 'Cost per ' + one, per(t.leads), `${t.leads} from ads`)}
+    ${tile('cpc', 'Cost per call', per(t.calls), `${t.calls} booked, ${t.taken} happened`)}
+    ${tile('cps', 'Cost per ' + sale, per(t.booked), `${t.booked} from ads`)}
+    ${tile('roas', 'Return on ad spend', sp ? (Math.round(t.revenue / sp * 100) / 100) + 'x' : '—', sp != null ? money(t.revenue) + ' booked from ' + adsMoney(sp) : money(t.revenue) + ' booked from ads')}
+    ${tile('adprofit', 'Profit from ads', sp != null ? money(Math.round(t.revenue - sp)) : '—', sp != null ? 'Booked value less spend' : '')}
+  </div></div></div>`;
 };
 CHG['ads.per'] = v => { V.f.adsPer = v; V.f.adsOpen = ''; render(); };
 ACT['ads.by'] = d => { V.f.adsBy = d.k; V.f.adsOpen = ''; render(); };

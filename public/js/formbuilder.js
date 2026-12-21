@@ -13,7 +13,7 @@ const fbTypeName = t => (CF_TYPES.find(x => x[0] === t) || [t, t])[1];
 /* ---------- list ---------- */
 VIEWS.forms = () => `<div class="page-head"><div><h1>Forms</h1><p>Build any form and call it what you like. It can bring new leads into your pipeline, or collect answers from people you already work with.</p></div><div class="row"><button class="btn primary" data-act="form.new" id="form-new">New form</button></div></div>
   <div class="stack tight" style="max-width:860px">${S.forms.map(f => { const n = S.formSends.filter(x => x.formId === f.id && x.status === 'submitted').length, q = f.fields.filter(x => !CF_LAYOUT.includes(x.type) && x.type !== 'hidden').length, url = HOSTED && f.kind === 'lead' && f.token ? PORTAL_BASE + '/f/' + f.token : '';
-    return `<div class="card frow" data-form-row="${f.id}"><div class="grow"><b>${esc(f.name)}</b><div class="small muted">${f.kind === 'lead' ? 'Adds new leads' : 'For people you already work with'} · ${q} question${q === 1 ? '' : 's'} · ${n} response${n === 1 ? '' : 's'}</div></div>${url ? `<button class="btn sm ghost" data-act="copy" data-text="${esc(url)}">Copy link</button><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">Open</a>` : f.kind === 'lead' ? `<button class="btn sm ghost" data-act="form.public" data-id="${f.id}">Test</button>` : ''}<button class="btn sm" data-act="form.edit" data-id="${f.id}">Edit</button></div>`; }).join('')}</div>
+    return `<div class="card frow" data-form-row="${f.id}"><div class="grow"><b>${esc(f.name)}</b><div class="small muted">${f.kind === 'lead' ? 'Adds new leads' : 'For people you already work with'} · ${q} question${q === 1 ? '' : 's'} · ${n} response${n === 1 ? '' : 's'}</div></div>${url ? `<button class="btn sm ghost" data-act="copy" data-text="${esc(url)}">Copy link</button><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">Open</a>` : f.kind === 'lead' ? `<button class="btn sm ghost" data-act="form.public" data-id="${f.id}">Test</button>` : ''}${f.kind === 'lead' && f.token && HOSTED ? `<button class="btn sm ghost" data-act="form.results" data-id="${f.id}">Results</button>` : ''}<button class="btn sm" data-act="form.edit" data-id="${f.id}">Edit</button></div>`; }).join('')}</div>
   ${HOSTED ? '' : '<div class="note" style="margin-top:14px">This preview runs inside Claude, so a form has no public link here. In the Cloudflare version every form that adds leads gets a share link and a code snippet to embed it on your website.</div>'}`;
 // A new inquiry form starts from one of three ready forms, so nobody faces an empty page.
 // A new form starts from a ready one, so nobody faces an empty page. Which ones are offered first depends on the kind of business;
@@ -41,6 +41,7 @@ ACT['form.new'] = d => {
 };
 function fbOpen(id) { const f = S.forms.find(x => x.id === id); if (!f) return go('forms'); FB = clone(f); FB.style = FB.style || {}; FB.fields = FB.fields || []; FB.booking = FB.booking || {}; FB.metaRules = FB.metaRules || []; FB.rules = FB.rules || []; FB.spam = Object.assign({ dup: true, check: true }, FB.spam || {}); FBX = { sel: null, dirty: false, open: {}, view: 'build', mode: 'edit', step: 0 }; go('form-edit'); }
 ACT['form.edit'] = d => fbOpen(d.id);
+ACT['form.results'] = d => { fbOpen(d.id); if (FB) { FBX.view = 'stats'; fbStatsLoad(true); render(); } };
 
 /* ---------- builder ---------- */
 const fbIn = (label, path, val, o = {}) => `<label class="field ${o.full ? 'full' : ''}"><span>${esc(label)}</span><input data-fb="${path}" id="fb-${path.replace(/\./g, '-')}" type="${o.type || 'text'}" value="${esc(val == null ? '' : val)}" ${o.attrs || ''}>${o.help ? `<small>${esc(o.help)}</small>` : ''}</label>`;
@@ -344,15 +345,45 @@ const fbStepCount = () => cfSteps(FB).reduce((n, g) => n + g.length, 0);
 const fbHasPath = () => cfPages(FB).length > 1 || (FB.rules || []).length > 0 || FB.fields.some(f => (f.logic || []).length);
 VIEWS['form-edit'] = () => {
   if (!FB) { setTimeout(() => go('forms'), 0); return ''; }
-  const lead = FB.kind === 'lead', map = lead && FBX.view === 'map', steps = FB.flow === 'steps', trying = FBX.mode === 'try';
+  const lead = FB.kind === 'lead', stats = lead && FBX.view === 'stats', map = lead && FBX.view === 'map', steps = FB.flow === 'steps', trying = FBX.mode === 'try';
   const seg = (act, list, cur) => `<div class="seg">${list.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
   return `<div class="fb-top"><a href="#forms" data-act="fb.back" class="back">‹ Forms</a><input data-fb="name" id="fb-name" class="inp" aria-label="Form name" title="Form name" value="${esc(FB.name)}">
     <span class="small muted" id="fb-dirty">${FBX.dirty ? 'Unsaved changes' : 'Saved'}</span><button class="btn primary" data-act="fb.save">Save form</button></div>
   <div class="fb fbx"><div class="fb-side">${fbSideHTML()}</div>
-    <div class="fb-main"><div class="fb-pv-head">${map ? '<button type="button" class="btn sm" data-act="fb.view" data-v="build">‹ Back to the form</button><span class="small muted">Where people go, based on their answers</span>' : `<span class="small muted">${trying ? 'Preview. Nothing is sent or saved here.' : 'Click a question to change it. Drag its dots to move it.'}</span>
-      <div class="row fbx-tools">${steps && !trying ? `<div class="fbx-stepnav"><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="-1" aria-label="Previous question">‹</button><span class="small" id="fb-step-n"></span><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="1" aria-label="Next question">›</button></div>` : ''}${trying ? seg('fb.size', [['', 'Desktop'], ['1', 'Phone']], FBX.phone ? '1' : '') : ''}${trying ? '<button type="button" class="btn sm ghost" data-act="fb.mode" data-v="try">Start over</button>' : ''}${lead && !trying && fbHasPath() ? '<button type="button" class="btn sm ghost" data-act="fb.view" data-v="map">See the path</button>' : ''}<button type="button" class="btn sm${trying ? ' primary' : ''}" data-act="fb.mode" data-v="${trying ? 'edit' : 'try'}">${trying ? 'Back to editing' : 'Preview'}</button></div>`}</div>
-      ${map ? `<div class="fb-pv fbx-canvas fbm-wrap">${fbMapHTML()}</div>` : `<div class="fb-pv fbx-canvas ${trying && FBX.phone ? 'phone' : ''}"><div id="fb-preview"></div></div>`}</div></div>`;
+    <div class="fb-main"><div class="fb-pv-head">${stats ? `<button type="button" class="btn sm" data-act="fb.view" data-v="build">‹ Back to the form</button><span class="small muted">How far people get through this form</span><div class="row fbx-tools">${seg('fb.statsDays', [['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['365', 'A year']], String(FBX.statsDays || 30))}</div>` : map ? '<button type="button" class="btn sm" data-act="fb.view" data-v="build">‹ Back to the form</button><span class="small muted">Where people go, based on their answers</span>' : `<span class="small muted">${trying ? 'Preview. Nothing is sent or saved here.' : 'Click a question to change it. Drag its dots to move it.'}</span>
+      <div class="row fbx-tools">${steps && !trying ? `<div class="fbx-stepnav"><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="-1" aria-label="Previous question">‹</button><span class="small" id="fb-step-n"></span><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="1" aria-label="Next question">›</button></div>` : ''}${trying ? seg('fb.size', [['', 'Desktop'], ['1', 'Phone']], FBX.phone ? '1' : '') : ''}${trying ? '<button type="button" class="btn sm ghost" data-act="fb.mode" data-v="try">Start over</button>' : ''}${lead && !trying && fbHasPath() ? '<button type="button" class="btn sm ghost" data-act="fb.view" data-v="map">See the path</button>' : ''}${lead && !trying && FB.token && HOSTED ? '<button type="button" class="btn sm ghost" data-act="fb.view" data-v="stats" id="fb-results">Results</button>' : ''}<button type="button" class="btn sm${trying ? ' primary' : ''}" data-act="fb.mode" data-v="${trying ? 'edit' : 'try'}">${trying ? 'Back to editing' : 'Preview'}</button></div>`}</div>
+      ${stats ? `<div class="fb-pv fbx-canvas fbs-wrap">${fbStatsHTML()}</div>` : map ? `<div class="fb-pv fbx-canvas fbm-wrap">${fbMapHTML()}</div>` : `<div class="fb-pv fbx-canvas ${trying && FBX.phone ? 'phone' : ''}"><div id="fb-preview"></div></div>`}</div></div>`;
 };
+/* ---------- Results: how far people get ----------
+   The public form counts, per day, how often it was opened, started and sent, and how many people answered each question
+   (form_stats in src/worker.js; counts only). This page turns that into one bar per question and names the biggest drop. */
+let FBS = { key: '', data: null, err: '', busy: false };
+function fbStatsLoad(force) {
+  if (!FB || !FB.token || !HOSTED) return; const days = Number(FBX.statsDays) || 30, key = FB.token + '|' + days; if (FBS.busy || (!force && FBS.key === key && (FBS.data || FBS.err))) return;
+  FBS = { key, data: null, err: '', busy: true };
+  api('GET', `/api/formstats?token=${encodeURIComponent(FB.token)}&days=${days}`).then(j => { FBS.data = j; }).catch(e => { FBS.err = e.message || 'The results could not be loaded.'; }).then(() => { FBS.busy = false; if (FB && FBX.view === 'stats') render(); });
+}
+ACT['fb.statsDays'] = d => { FBX.statsDays = Number(d.v) || 30; fbStatsLoad(); render(); };
+// One row per question someone can answer, in the order people meet them. "left" is how many of the people who started did not answer it.
+function fbStatsRows(d) {
+  const qs = FB.fields.filter(f => !CF_LAYOUT.includes(f.type) && f.type !== 'hidden'), start = Math.max(d.start, ...qs.map(f => d.q[f.id] || 0), d.done), rows = []; let prev = start;
+  qs.forEach((f, i) => { const n = d.q[f.id] || 0, drop = Math.max(0, prev - n); rows.push({ id: f.id, n: i + 1, label: f.label || 'Question ' + (i + 1), got: n, pct: start ? Math.round(n / start * 100) : 0, drop, dropPct: prev ? Math.round(drop / prev * 100) : 0, optional: !f.required }); if (n < prev) prev = n; });
+  const worst = rows.filter(r => r.drop > 0).sort((a, b) => b.drop - a.drop || a.n - b.n)[0] || null;
+  return { rows, start, worst, sendDrop: Math.max(0, prev - d.done), sendPct: prev ? Math.round(Math.max(0, prev - d.done) / prev * 100) : 0 };
+}
+function fbStatsHTML() {
+  const d = FBS.data, pc = (a, b) => (b ? Math.round(a / b * 100) + '%' : '—'), tile = (id, l, v, n) => `<div class="fbs-tile" id="${id}"><span>${l}</span><b>${v}</b><em>${n || ''}</em></div>`;
+  if (FBS.err) return `<div class="fbs"><p class="note">${esc(FBS.err)}</p></div>`;
+  if (!d) return '<div class="fbs"><p class="small muted">Loading the results…</p></div>';
+  const r = fbStatsRows(d), any = d.view || r.start || d.done;
+  if (!any) return `<div class="fbs">${empty('No visits counted yet', d.first ? 'Nobody opened this form in this time frame. Try a longer one.' : 'Counting starts the first time someone opens the live form. Share its link or put it on your site, then check back.')}</div>`;
+  const top = r.worst && r.worst.drop >= r.sendDrop ? `<p class="fbs-call" id="fbs-worst"><b>Biggest drop: question ${r.worst.n}.</b> ${r.worst.drop} of the ${r.worst.drop + r.worst.got} people who reached “${esc(r.worst.label)}” stopped there (${r.worst.dropPct}%).${r.worst.optional ? ' It is not required, so some of them may have skipped it and kept going.' : ''}</p>` : r.sendDrop ? `<p class="fbs-call" id="fbs-worst"><b>Biggest drop: the Send button.</b> ${r.sendDrop} people answered the last question and did not send the form (${r.sendPct}%).</p>` : '';
+  return `<div class="fbs"><div class="fbs-tiles">${tile('fbs-view', 'Opened', d.view, '')}${tile('fbs-start', 'Started', r.start, d.view ? pc(r.start, d.view) + ' of those who opened it' : '')}${tile('fbs-done', 'Sent', d.done, r.start ? pc(d.done, r.start) + ' of those who started' : '')}</div>
+    ${top}
+    <div class="fbs-list" id="fbs-list">${r.rows.map(x => `<div class="fbs-row${r.worst && r.worst.id === x.id && r.worst.drop >= r.sendDrop ? ' worst' : ''}" data-q="${esc(x.id)}"><div class="fbs-q"><span class="fbs-n">${x.n}</span><span class="fbs-l">${esc(x.label)}</span></div><div class="fbs-bar"><i style="width:${x.pct}%"></i></div><div class="fbs-nums"><b>${x.pct}%</b><span>${x.got} answered</span>${x.drop ? `<em>${x.drop} left here</em>` : '<em class="ok">No one left</em>'}</div></div>`).join('')}
+      <div class="fbs-row send${top && !(r.worst && r.worst.drop >= r.sendDrop) ? ' worst' : ''}"><div class="fbs-q"><span class="fbs-n">✓</span><span class="fbs-l">Sent the form</span></div><div class="fbs-bar"><i style="width:${r.start ? Math.round(d.done / r.start * 100) : 0}%"></i></div><div class="fbs-nums"><b>${pc(d.done, r.start)}</b><span>${d.done} sent</span>${r.sendDrop ? `<em>${r.sendDrop} left here</em>` : '<em class="ok">No one left</em>'}</div></div></div>
+    <p class="small muted" style="margin-top:14px">Each bar is the share of people who started the form and answered that question. ${d.first ? 'Counting began on ' + esc(fmtD(d.first)) + '.' : ''} Only counts are kept, never who it was. A question a rule skips, or one that is not required, shows fewer answers without anyone leaving.</p></div>`;
+}
 /* ---------- the live preview: click text to edit it, drag fields to move them ---------- */
 const FBX_CSS = `.cf-pick{position:relative}
 [data-ed]{cursor:text}[data-ed],[data-ed]:focus,[data-ed]:focus-visible{outline:0!important;box-shadow:none!important}span[data-ed]{display:inline-block;min-width:1.5em;text-decoration:inherit}
@@ -526,7 +557,7 @@ function fbMapLines() {
     if (y2 < y1 + 2 * r) return '';
     return `<path class="${l.kind}" d="M${x1} ${y1} H${gx - r} Q${gx} ${y1} ${gx} ${y1 + r} V${y2 - r} Q${gx} ${y2} ${gx - r} ${y2} H${x2}" marker-end="url(#fbm-a-${l.kind})"/>`; }).join('');
 }
-ACT['fb.view'] = d => { FBX.view = d.v === 'map' ? 'map' : 'build'; render(); };
+ACT['fb.view'] = d => { FBX.view = d.v === 'map' ? 'map' : d.v === 'stats' ? 'stats' : 'build'; if (FBX.view === 'stats') fbStatsLoad(); render(); };
 ACT['fb.mode'] = d => { FBX.mode = d.v === 'try' ? 'try' : 'edit'; render(); };
 ACT['fb.step'] = d => { FBX.step = Math.max(0, Math.min((FBX.step || 0) + Number(d.dir), fbStepCount() - 1)); fbPreview(); };
 // Open a set of sections on the left and bring the first into view.

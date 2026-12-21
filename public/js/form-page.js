@@ -26,8 +26,16 @@
     if (d.crmFormHost) hosted = true;
     if (typeof d.crmFormBooked === 'boolean' && waiting) { var w = waiting; waiting = null; w(d.crmFormBooked); }
   });
+  /* Results for the studio: this page tells the server that the form was opened, that someone started it, and which questions got
+     an answer. Only those counts are sent, never an answer, and each is sent once per visit. */
+  var seen = {}, queue = [], timer = 0;
+  var send = function (last) { if (!queue.length) return; var body = JSON.stringify({ ev: queue.splice(0) }); try { fetch(url + '/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { }); } catch (e) { /* counting never gets in the way of the form */ } };
+  var mark = function (k) { if (seen[k]) return; seen[k] = 1; queue.push(k); clearTimeout(timer); timer = setTimeout(send, 1500); };
+  var touched = function (e) { var el = (e.composedPath && e.composedPath()[0]) || e.target; if (!el || !el.name || String(el.name).indexOf('a_') !== 0) return; var has = el.type === 'checkbox' || el.type === 'radio' ? el.checked : String(el.value || '').trim() !== ''; mark('start'); if (has) mark('q:' + String(el.name).slice(2)); };
+  root.addEventListener('input', touched, true); root.addEventListener('change', touched, true);
+  window.addEventListener('pagehide', function () { send(true); });
   call('GET').then(function (r) {
-    var form = r.form; document.title = form.name + ' · ' + r.studio;
+    var form = r.form; mark('view'); document.title = form.name + ' · ' + r.studio;
     var bk = form.booking && form.booking.when ? form.booking : null;
     // Opened by its own link, a form with a calendar step moves to the page that can show both.
     if (bk && !framed) { location.replace('/q/' + encodeURIComponent(KEY) + location.search); return; }
@@ -46,7 +54,7 @@
         try { document.dispatchEvent(new CustomEvent('crm:form-submitted', { detail: { form: form.name, answers: answers } })); } catch (e) { /* the studio's own code failed; the lead is already saved */ }
       },
       // A rule's own message stays up for 4 seconds, long enough to read, before they are sent on.
-      onDone: function (answers, res) { var to = cfUrl(res.redirect || form.redirect); if (!to) return; if (res.note) setTimeout(function () { leave(to); }, 4000); else leave(to); },
+      onDone: function (answers, res) { send(true); var to = cfUrl(res.redirect || form.redirect); if (!to) return; if (res.note) setTimeout(function () { leave(to); }, 4000); else leave(to); },
       // The form ended early for these answers: nothing was sent. A rule may send them to another page.
       onEnd: function (answers, end) { if (end && cfUrl(end.url)) leave(cfUrl(end.url)); }
     });

@@ -37,7 +37,7 @@ function periodRange(k) {
 function salesStats(k) {
   const [from, to] = periodRange(k), inP = iso => { const x = dayOf(iso); return x >= from && x < to; }, td = today(), pct = (a, b) => (b ? Math.round(a / b * 100) : null);
   const leads = S.projects.filter(p => inP(p.created)), booked = S.projects.filter(p => p.bookedAt && inP(p.bookedAt));
-  const live = S.appts.filter(a => a.status !== 'cancelled'), calls = live.filter(a => inP(a.start)), past = calls.filter(a => a.outcome || a.start.slice(0, 10) < td), cancelled = S.appts.filter(a => a.status === 'cancelled' && inP(a.start)).length;
+  const live = S.appts.filter(a => a.status !== 'cancelled' && salesAppt(a)), calls = live.filter(a => inP(a.start)), past = calls.filter(a => a.outcome || a.start.slice(0, 10) < td), cancelled = S.appts.filter(a => a.status === 'cancelled' && salesAppt(a) && inP(a.start)).length;
   const showed = past.filter(a => a.outcome === 'showed'), marked = past.filter(a => a.outcome === 'showed' || a.outcome === 'noshow').length + cancelled, withCall = new Set(live.filter(a => a.projectId).map(a => a.projectId));
   // Calls that never went through the scheduler (booked elsewhere before an import, or a card moved by hand) count too, by what the stages say.
   const sc = stageCalls(), scAll = new Set(sc.map(x => x.projectId)), scIn = sc.filter(x => inP(x.start)), scShow = scIn.filter(x => x.outcome === 'showed'), scMark = scIn.filter(x => x.outcome).length;
