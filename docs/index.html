@@ -58,9 +58,10 @@ p{margin:0}button{font:inherit;cursor:pointer}
 .nav button{padding:13px 22px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-weight:600}
 .nav button:hover{border-color:var(--b)}.nav .next{background:var(--ink);color:#0b0c14;border-color:var(--ink);margin-left:auto}
 .nav [hidden]{display:none}
-.video{width:min(100%,560px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px dashed var(--line);background:var(--panel);display:grid;place-items:center;text-align:center;padding:16px;color:var(--muted);font-size:16px}
+.video{display:block;width:min(100%,560px);margin-bottom:16px;aspect-ratio:16/9;border-radius:18px;border:1px solid var(--line);background:#000}
+.help{width:min(100%,560px);text-align:center;margin-top:18px;font-size:15px;color:var(--muted)}.help a{color:var(--ink)}
 </style>
-<div class="video" id="vid">The setup video goes here once it is recorded.</div>
+<video class="video" id="vid" controls playsinline preload="metadata" poster="install.jpg" src="install.mp4"></video>
 <main class="card" aria-live="polite">
   <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
@@ -68,20 +69,20 @@ p{margin:0}button{font:inherit;cursor:pointer}
     <span class="count">Step 1 of 4</span>
     <h2>Press this button</h2>
     <p>Cloudflare opens in a new tab. Come back here for step 2.</p>
-    <div class="pic"><a class="go" id="deploy" href="#" target="_blank" rel="noopener" aria-disabled="true">Install Elevate</a><span class="note" id="draft-note">Draft page. The button turns on after the test install.</span></div>
+    <div class="pic"><a class="go" id="deploy" href="https://deploy.workers.cloudflare.com/?url=https://github.com/peytonbh716/elevate-studio" target="_blank" rel="noopener">Install Elevate</a><span class="note">You need a Cloudflare account and a GitHub account. Both are free.</span></div>
   </section>
 
   <section class="step" data-n="2">
     <span class="count">Step 2 of 4</span>
-    <h2>Sign in to Cloudflare and GitHub</h2>
-    <p>Both are free. No account yet? Choose Sign up. Say yes when Cloudflare asks to connect GitHub.</p>
+    <h2>Sign in to Cloudflare and connect GitHub</h2>
+    <p>Both are free. No account yet? Choose Sign up. Then, on Cloudflare's form, open "Git account" and connect your GitHub.</p>
     <div class="pic" aria-hidden="true"><div class="acct"><span>Cloudflare</span><em>Signed in</em></div><div class="acct"><span>GitHub</span><em>Connected</em></div></div>
   </section>
 
   <section class="step" data-n="3">
     <span class="count">Step 3 of 4</span>
     <h2>Press Deploy and wait</h2>
-    <p>Leave every box as it is. In about 3 minutes Cloudflare shows your address.</p>
+    <p>Leave every other box as it is. In a few minutes Cloudflare shows your address.</p>
     <div class="pic" aria-hidden="true"><div class="prog"><i></i></div><div class="addr">your-studio.workers.dev</div></div>
   </section>
 
@@ -97,13 +98,14 @@ p{margin:0}button{font:inherit;cursor:pointer}
     <h2>You are in</h2>
     <ul class="list">
       <li><span><b>Follow the Setup checklist</b> on your Home page.</span></li>
-      <li><span><b>Turn on 2-step sign-in.</b> It is the last item on that checklist.</span></li>
-      <li><span><b>Updates install themselves</b> overnight. Your data stays put.</span></li>
+      <li><span><b>Turn on 2-step sign-in.</b> It is on that checklist.</span></li>
+      <li><span><b>Turn on automatic updates.</b> One button, also on that checklist. New versions then install overnight.</span></li>
     </ul>
   </section>
 
   <div class="nav"><button type="button" id="back">Back</button><button type="button" class="next" id="next">Next</button></div>
 </main>
+<p class="help">Stuck on a step? <a href="report.html">Tell us what happened</a>.</p>
 
 
 <script>
