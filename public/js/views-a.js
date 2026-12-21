@@ -128,21 +128,23 @@ function hbars(rows, fmt = v => v) {
 function startSteps() {
   const s = S.settings, cfg = HOSTED && typeof ME !== 'undefined' && ME.config ? ME.config : {};
   // In the order a new studio needs them: prices first (proposals use them), then the two connections, then where leads come from.
-  const other = s.studio.kind === 'other', auto = S.workflows.some(w => w.active && w.trigger && w.trigger.type === 'lead_created');
-  // A step is ticked when the thing is really done, never just because its page was opened.
+  const other = s.studio.kind === 'other';
+  // Short on purpose: only what a studio needs before clients can use it. No time estimates. A step is ticked when the thing is
+  // really done, never just because its page was opened.
   return [
-    { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'About 5 minutes. The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
-    { text: 'Connect your email', note: 'About 5 minutes. Until then nothing is emailed to clients.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
-    { text: 'Set up card payments', note: 'About 10 minutes. Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
+    { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
+    { text: 'Connect your email', note: 'Until then nothing is emailed to clients.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
+    { text: 'Set up card payments', note: 'Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
     { text: 'Put a form on your website', note: 'New leads then land in your pipeline by themselves.', done: !!s.meta.formShared || S.projects.some(p => !p.sample && !p.imp && /form/i.test(p.source || '')), btn: 'Open', act: 'start.form' },
-    { text: 'Switch on your automatic reply', note: 'Every new lead gets your first email right away. It is off until you say so.', done: auto, btn: 'Open', act: 'start.auto' },
-    { text: 'Add your first lead', note: 'Or try it with yourself as the client.', done: S.projects.some(p => !p.sample), btn: 'New lead', act: 'lead.new' },
     { text: 'Bring your clients over from your old CRM', note: 'Starting fresh? Press Skip.', done: (s.meta.imports || []).length > 0 || !!s.meta.impSkip || S.projects.some(p => p.imp), btn: 'Import', act: 'start.imp', skip: 'impSkip' },
-    { text: 'Choose your look', note: 'You start on Neon, light. Change it whenever you like.', done: !!s.meta.lookPicked, btn: 'Choose', act: 'set.theme' }
-  ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : [])
+    { text: 'Add Elevate to your phone as an app', note: 'It opens from your home screen like any other app.', done: !!s.meta.appAdded || !!s.meta.appSkip || asApp(), btn: 'Show me', act: 'start.phone', skip: 'appSkip' }
+  ]
     // A one-click copy starts without its nightly update job (Cloudflare cannot copy it in). Only the owner can add it.
-    .concat(HOSTED && typeof ME !== 'undefined' && ME.user && ME.user.role === 'owner' && ME.git && ME.git.copy ? [{ text: 'Turn on automatic updates', note: 'One button, about 1 minute. New versions then install by themselves.', done: !!ME.git.on, btn: 'Open', act: 'start.updates' }] : []);
+    .concat(HOSTED && typeof ME !== 'undefined' && ME.user && ME.user.role === 'owner' && ME.git && ME.git.copy ? [{ text: 'Turn on automatic updates', note: 'New versions then install by themselves.', done: !!ME.git.on, btn: 'Open', act: 'start.updates' }] : []);
 }
+// Opened from the phone's home screen icon, not from a browser tab.
+const asApp = () => typeof window !== 'undefined' && !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || (typeof navigator !== 'undefined' && navigator.standalone));
+ACT['start.phone'] = () => { if (typeof ACT['help.open'] === 'function') ACT['help.open']({ id: 'phone' }); };
 ACT['start.updates'] = () => go('status');
 ACT['proj.nextOff'] = d => { const p = proj(d.id); p.nextOff = nextStep(p)[0]; commit(); };
 ACT['pipe.stagesOld'] = () => { go('pipeline'); };
@@ -169,11 +171,12 @@ VIEWS.dashboard = () => {
   const m = metrics(), att = attention(), td = today(), hr = new Date().getHours(), who = first(S.settings.studio.owner);
   const next = activeProjects().filter(p => p.bookedAt && p.eventDate >= td).sort((a, b) => a.eventDate.localeCompare(b.eventDate)).slice(0, 4);
   const appts = S.appts.filter(a => a.status === 'confirmed' && a.start.slice(0, 10) >= td).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 3);
+  if (asApp() && !S.settings.meta.appAdded && typeof document !== 'undefined') setTimeout(() => { if (S.settings.meta.appAdded) return; S.settings.meta.appAdded = true; commit(); }, 300);   // once it has been opened as an app, that step stays ticked on every device
   const steps = startSteps(), left = steps.filter(x => !x.done).length;
   if (steps.length && !left && !S.settings.meta.setupCheered && !S.settings.meta.startHide && typeof document !== 'undefined') setTimeout(() => { if (S.settings.meta.setupCheered) return; S.settings.meta.setupCheered = true; toast('Setup is finished. Elevate is ready for your clients.'); commit(); }, 400);
   const mine = !HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner';
   const start = mine && !S.settings.meta.startHide && left ? `<div class="card start" data-dash="setup" data-more><div class="card-head"><div class="row" style="gap:10px"><svg class="ring" viewBox="0 0 36 36" width="34" height="34" role="img" aria-label="${steps.length - left} of ${steps.length} done"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line-2)" stroke-width="4"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${Math.round((steps.length - left) / steps.length * 94.2)} 94.2" transform="rotate(-90 18 18)"/></svg><h2>Setup checklist</h2></div><button class="btn sm ghost" data-act="start.hide">Hide</button></div>
-    <p class="small muted" style="margin-bottom:8px">${left} step${left === 1 ? '' : 's'} left. Do them in any order.</p>
+    <p class="small muted" style="margin-bottom:8px">${left} step${left === 1 ? '' : 's'} left. Any order.</p>
     <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `${x.skip ? `<button class="btn sm ghost" data-act="start.skip" data-k="${x.skip}">Skip</button>` : ''}<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button>
     <p class="small muted start-foot">${HOSTED && !S.projects.length ? 'Want to look around first? <button class="linkish" data-act="data.loadSample">Load sample clients</button>. You can remove them at any time. ' : ''}Stuck on a step? Your Claude or ChatGPT can do most of these with you. <a href="#connections" data-act="go" data-to="connections">Connect one</a>.</p></div>` : '';
   // The top of Home: a greeting with one plain line about today, the last six months of bookings, and four numbers.
