@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.65.0";
+export const VERSION = "2.65.1";
 // The email markup from core.js, on its own, for sendOne in worker.js.
 
 /* Email text carries a little markup, so one string works as plain text and as a designed email:

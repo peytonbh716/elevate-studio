@@ -982,10 +982,21 @@ app.get('/api/me', auth, wrap(async (req, res) => res.json(await mePayload(req))
 // Saved pieces are already text, so they are passed to the browser as they are instead of being unpacked and repacked.
 const docsJson = docs => '{' + Object.entries(docs).map(([k, d]) => `${JSON.stringify(k)}:{"v":${d.j},"ver":${d.ver}}`).join(',') + '}';
 /* Load everything, or save changes and get back whatever changed on the server (new leads, signatures, payments, automations). */
+/* Opening the app only reads. The lists go to the browser as the text they are saved as, with nothing unpacked, so a studio with
+   thousands of leads opens as quickly as a new one and stays inside Cloudflare's processing limit. The automations run on the
+   browser's first save a moment later (/api/sync) and on the every-minute job, as they always have. */
 app.get('/api/state', auth, staff, wrap(async (req, res) => {
-  const r = await withStudio(req.user.studio_id, baseUrl(req), api => api.call('(ensureTokens(mkToken), tick(), true)'), { vers: {}, docs: {} }, { autopay: true });
-  res.sendRaw('{"docs":' + docsJson(limitDocs(r.docs, await accessOf(req))) + ',"me":' + JSON.stringify(await mePayload(req, r.cfg)) + '}');
+  const sid = req.user.studio_id, [docRows, secretRows] = await qAll([['select key, body, ver from docs where studio_id=$1', [sid]], [SECRETS_SQL, [sid]]]);
+  const { vers, text } = readDocs(docRows);
+  if (text.settings === undefined || text.projects === undefined) {   // nothing saved yet: set the studio up the long way, once
+    const r = await withStudio(sid, baseUrl(req), api => api.call('(ensureTokens(mkToken), tick(), true)'), { vers: {}, docs: {} }, { autopay: true });
+    return res.sendRaw('{"docs":' + docsJson(limitDocs(r.docs, await accessOf(req))) + ',"me":' + JSON.stringify(await mePayload(req, r.cfg)) + '}');
+  }
+  const docs = {}; for (const k of KEYS) if (text[k] !== undefined) docs[k] = { j: text[k], ver: vers[k] || 0 };
+  res.sendRaw('{"docs":' + docsJson(limitDocs(docs, await accessOf(req))) + ',"me":' + JSON.stringify(await mePayload(req, await studioCfg(sid, secretRows))) + '}');
 }));
+// "Has anything changed?" Version numbers only. A browser with nothing to save asks this instead of loading the whole studio.
+app.get('/api/vers', auth, staff, wrap(async (req, res) => { const vers = {}; for (const r of await q('select key, ver from docs where studio_id=$1', [req.user.studio_id])) if (r.key.indexOf('#') < 0 && KEYS.includes(r.key)) vers[r.key] = r.ver; res.json({ vers }); }));
 app.post('/api/sync', auth, staff, sameSite, wrap(async (req, res) => {
   const b = req.body || {}, acc = await accessOf(req); if (b.patch && typeof b.patch === 'object') limitPatch(b.patch, req, acc);
   const evs = (Array.isArray(b.events) ? b.events : []).slice(0, 60).filter(e => e && typeof e.type === 'string').map(e => ({ type: e.type.slice(0, 60), projectId: String(e.projectId || '').slice(0, 40), at: String(e.at || new Date().toISOString()).slice(0, 40), data: e.data && typeof e.data === 'object' ? e.data : {} }));
