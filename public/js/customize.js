@@ -125,13 +125,21 @@ function czImg(k, title, help, val) {
       ${can ? `<label class="btn"><input type="file" accept="image/*" data-chg="cz.img" data-k="${k}" hidden>${v ? 'Replace' : 'Upload'}</label>` : `<input class="inp" style="max-width:360px" data-chg="cz.brand" data-k="${k}" value="${esc(val || '')}" placeholder="https://" aria-label="${title} address">`}
       ${v ? `<button type="button" class="btn ghost" data-act="cz.imgOff" data-k="${k}">Remove</button>` : ''}</div></div>`;
 }
+// The studio's own font files on the Brand tab. Shown only where a server keeps the file.
+function czFonts() {
+  if (typeof fontUpload !== 'function') return ''; const list = myFonts();
+  return `<div id="cz-fonts" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)"><h3 style="margin-bottom:4px">Your own fonts</h3><p class="small muted" style="margin-bottom:10px">Upload a font you have a licence to use on the web. It then appears in every font list: your brand, forms, proposals, the portal and your website.</p>
+    ${list.map((f, i) => `<div class="row" style="gap:12px;align-items:center;margin-bottom:8px"><b style="font:400 20px/1.2 '${f.name}',system-ui,sans-serif;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</b><button type="button" class="btn ghost" data-act="cz.fontOff" data-i="${i}">Remove</button></div>`).join('')}
+    ${list.length < 6 ? `<label class="btn"><input type="file" accept=".woff2,.woff,.ttf,.otf" data-chg="cz.font" id="cz-font-file" hidden>Upload a font</label><span class="small muted" style="margin-left:10px">.woff2, .woff, .ttf or .otf, up to 1.5 MB</span>` : '<p class="small muted">You can keep six fonts. Remove one to add another.</p>'}</div>`;
+}
 const CZ = {
-  brand: () => { const b = czGet().brand || {}, fonts = [['', 'Theme font']].concat(CF_FONTS.map(f => [f, f]));
+  brand: () => { const b = czGet().brand || {}, fonts = [['', 'Theme font']].concat(myFontOpts(), CF_FONTS.map(f => [f, f]));
     const lk = lookOf(S.settings.studio.look), lkName = lk.name + (lookDark(S.settings.studio.look || 'prism') ? ', dark' : ', light');
     return `<div class="card cn${V.czTheme ? ' open' : ''}" id="cz-theme" style="margin-bottom:14px"><button type="button" class="cn-head" data-act="cz.theme" aria-expanded="${!!V.czTheme}"><span class="cn-name"><b>Theme</b><span class="small muted">${esc(lkName)}. Applies to your CRM and to client pages.</span></span><span class="cn-chev" aria-hidden="true"></span></button>${V.czTheme ? `<div class="cn-body">${themePicker()}</div>` : ''}</div>
     ${typeof bmBox === 'function' ? bmBox('brand').replace('<div class="card bm">', '<div class="card bm" style="margin-bottom:14px">') : ''}<div class="card" style="margin-bottom:14px"><label class="check"><input type="checkbox" data-chg="cz.credit" ${S.settings.studio.credit === false ? '' : 'checked'}><span><b>Show "Made with Elevate"</b> in small type at the foot of the pages your clients see. Untick to remove it.</span></label></div><div class="card"><div class="card-head"><h2>Brand</h2><button class="btn sm" data-act="cz.reset" data-g="brand">Back to the theme</button></div><p class="small muted" style="margin-bottom:12px">Starts from your theme. Change any color or font here. Your clients see the same colors in their portal.</p>
     <div class="fb-colors">${czColor('Buttons and highlights', 'accent')}${czColor('Page background', 'bg')}${czColor('Cards', 'surface')}${czColor('Text', 'ink')}</div>
     <div class="fgrid" style="margin-top:14px">${sel('Heading font', 'headFont', fonts, b.headFont || '', { attrs: 'data-chg="cz.brand" data-k="headFont"' })}${sel('Text font', 'font', fonts, b.font || '', { attrs: 'data-chg="cz.brand" data-k="font"' })}</div>
+    ${czFonts()}
     ${czImg('logo', 'Your logo', 'Shown at the top of your client pages: the portal, forms and booking page.', b.logo)}
     ${czImg('icon', 'Browser tab icon', 'The small picture on the browser tab. A square image works best.', b.icon)}</div>`; },
   menu: () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, lab = (czGet().nav || {}).labels || {};
@@ -177,7 +185,7 @@ function pePhoto(label, k, val) {
 }
 function peColor(label, key) { const own = /^#[0-9a-f]{6}$/i.test((peGet().style || {})[key] || '') ? peGet().style[key] : ''; return `<div class="fb-color"><input type="color" data-chg="pe.set" data-k="style.${key}" id="pe-style-${key}" value="${esc(own || '#888888')}" aria-label="${esc(label)}"><span>${esc(label)}${own ? '' : ' <span class="muted small">(same as my brand)</span>'}</span>${own ? `<button type="button" class="btn sm ghost" data-act="pe.off" data-k="style.${key}">Reset</button>` : ''}</div>`; }
 CZ.portal = () => {
-  const c = peGet(), order = portalOrder(c), hid = c.hidden || {}, lab = c.labels || {}, st = c.style || {}, ab = c.about || {}, fonts = [['', 'Same as my brand']].concat(PP_FONTS.map(f => [f, f])), p = activeProjects()[0] || null, open = V.peOpen || 'cover';
+  const c = peGet(), order = portalOrder(c), hid = c.hidden || {}, lab = c.labels || {}, st = c.style || {}, ab = c.about || {}, fonts = [['', 'Same as my brand']].concat(myFontOpts(), PP_FONTS.map(f => [f, f])), p = activeProjects()[0] || null, open = V.peOpen || 'cover';
   const sec = (k, title, body) => `<div class="card cn${open === k ? ' open' : ''}"><button type="button" class="cn-head" data-act="pe.open" data-k="${k}" aria-expanded="${open === k}"><span class="cn-name"><b>${title}</b></span><span class="cn-chev" aria-hidden="true"></span></button>${open === k ? `<div class="cn-body">${body()}</div>` : ''}</div>`;
   return `<div class="pe"><div class="pe-side stack tight">
     <div class="card"><div class="card-head"><h2>Client portal</h2><button class="btn sm" data-act="cz.reset" data-g="portal">Start over</button></div><p class="small muted" style="margin-bottom:10px">What every client sees on their private page. Pick a layout, then change anything. The preview updates as you go.</p>
@@ -266,6 +274,15 @@ CHG['cz.img'] = async (v, d, el) => {
   try { czGroup('brand')[d.k] = await brandUpload(f, d.k === 'icon'); toast(d.k === 'icon' ? 'Tab icon saved' : 'Logo saved'); commit(); } catch (e) { toast(e.message, 'bad'); render(); }
 };
 ACT['cz.imgOff'] = d => { delete czGroup('brand')[d.k]; commit(); };
+CHG['cz.font'] = async (v, d, el) => {
+  const f = el.files && el.files[0], lab = el.closest('label'); if (!f || typeof fontUpload !== 'function') return;
+  const list = myFonts(); if (list.length >= 6) return toast('You can keep six fonts. Remove one first.', 'bad');
+  const base = fontLabel(String(f.name || '').replace(/\.[a-z0-9]+$/i, '').replace(/[-_.]+/g, ' ')) || 'My font'; let name = base, i = 2; while (list.some(x => x.name === name)) name = base.slice(0, 36).trim() + ' ' + i++;
+  if (lab) lab.lastChild.textContent = 'Uploading';
+  try { const url = await fontUpload(f); czGroup('brand').myFonts = list.concat([{ name, url }]); toast(`${name} added. Pick it in any font list`); commit(); } catch (e) { toast(e.message, 'bad'); render(); }
+};
+// Taking a font away also clears it where the brand used it. A form or proposal that used it falls back to the plain font.
+ACT['cz.fontOff'] = d => { const b = czGroup('brand'), list = myFonts(), f = list[Number(d.i)]; if (!f) return; b.myFonts = list.filter(x => x !== f); if (!b.myFonts.length) delete b.myFonts; ['headFont', 'font'].forEach(k => { if (b[k] === f.name) delete b[k]; }); toast(`${f.name} removed`); commit(); };
 ACT['cz.reset'] = d => { delete czEdit()[d.g]; if (d.g === 'leadCols') delete czEdit().card; toast('Back to standard'); commit(); };
 ACT['cz.resetAll'] = () => confirmModal('Reset all customizations', 'Every choice on the Customize page goes back to standard, including your own fields. Your clients, projects and templates are not touched.', 'cz.resetAll2', {}, 'Reset');
 ACT['cz.resetAll2'] = () => { S.settings.custom = {}; closeModal(); toast('Everything is back to standard'); commit(); };

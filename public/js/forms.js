@@ -238,6 +238,8 @@ function cfMount(host, form, opt) {
   const root = o.shadow ? (host.shadowRoot || host.attachShadow({ mode: 'open' })) : host;
   const css = `<style>${CF_CSS}${o.shadow ? ':host{display:block}' : ''}</style>${form.css && o.css !== false ? `<style>${String(form.css).replace(/<\/style/gi, '')}</style>` : ''}`;
   const href = cfFontsHref(st);
+  // Fonts the studio uploaded come with the form (the public page) and load from the CRM's own address.
+  if (Array.isArray(form.fonts) && form.fonts.length && typeof document !== 'undefined' && !document.getElementById('cf-my-fonts')) { const fs = document.createElement('style'); fs.id = 'cf-my-fonts'; fs.textContent = form.fonts.filter(f => f && /^[A-Za-z0-9 ]{2,40}$/.test(f.name || '') && /^\/api\/public\/asset\/[\w.-]+$/.test(f.url || '')).map(f => `@font-face{font-family:"${f.name}";src:url("${f.url}");font-display:swap}`).join(''); document.head.appendChild(fs); }
   if (href && typeof document !== 'undefined' && !document.querySelector(`link[href="${href}"]`)) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); }
   const draw = html => { root.innerHTML = css + html; if (o.onDraw) o.onDraw(root); };
   if (!o.pick && o.paged == null) o.paged = true;   // a live form shows one page at a time; the builder's preview shows them all

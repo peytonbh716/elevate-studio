@@ -249,6 +249,13 @@ async function mailUpload(file) {
   const r = await fetch('/api/assets', { method: 'POST', headers: { 'Content-Type': png ? 'image/png' : 'image/jpeg', 'X-CRM': '1' }, credentials: 'same-origin', body: blob }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'That image could not be uploaded.'); return /^https:/.test(j.url) ? j.url : PORTAL_BASE + j.url;   // an email needs the full address
 }
+// A studio's own font file. It is sent as it is; the server checks that the bytes really are a font before it keeps them.
+async function fontUpload(file) {
+  const ext = (/\.(woff2|woff|ttf|otf)$/i.exec(file.name || '') || [])[1]; if (!ext) throw new Error('Choose a font file: .woff2, .woff, .ttf or .otf.');
+  if (file.size > 1.5e6) throw new Error('That font file is over 1.5 MB. A .woff2 copy of the same font is much smaller.');
+  const r = await fetch('/api/assets', { method: 'POST', headers: { 'Content-Type': 'font/' + ext.toLowerCase(), 'X-CRM': '1' }, credentials: 'same-origin', body: file }), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'That font could not be uploaded.'); return j.url;
+}
 async function pbUpload(file) {
   if (!/^image\//.test(file.type)) throw new Error('Choose a photo (JPEG, PNG or WebP).');
   const bmp = await createImageBitmap(file).catch(() => null); if (!bmp) throw new Error('That photo could not be opened. Try a JPEG.');

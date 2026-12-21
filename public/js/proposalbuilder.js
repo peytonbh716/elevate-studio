@@ -18,13 +18,15 @@ function ppVars(st) {
   if (card) out.push(`--surface:${card}`, `--surface-2:color-mix(in srgb, ${ink || 'var(--ink)'} 6%, ${card})`);
   if (ink) out.push(`--ink:${ink}`, `--ink-2:color-mix(in srgb, ${ink} 78%, ${bg || card || 'var(--bg)'})`, `--muted:color-mix(in srgb, ${ink} 60%, ${bg || card || 'var(--bg)'})`, `--line:color-mix(in srgb, ${ink} 14%, transparent)`, `--line-2:color-mix(in srgb, ${ink} 26%, transparent)`);
   if (ac) out.push(`--accent:${ac}`, `--btn-bg:${ac}`, `--btn-edge:${ac}`, `--btn-shadow:none`, `--accent-ink:${ppLum(ac) > 0.4 ? '#111111' : '#ffffff'}`, `--accent-text:${ac}`, `--accent-soft:color-mix(in srgb, ${ac} 14%, ${card || 'var(--surface)'})`);
-  if (s.headFont && PP_FONTS.includes(s.headFont)) out.push(`--font-display:${font(s.headFont)}`);
-  if (s.bodyFont && PP_FONTS.includes(s.bodyFont)) out.push(`--font-body:${font(s.bodyFont)}`);
+  if (s.headFont && ppFontOk(s.headFont)) out.push(`--font-display:${font(s.headFont)}`);
+  if (s.bodyFont && ppFontOk(s.bodyFont)) out.push(`--font-body:${font(s.bodyFont)}`);
   if (s.radius !== '' && s.radius != null && !isNaN(Number(s.radius))) { const r = Math.min(40, Math.max(0, Number(s.radius))); out.push(`--r:${r}px`, `--r-md:${Math.round(r * 0.7)}px`, `--r-lg:${r}px`); }
   if (s.btn === 'pill') out.push('--r-btn:999px'); else if (s.btn === 'square') out.push('--r-btn:2px'); else if (s.btn === 'soft') out.push('--r-btn:10px');
   out.push(`--pp-w:${PP_WIDTH[s.width] || PP_WIDTH.medium}px`);
   return out.join(';');
 }
+// A font from the list, or one the studio uploaded (those load from this CRM, so they never go in the Google link below).
+const ppFontOk = f => PP_FONTS.includes(f) || (typeof isMyFont === 'function' && isMyFont(f));
 function ppFonts(st) {
   if (typeof document === 'undefined') return; const fams = [st && st.headFont, st && st.bodyFont].filter((f, i, a) => f && PP_FONTS.includes(f) && a.indexOf(f) === i), id = 'pp-fonts', href = fams.length ? 'https://fonts.googleapis.com/css2?' + fams.map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
   let el = document.getElementById(id); if (!href) { if (el) el.remove(); return; } if (!el) { el = document.createElement('link'); el.id = id; el.rel = 'stylesheet'; document.head.appendChild(el); } if (el.getAttribute('href') !== href) el.setAttribute('href', href);
@@ -303,7 +305,7 @@ function pbBlocksTab() {
 const PB_LOOKS = [['', 'My CRM colors', {}], ['paper', 'Warm paper', { bg: '#f6f2ec', card: '#ffffff', ink: '#2a2622', accent: '#8a5a3c' }], ['white', 'Gallery white', { bg: '#ffffff', card: '#f6f6f4', ink: '#151515', accent: '#151515' }], ['dark', 'Night', { bg: '#0f1014', card: '#191b22', ink: '#f2f2f5', accent: '#9ee37d' }], ['sage', 'Sage', { bg: '#eef1ea', card: '#ffffff', ink: '#26322b', accent: '#4f6f5a' }], ['blush', 'Blush', { bg: '#fbf1ee', card: '#ffffff', ink: '#3a2a2a', accent: '#b5546a' }]];
 function pbColor(label, key) { const own = ppHex(PB.page.style[key]); return `<div class="fb-color"><input type="color" data-pb="page.style.${key}" id="pb-style-${key}" value="${esc(own || '#ffffff')}" aria-label="${esc(label)}"><span>${esc(label)}${own ? '' : ' <span class="muted small">(same as my CRM)</span>'}</span>${own ? `<button type="button" class="btn sm ghost" data-act="pb.unset" data-k="${key}">Reset</button>` : ''}</div>`; }
 function pbDesignTab() {
-  const st = PB.page.style, fonts = [['', 'Same as my CRM']].concat(PP_FONTS.map(f => [f, f]));
+  const st = PB.page.style, fonts = [['', 'Same as my CRM']].concat(myFontOpts(), PP_FONTS.map(f => [f, f]));
   return `<div class="card"><div class="card-head"><h2>Your brand</h2></div><p class="small muted" style="margin-bottom:10px">Use the colors and fonts from Customize, Brand, so this page matches your portal.</p><button type="button" class="btn" data-act="pb.brand" id="pb-brand">Use my brand</button></div>${typeof bmBox === 'function' ? bmBox('proposal') : ''}
     <div class="card"><div class="card-head"><h2>Start from a look</h2></div><div class="fb-pal">${PB_LOOKS.map(l => `<button type="button" class="btn sm" data-act="pb.look" data-k="${l[0]}">${l[1]}</button>`).join('')}</div></div>
     <div class="card"><div class="card-head"><h2>Colors</h2></div><div class="fb-colors">${pbColor('Page background', 'bg')}${pbColor('Boxes and cards', 'card')}${pbColor('Text', 'ink')}${pbColor('Buttons and highlights', 'accent')}</div></div>

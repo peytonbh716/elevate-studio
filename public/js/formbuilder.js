@@ -175,7 +175,7 @@ function fbText(title, k, fontKey, fonts, bold, lo, hi, note) {
 }
 ACT['fb.tg'] = d => { FB.style[d.k] = d.on ? 'off' : 'on'; fbTouch(); render(); };
 function fbDesignSecs() {
-  const st = cfStyle(FB, cfLook()), fonts = [['', 'Theme font'], ['system', 'System font']].concat(CF_FONTS.map(f => [f, f])), bm = bmBox('form', true);
+  const st = cfStyle(FB, cfLook()), fonts = [['', 'Theme font'], ['system', 'System font']].concat(myFontOpts(), CF_FONTS.map(f => [f, f])), bm = bmBox('form', true);
   const own = Object.keys(FB.style || {}).filter(k => k !== 'btnLabel' && k !== 'titleOn' && k !== 'showIntro' && FB.style[k] !== '' && FB.style[k] != null).length > 0 || !!FB.css, lookName = typeof lookOf === 'function' ? lookOf(cfLook()).name : '';
   return `<p class="small fb-look-now">${own ? 'This form has its own design changes.' : `This form matches your Elevate look${lookName ? ' (' + esc(lookName) + ')' : ''}. Change that look under Setup, Customize, and every form follows.`}</p>
     ${own ? '<div class="row" style="margin-bottom:10px"><button type="button" class="btn sm" data-act="fb.resetStyle">Go back to my look</button></div>' : ''}
