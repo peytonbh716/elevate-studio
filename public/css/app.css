@@ -1158,6 +1158,8 @@ html:root[data-theme="prism-light"] .wl-kind{background:#fff;border-color:#8f97a
 .mf{display:inline-block;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--c1,var(--accent)) 14%,transparent);color:var(--ink);font-size:.92em;font-weight:600;line-height:1.5;white-space:nowrap;user-select:all;cursor:default;border:1px solid color-mix(in srgb,var(--c1,var(--accent)) 30%,transparent)} .rt-ed .mf{margin:0 1px}
 .mf-row{margin-top:10px;display:grid;gap:6px} .mf-picks{display:flex;flex-wrap:wrap;gap:6px} button.mf-add{font:inherit;font-size:13px;font-weight:600;cursor:pointer} button.mf-add:hover{background:color-mix(in srgb,var(--c1,var(--accent)) 24%,transparent)}
 .note.warn>span>.btn{display:flex;margin:10px 0 0;width:max-content}
+/* Status: how updates reach this copy. Bold words inside its steps stay in the line. */
+.note.warn.upd-how ol b,.note.warn.upd-how p b{display:inline;margin:0} .note.warn.upd-how .btn{margin-left:0} .upd-how code{overflow-wrap:anywhere}
 .mf-line{min-height:44px;display:block;white-space:nowrap;overflow:hidden;line-height:1.7;padding-top:8px;padding-bottom:8px} .mf-line br{display:none} .card .small .mf{font-size:.9em;padding:0 6px}
 @media(max-width:600px){.et-main{flex-direction:column;align-items:stretch;gap:10px}}
 /* form builder: three steps, one question at a time */
