@@ -107,6 +107,7 @@ that way.
 | Status page, backups and restore, 2-step sign-in screens | `public/js/status.js` (screens); "updates, backups and status" and "signing in" in `src/worker.js` |
 | Proposal builder (blocks, design, templates) and how a designed proposal is drawn | `public/js/proposalbuilder.js`; the client's steps are `proposalFlow` in `public/js/portal.js`; uploaded photos are the `assets` table in `src/worker.js` |
 | Integrations page; Claude, Composio (apps, ready-made connections), Gmail shortcut, Meta, Calendly, calendar, texting | `public/js/connections.js` (the page, one closed row each), `hostedConnect` in `public/js/hosted.js` (the forms), "connections" and "workflow steps that reach outside" in `src/worker.js`, `externalBooking` and `addRecording` in `public/js/engine.js` |
+| A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
 | Business rules: stages, invoices, contracts, workflows, reminders | `public/js/engine.js` |
 | Lead owners and who a task is for | `peopleAll` and the helpers under it in `public/js/ui.js` (who the people are), `leadOwnerNext`, `setOwner`, `personGone` in `public/js/engine.js`, the "Lead owners" card in `public/js/views-c.js`, `alertsTo` in `src/worker.js` (a reminder goes to that person) |
 | Starter content: stages, packages, email and contract templates | `public/js/seed.js` (new studios only) |
@@ -217,6 +218,13 @@ the screens back unless the owner asks.
 
 Wrangler may print a notice recommending Cloudflare's newer `cf` tool. This project works with wrangler as it is.
 Do not install or migrate to anything else unless the person asks.
+
+## Uploaded fonts
+
+The owner can upload a brand font (Customize, then Brand). Pages may load fonts from two places only: Google Fonts and this
+CRM's own address (`font-src 'self' https://fonts.gstatic.com`). Keep it to those two. A font file is data, not code, and
+the server still checks it: the first bytes must be a font's, it is sent back with a font type and as a download, and it
+is never shown as a page. Do not let a font, or any other file, load from an address the studio types in.
 
 ## Public forms run in a locked box
 
