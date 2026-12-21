@@ -63,6 +63,16 @@ try {
   ok((await req('GET', '/api/public/vendor/' + p.portalToken)).status === 404, 'the day-of page stays closed until the owner switches it on');
   ok(book.json.state.settings.availability.hoursSet === false && st.docs.packages.v.every(k => k.example === true), 'a new studio gives out no booking times and marks its packages as examples until the owner sets them');
   ok((await req('GET', '/js/sun.js')).status === 200 && (await fetch(B + '/data/zips.bin')).status === 200, 'the sunset maths and the ZIP table are in place');
+  { // how updates arrive: a folder install says so, and a one-click copy on GitHub is recognised from Cloudflare's build without keeping its sign-in token
+    const { buildInfo } = await import('./build-info.mjs'), fsx = await import('node:fs'), os = await import('node:os'), pth = await import('node:path');
+    const job = fsx.readFileSync(new URL('../.github/workflows/update-elevate.yml', import.meta.url), 'utf8'), spare = fsx.readFileSync(new URL('./update-elevate.yml', import.meta.url), 'utf8');
+    const tmp = fsx.mkdtempSync(pth.join(os.tmpdir(), 'crm-copy-')); fsx.mkdirSync(pth.join(tmp, '.git')); fsx.mkdirSync(pth.join(tmp, 'scripts')); fsx.writeFileSync(pth.join(tmp, 'scripts/update-elevate.yml'), spare);
+    fsx.writeFileSync(pth.join(tmp, '.git/config'), '[core]\n\tbare = false\n[remote "origin"]\n\turl = https://x-access-token:ghs_NOTAREALTOKEN123@github.com/some-studio/my-elevate.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n');
+    const copy = buildInfo(tmp, { WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main' }), folder = buildInfo(tmp, {}), src = (fsx.writeFileSync(pth.join(tmp, '.git/config'), '[remote "origin"]\n\turl = https://github.com/peytonbh716/elevate-studio\n'), buildInfo(tmp, { WORKERS_CI: '1' }));
+    fsx.rmSync(tmp, { recursive: true, force: true });
+    const stg = (await req('GET', '/api/status')).json.git || {};
+    ok(job === spare && copy.ci && copy.repo === 'some-studio/my-elevate' && copy.auto === false && copy.flow === job && !/ghs_|x-access-token/.test(JSON.stringify(copy)) && folder.repo === '' && src.repo === '' && stg.ci === false && stg.copy === false && stg.on === false,
+      'Status can tell a one-click copy from a folder install, and keeps no sign-in token from the build'); }
   { const a = (await req('GET', '/api/vers')).json, st2 = (await req('GET', '/api/state')).json, b = (await req('GET', '/api/vers')).json;
     ok(a && a.vers && a.vers.projects === st2.docs.projects.ver && a.vers.settings === st2.docs.settings.ver && JSON.stringify(a.vers) === JSON.stringify(b.vers), 'opening the app only reads: nothing on the server changes'); }
   { // a studio's own font file: only real font bytes are kept, and it comes back as a font, as a download, from this address only

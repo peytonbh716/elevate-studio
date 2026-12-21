@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildInfo } from './build-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const SOURCES = ['public/js/core.js', 'public/js/engine.js', 'public/js/seed.js', 'src/ctx-extra.js'];
@@ -30,10 +31,13 @@ function collect(src, file) {
 const exprs = [...collect(read('src/worker.js'), 'src/worker.js')].sort();
 const body = SOURCES.map(f => `/* ===== ${f} ===== */\n${read(f)}`).join('\n');
 const VERSION = JSON.parse(read('package.json')).version;
+const BUILD = buildInfo(root, process.env);
 const MARKUP = /\/\* email-markup:start \*\/([\s\S]*?)\/\* email-markup:end \*\//.exec(read('public/js/core.js'))[1].replace(/^function (emailHtml|emailPlain)\(/gm, 'export function $1(');
 const out = `// GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
 export const VERSION = ${JSON.stringify(VERSION)};
+// How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
+export const BUILD = ${JSON.stringify(BUILD)};
 // The email markup from core.js, on its own, for sendOne in worker.js.
 ${MARKUP}
 export function makeEngine(__G) {
@@ -58,3 +62,5 @@ ${exprs.map(e => `    ${JSON.stringify(e)}: function (a) { return (${e}); }`).jo
 const target = path.join(root, 'src/engine.gen.js');
 if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== out) fs.writeFileSync(target, out);   // only touch the file when it changed
 console.log(`Built src/engine.gen.js, version ${VERSION} (${exprs.length} server operations, ${Math.round(out.length / 1024)} KB)`);
+// Shown in Cloudflare's build log, for whoever reads it. Status in the CRM shows the same thing with a button.
+if (BUILD.ci && BUILD.repo && !BUILD.auto) console.log(`Automatic updates are off for this copy. Turn them on in the CRM: Setup, then Status. (Or add .github/workflows/update-elevate.yml to ${BUILD.repo} with the contents of scripts/update-elevate.yml.)`);

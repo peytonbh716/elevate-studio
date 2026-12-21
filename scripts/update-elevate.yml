@@ -1,0 +1,26 @@
+# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:
+# Actions, then "Update Elevate", then "Run workflow".
+#
+# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.
+# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.
+# If you or Claude changed the code in this copy, turn this off first (Actions, "Update Elevate", the "..." menu,
+# "Disable workflow"): an update replaces changed files with the standard ones.
+name: Update Elevate
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the newest version
+        run: |
+          git clone --depth 1 "$ELEVATE_SOURCE" /tmp/elevate-new
+          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .
