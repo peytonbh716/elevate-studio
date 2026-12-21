@@ -108,6 +108,7 @@ that way.
 | Form results (opened, started, each question, sent) | `fbStatsHTML` in `public/js/formbuilder.js`; the counting is `mark` in `public/js/form-page.js` and `form_stats`, `/api/public/form/:token/seen`, `/api/formstats` in `src/worker.js` |
 | Numbers overview (rates and ad costs) | `VIEWS.numbers` in `public/js/views-c.js`; the figures are `salesStats` in `public/js/views-a.js` and `adsRows` |
 | An event type's own booking rules (hours, notice, days ahead, most per day, free time before or after) and events that are not sales calls | `typeNotice`, `typeMaxDays`, `typeWins`, `salesAppt`, `slotsHost` and `bookAppt` in `public/js/engine.js`; the fields are in `etModal` and `etRead` in `public/js/scheduler.js` |
+| The website builder's free canvas (boxes placed by hand, with a computer layout and a phone layout) | drawn by `free` in `draw` in `src/site.js` and the `.free`, `.fe` rules in `public/css/site.css`; picked, moved, resized and typed on by `sbFreeWire`, `sbFreePanel` and `ACT['free.*']` in `public/js/extra.js` |
 | Forms list and the form builder | `public/js/formbuilder.js` |
 | Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
