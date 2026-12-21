@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createApp, json, raw, HttpError } from './http.js';
-import { makeEngine, VERSION, emailHtml, emailPlain } from './engine.gen.js';
+import { makeEngine, VERSION, BUILD, emailHtml, emailPlain } from './engine.gen.js';
 import { makeZonedDate, validZone } from './zdate.js';
 import { parseIcs } from './ics.js';
 import { brandFrom } from './brand.js';
@@ -971,7 +971,7 @@ async function mePayload(req, cfgHave) {
   // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
   me.people = (team || []).map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], owner: u.role === 'owner' }));
   if (!isOwner) return me;
-  me.update = await updateFor();
+  me.update = await updateFor(); me.git = { copy: GIT.copy, on: GIT.on };
   if (!cfg.feedToken) { cfg.feedToken = rid(24); await putSecret(sid, 'feed_token', cfg.feedToken); }
   me.calendar = { feedUrl: `${me.base}/cal/${sid}/${cfg.feedToken}.ics`, connected: !!cfg.icsIn, lastSync: cfg.icsAt, note: cfg.icsNote };
   me.hooks = hooks; me.keys = keys.map(k => ({ id: k.hash.slice(0, 16), label: k.label, hint: k.hint, created_at: k.created_at })); me.hookLog = hookLog; me.team = team;
@@ -1803,6 +1803,9 @@ app.get('/api/public/asset/:id', wrap(async (req, res) => {
 const newer = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 let latestMem = null, latestMemAt = 0;
 async function latestKnown() { if (Date.now() - latestMemAt > 10 * 6e4) { try { latestMem = JSON.parse((await getMeta('latest')) || 'null'); } catch (e) { latestMem = null; } latestMemAt = Date.now(); } return latestMem; }
+// How updates reach this copy. `copy` is true for a GitHub copy that Cloudflare builds (the one-click install); `on` says
+// its nightly update job is in place. The job's text goes to the owner's Status page only while it is still missing.
+const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), flow: String(b.flow || '').slice(0, 6000) }; })();
 async function updateFor() { const l = await latestKnown(); return l && newer(l.version, VERSION) ? { version: l.version, notes: l.notes, url: l.url, date: l.date } : null; }
 async function checkUpdate() {
   const url = String(VARS.UPDATE_URL || '').trim(); if (!/^https:\/\//.test(url) && !(VARS.ALLOW_PRIVATE_HOOKS === '1' && /^http:\/\//.test(url))) return null;
@@ -1846,7 +1849,7 @@ app.get('/api/status', auth, owner, wrap(async (req, res) => {
   const [secretRows, [d], [f], [a], [h], [u], metaRows, bk] = await qAll([[SECRETS_SQL, [sid]], ['select coalesce(sum(length(body)), 0) as n from docs where studio_id=$1', [sid]], ['select coalesce(sum(size), 0) as n from files where studio_id=$1', [sid]], ['select coalesce(sum(size), 0) as n from assets where studio_id=$1', [sid]],
     ['select count(*) as n from hook_log where studio_id=$1 and at > $2 and (status < 200 or status > 299)', [sid, day]], ['select totp_on from users where id=$1', [req.user.id]], ["select key, val from meta where key in ('updated_at', 'cron_at')"], [BACKUPS_SQL, [sid]]]);
   const cfg = await studioCfg(sid, secretRows), meta = Object.fromEntries(metaRows.map(r => [r.key, r.val]));
-  res.json({ version: VERSION, update: await updateFor(), updateCheck: !!String(VARS.UPDATE_URL || '').trim(), checkedAt: ((await latestKnown()) || {}).at || '', updatedAt: meta.updated_at || '', cronAt: meta.cron_at || '', https: req.secure, keyOutside: KEY_OUTSIDE, twoStep: !!u.totp_on,
+  res.json({ version: VERSION, update: await updateFor(), git: { copy: GIT.copy, ci: GIT.ci, on: GIT.on, repo: GIT.repo, branch: GIT.branch, flow: GIT.ci && !GIT.on ? GIT.flow : '' }, updateCheck: !!String(VARS.UPDATE_URL || '').trim(), checkedAt: ((await latestKnown()) || {}).at || '', updatedAt: meta.updated_at || '', cronAt: meta.cron_at || '', https: req.secure, keyOutside: KEY_OUTSIDE, twoStep: !!u.totp_on,
     email: { on: cfg.email, gmail: cfg.gmail, note: cfg.mailNote, at: cfg.mailAt, from: cfg.fromEmail }, pay: { stripe: cfg.stripe, paypal: cfg.paypal, square: cfg.square, test: cfg.test && !cfg.stripe }, calendar: { on: !!cfg.icsIn, at: cfg.icsAt, note: cfg.icsNote }, hookFails: Number(h.n) || 0,
     usage: { data: Number(d.n) || 0, files: Number(f.n) || 0, fileMax: FILE_QUOTA, photos: Number(a.n) || 0, photoMax: ASSET_QUOTA }, backups: backupRows(bk) });
 }));
