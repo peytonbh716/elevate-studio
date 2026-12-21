@@ -35,7 +35,7 @@ VIEWS['client-view'] = () => {
   if (!list.length) return `<div class="card">${empty('No projects yet', 'Add a lead to preview the client portal.')}</div>`;
   const p = proj(V.portalProject);
   // No portal chosen: every client's portal in one list. People with something waiting come first, and a long list shows its first rows.
-  if (!p || p.status !== 'active') return `<div class="page-head"><div><h1>Client portals</h1><p>Every client has a private page for their proposal, contract, payments and questionnaires. Open one to see exactly what they see. Portals, proposals and invoices use your brand: your logo, colors and fonts.</p></div><div class="row"><button class="btn primary" data-act="cz.open" data-k="portal" id="portal-design">Design the portal</button><button class="btn" data-act="cz.open" data-k="brand" id="portal-brand">Match my brand</button><input class="inp" type="search" placeholder="Find a client" aria-label="Find a client" value="${esc(V.f.portalQ || '')}" id="portal-q" autocomplete="off" style="width:220px"></div></div>
+  if (!p || p.status !== 'active') return `<div class="page-head"><div><h1>Client portals</h1><p>Every client has a private page for their proposal, contract, payments and questionnaires. Open one to see exactly what they see. Portals, proposals and invoices use your brand: your logo, colors and fonts.</p></div><div class="row"><button class="btn" data-act="cz.open" data-k="portal" id="portal-design">Design the portal</button><input class="inp" type="search" placeholder="Find a client" aria-label="Find a client" value="${esc(V.f.portalQ || '')}" id="portal-q" autocomplete="off" style="width:220px"></div></div>
     <div class="card" id="portal-list">${portalRows()}</div>`;
   const back = V.cameFrom && V.cameFrom.to && V.cameFrom.to.startsWith('project-');
   const bar = `<div class="note row between" style="margin-bottom:14px"><span><b>This is a preview</b> of ${esc(coupleName(contactOf(p)))}'s portal. Anything you do here is saved as if they did it.</span><span class="row">${back ? `<button class="btn sm" data-act="portal.return" id="portal-return">‹ Back to the project</button>` : ''}<button class="btn sm" data-act="portal.list" id="portal-all">All client portals</button></span></div>`;
@@ -299,9 +299,12 @@ const TUTORIALS = [
   ['ai', 'Connect Claude or ChatGPT', ['Go to Setup, Integrations and open Claude or ChatGPT.', 'Copy your Elevate address into that app as a connector and sign in.', 'Ask it to do things: "add this lead", "move Sarah to booked", "build a follow-up workflow".']],
   ['safe', 'Updates, backups and 2-step sign-in', ['Setup, Status shows your version and when the last backup ran.', 'Press Back up now before any big change.', 'Turn on 2-step sign-in under Setup, Settings, Security.', 'New versions install by themselves.']]
 ];
+// A tutorial for a page this account does not use (Galleries or Website for a coach who hid them) is left out of the list.
+const TUT_PAGE = { delivery: 'delivery', website: 'website' };
+function tutsNow() { const shown = new Set(); try { navNow().forEach(sec => sec[2].forEach(([r]) => shown.add(r))); } catch (e) { return TUTORIALS; } return TUTORIALS.filter(x => !TUT_PAGE[x[0]] || shown.has(TUT_PAGE[x[0]])); }
 function tutorialHTML(id) {
-  const t = TUTORIALS.find(x => x[0] === id) || TUTORIALS[0];
-  return `<div class="tut" data-nowords><nav class="tut-list" aria-label="Tutorials">${TUTORIALS.map(x => `<button type="button" class="tut-item${x[0] === t[0] ? ' on' : ''}" data-act="help.open" data-id="${x[0]}">${esc(x[1])}</button>`).join('')}</nav>
+  const TUTS = tutsNow(), t = TUTS.find(x => x[0] === id) || TUTS[0];
+  return `<div class="tut" data-nowords><nav class="tut-list" aria-label="Tutorials">${TUTS.map(x => `<button type="button" class="tut-item${x[0] === t[0] ? ' on' : ''}" data-act="help.open" data-id="${x[0]}">${esc(x[1])}</button>`).join('')}</nav>
     <div class="tut-main"><h3 id="tut-title">${esc(t[1])}</h3><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="/help/${t[0]}.mp4"${HOSTED ? '' : ' hidden'}></video><ol class="howto tut-steps" id="tut-steps">${t[2].map(s => `<li>${esc(s)}</li>`).join('')}</ol></div></div>`;
 }
 function welcomeTour(first, id) {

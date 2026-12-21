@@ -8,7 +8,7 @@ function metrics() {
   const now = Date.now(), d30 = now - 30 * 864e5, d60 = now - 60 * 864e5, yr = String(new Date().getFullYear()), mo = today().slice(0, 7);
   const leads = S.projects, t = x => new Date(x).getTime();
   const new30 = leads.filter(p => t(p.created) >= d30).length, prev30 = leads.filter(p => t(p.created) >= d60 && t(p.created) < d30).length;
-  const resp = leads.filter(p => p.firstResponseAt && t(p.created) >= now - 180 * 864e5).map(p => (t(p.firstResponseAt) - t(p.created)) / 6e4);
+  const resp = leads.filter(p => p.firstResponseAt && !p.imp && t(p.created) >= now - 180 * 864e5).map(p => (t(p.firstResponseAt) - t(p.created)) / 6e4);
   const decided = leads.filter(p => t(p.created) >= now - 365 * 864e5 && (p.bookedAt || p.status === 'lost' || t(p.created) < now - 30 * 864e5));
   const pay = payments(), open = openParts();
   return {
@@ -396,7 +396,7 @@ let PLD = null;
 function pdRead() { const f = document.getElementById('pd-form'); if (!f || !PLD) return; PLD.name = f.querySelector('[name="name"]').value; PLD.rows.forEach((r, i) => { const n = f.querySelector(`[name="pn_${i}"]`), c = f.querySelector(`[name="po_${i}"]`); const rl = f.querySelector(`[name="pr_${i}"]`); if (n) r.name = n.value; if (c) r.on = c.checked; if (rl) r.role = rl.value; });
   const own = f.querySelector('[name="own"]'); PLD.own = own ? own.checked : PLD.own; const au = f.querySelector('[name="auto"]'); if (au) PLD.auto = au.checked; const hm = f.querySelector('[name="home"]'); if (hm) PLD.home = hm.checked; const tm = f.querySelector('[name="team"]'); if (tm) PLD.team = tm.value; PLD.types = [...f.querySelectorAll('[data-ty]')].filter(x => x.checked).map(x => x.value); PLD.more = !!(f.querySelector('.pd-more') || {}).open; }
 function pdDraw(focus) {
-  const types = Array.from(new Set(PROJECT_TYPES.concat(S.projects.map(p => p.type).filter(Boolean)))), n = id => (id && PLD.id ? S.projects.filter(p => p.stage === id && p.status !== 'lost' && p.pipe === PLD.id).length : 0);
+  const types = Array.from(new Set(projTypes().concat(S.projects.map(p => p.type).filter(Boolean)))), n = id => (id && PLD.id ? S.projects.filter(p => p.stage === id && p.status !== 'lost' && p.pipe === PLD.id).length : 0);
   // A pipeline of its own shows only its own stages. Each one says what it means, so reports and automatic moves never have to guess from a name.
   const row = (r, i) => (PLD.own && !r.mine && !r.on ? '' : `<div class="stg-row pd-row${r.on ? '' : ' off'}${r.mine ? ' mine' : ''}" data-i="${i}">${r.mine ? `<span class="pd-grip wide-only" draggable="true" data-i="${i}" title="Drag to reorder" aria-hidden="true">⋮⋮</span><span class="pd-mv phone-only"><button type="button" class="btn sm ghost" data-act="pd.mv" data-i="${i}" data-by="-1" aria-label="Move ${esc(r.name)} up">↑</button><button type="button" class="btn sm ghost" data-act="pd.mv" data-i="${i}" data-by="1" aria-label="Move ${esc(r.name)} down">↓</button></span>` : `<label class="check pd-tick"><input type="checkbox" name="po_${i}" data-chg="pd.on" ${r.on ? 'checked' : ''} aria-label="Use ${esc(r.name)} in this pipeline"><span></span></label>`}
       <input class="inp" name="pn_${i}" id="pd-n${i}" value="${esc(r.name)}" maxlength="40" aria-label="Stage ${i + 1} name" ${r.on ? 'required' : ''}>
@@ -598,7 +598,7 @@ ACT['lead.new'] = () => {
   ${has('date') ? fld('Event date', 'eventDate', '', { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue') : ''}${other ? stSel + srcSel + ownSel : ''}
   <details class="full more-fields"><summary>More details</summary><div class="fgrid">
   ${other ? '' : stSel + srcSel + ownSel}${fld(other ? 'What it is worth' : 'Value, if you know it', 'estValue', '', { type: 'number', attrs: 'min="0" step="1" inputmode="decimal"' })}
-  ${other ? '' : sel('Type', 'type', PROJECT_TYPES, PROJECT_TYPES.includes('Wedding') ? 'Wedding' : 'Event') + sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo') + sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
+  ${other ? '' : sel('Type', 'type', projTypes(), projTypes().includes('Wedding') ? 'Wedding' : projTypes()[0]) + sel('Looking for', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], 'photo') + sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), '', { blank: 'Not sure yet' })}
   ${cfInputs('project', {})}${area('Notes', 'notes', '', { h: 70 })}</div></details>
   <div class="full">${chk('Also send them the automatic reply and follow-up emails', 'auto', false)}</div><div class="full">${foot('Add lead')}</div></form>`);
 };
@@ -763,7 +763,7 @@ ACT['proj.extra'] = () => { V.pMore = !V.pMore; render(); };
 FORM['proj.note'] = (v, f, btn) => { const p = proj(v.id), text = String(v.text || '').trim(); if (!p || !text) return; const call = !!btn && btn.value === 'call'; log(p, call ? 'call' : 'note', (call ? 'Call: ' : '') + text.slice(0, 2000)); if (call && !p.firstResponseAt) p.firstResponseAt = nowISO(); toast(call ? 'Call logged' : 'Note saved'); commit(); };
 ACT['proj.edit'] = d => { const p = proj(d.id), has = k => leadViewNow().fields.includes(k) || (k === 'date' && !!p.eventDate); openModal(lvTitle(p), `<form data-form="proj.save" class="fgrid"><input type="hidden" name="id" value="${p.id}">
   ${fld('Name', 'name', p.name, { full: 1, req: 1 })}${has('value') || p.estValue ? fld('Value', 'estValue', p.estValue || '', { type: 'number', attrs: 'min="0" step="1" inputmode="decimal"', help: 'What this is worth if it closes. It makes no invoice.' }) : ''}${has('date') ? fld('Event date', 'eventDate', p.eventDate, { type: 'date' }) : ''}${has('venue') ? fld('Location', 'venue', p.venue) + fld('City', 'city', p.city) : ''}
-  ${has('services') ? sel('Type', 'type', Array.from(new Set(PROJECT_TYPES.concat(p.type || []))), p.type) + sel('Services', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], p.services) : ''}${has('source') ? sel('Lead source', 'source', Array.from(new Set(S.settings.sources.concat(p.source || []))), p.source) : ''}
+  ${has('services') ? sel('Type', 'type', Array.from(new Set(projTypes().concat(p.type || []))), p.type) + sel('Services', 'services', [['photo', 'Photography'], ['video', 'Videography'], ['both', 'Photo + video']], p.services) : ''}${has('source') ? sel('Lead source', 'source', Array.from(new Set(S.settings.sources.concat(p.source || []))), p.source) : ''}
   ${has('package') ? sel('Package', 'packageId', S.packages.map(k => [k.id, `${k.name} (${money(k.price)})`]), p.packageId, { blank: 'Not chosen' }) : ''}${has('budget') ? fld('Budget', 'budget', p.budget) : ''}${cfInputs('project', p)}
   ${area('Notes', 'notes', p.notes, { h: 80 })}<div class="full">${foot('Save')}</div></form>`); };
 FORM['proj.save'] = v => {

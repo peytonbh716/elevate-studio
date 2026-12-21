@@ -163,7 +163,7 @@ function impFromJSON(j) {
   const forms = arr('forms', f => { const qs = (Array.isArray(f && f.questions) ? f.questions : []).slice(0, 60).map(q => ({ label: s(q && q.label).slice(0, 300), type: QT[s(q && q.type).toLowerCase()] || 'text', required: !!(q && q.required), options: Array.isArray(q && q.options) ? q.options.map(s).filter(Boolean).slice(0, 40) : [], help: s(q && q.help).slice(0, 300), saveTo: s(q && q.saveTo).slice(0, 40) })).filter(q => q.label); return s(f && f.name) && qs.length ? { name: s(f.name).slice(0, 60), intro: s(f.intro).slice(0, 1000), thanks: s(f.thanks).slice(0, 300) || 'Thank you!', toPipeline: f.toPipeline !== false, questions: qs } : null; });
   forms.forEach(f => f.questions.forEach(q => { if (q.saveTo && !/^(name|email|phone|notes|source|partner)$/i.test(q.saveTo) && !labels.includes(q.saveTo) && labels.length < 30) labels.push(q.saveTo); }));
   const calls = arr('callTypes', t => (s(t && t.name) ? { name: s(t.name).slice(0, 60), duration: Math.max(5, Math.min(480, Math.round(Number(t.minutes) || 30))), buffer: Math.max(0, Math.min(120, Math.round(Number(t.buffer) || 0))), location: s(t.location).slice(0, 80) || 'Video call', desc: s(t.desc).slice(0, 300) } : null));
-  return { records: recs, source: s(j.source).slice(0, 40) || 'another CRM', pipeline: pipe && pipe.stages.length ? pipe : null, fieldLabels: labels,
+  return { records: recs, source: s(j.source).slice(0, 40) || 'a file', pipeline: pipe && pipe.stages.length ? pipe : null, fieldLabels: labels,
     extras: { emailTpls: arr('emailTemplates', t => s(t.name) && s(t.body) ? { name: s(t.name), subject: s(t.subject) || s(t.name), body: s(t.body) } : null), contractTpls: arr('contractTemplates', t => s(t.name) && t.body ? { name: s(t.name), body: String(t.body).slice(0, 60000) } : null), packages: arr('packages', t => s(t.name) ? { name: s(t.name), price: impMoney(t.price), desc: s(t.desc) } : null), forms, calls } };
 }
 
@@ -271,7 +271,7 @@ function impOwnFields(labels, id) {
   return { ids: out, made };
 }
 function runImport(records, opt = {}) {
-  const id = uid('imp'), src = opt.source || 'another CRM', td = today(), sum = { id, source: src, at: nowISO(), contacts: 0, projects: 0, payments: 0, paid: 0, skipped: 0, updated: 0, tasks: 0, templates: 0, fields: 0, pipeline: '' }, t0 = S.tasks.length;
+  const id = uid('imp'), src = opt.source || 'a file', td = today(), sum = { id, source: src, at: nowISO(), contacts: 0, projects: 0, payments: 0, paid: 0, skipped: 0, updated: 0, tasks: 0, templates: 0, fields: 0, pipeline: '' }, t0 = S.tasks.length;
   const exf = opt.extras || {}, wantsPipe = opt.pipeline && (records.some(r => r.project && r.project.stageName) || (exf.forms || []).some(f => f.toPipeline));
   let pipe = wantsPipe ? impPipeline(opt.pipeline, id) : null; const own = impOwnFields(opt.fieldLabels || [], id); sum.fields = own.made;
   // A spreadsheet says where it goes: one pipeline, and a stage for each of its statuses (opt.plan, see impCsvPipe).
@@ -309,7 +309,7 @@ function runImport(records, opt = {}) {
     if (pr.value > 0) p.estValue = pr.value; Object.keys(pr.fields || {}).forEach(l => { if (own.ids[l]) p[own.ids[l]] = pr.fields[l]; });
     p.stage = st; if (stage(st).kind !== 'lead') p.bookedAt = (pr.booked || ts.slice(0, 10)) + 'T12:00:00'; if (pr.lost || stage(st).role === 'lost') { p.status = 'lost'; p.lostReason = 'Marked lost in ' + src; }
     if (p.status !== 'lost') reachNote(p, st, ts);
-    if (pr.sheet && key && impKey(stage(st).name) !== key && p.status !== 'lost') log(p, 'stage', `Was "${pr.stageName}" in ${src === 'another CRM' ? 'the file' : src}`, ts);
+    if (pr.sheet && key && impKey(stage(st).name) !== key && p.status !== 'lost') log(p, 'stage', `Was "${pr.stageName}" in ${src === 'another CRM' || src === 'a file' ? 'the file' : src}`, ts);
     // In a spreadsheet, a price on someone who has not bought is what the deal is worth, not a bill.
     if (pr.sheet && !r.payments.length && !r.upcoming.length && (stage(st).kind === 'lead' || p.status === 'lost')) { if (pr.total > 0 && !p.estValue) p.estValue = pr.total; } else bill(p, r, ts);
     impFill(p, c, r, own, id); sum.projects++;

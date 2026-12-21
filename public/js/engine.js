@@ -530,7 +530,8 @@ const TASK_RULES = [
   { id: 'form_wait', label: 'A questionnaire is not filled in', unit: 'days after it was sent', days: 7 },
   { id: 'wedding_prep', label: 'An event is coming up', unit: 'days before the event', days: 7 }
 ];
-function taskRule(id) { const d = TASK_RULES.find(r => r.id === id) || {}, s = (S.settings.taskRules || {})[id] || {}; return { on: s.on !== false, days: s.days != null && s.days !== '' ? Math.max(0, Number(s.days) || 0) : (d.days || 0) }; }
+function taskRule(id) { if (/^own_/.test(String(id))) { const o = (S.settings.taskRulesOwn || []).find(r => 'own_' + r.id === id); return { on: !!o && o.on !== false, days: o ? Math.max(0, Number(o.days) || 0) : 0 }; }
+  const d = TASK_RULES.find(r => r.id === id) || {}, s = (S.settings.taskRules || {})[id] || {}; return { on: s.on !== false, days: s.days != null && s.days !== '' ? Math.max(0, Number(s.days) || 0) : (d.days || 0) }; }
 /* Everything that calls for a reminder right now: one entry per lead, proposal, contract, payment or questionnaire. */
 function smartWanted(td) {
   const out = [], R = {}, ok = p => p && p.status === 'active', who = p => coupleName(contactOf(p)), since = iso => dayDiff(td, iso ? dayOf(iso) : td);
@@ -555,6 +556,12 @@ function smartWanted(td) {
       if (R.pay_overdue.on && dd < 0 && -dd >= R.pay_overdue.days) add('pay_overdue', part.id, p, `Collect the overdue payment of ${money(part.amount)} from ${who(p)}`);
     }
   }
+  // The owner's own reminders: someone has sat in a stage for some days, or a date is coming up or has passed.
+  (S.settings.taskRulesOwn || []).forEach(r => { if (!r || r.on === false || !r.title) return; const days = Math.max(0, Number(r.days) || 0), stg = /^stage:/.test(r.when || '') ? r.when.slice(6) : '';
+    for (const p of S.projects) { if (!ok(p)) continue;
+      if (stg) { if (p.stage === stg && since(p.stageAt || p.created) >= days) add('own_' + r.id, p.id + ':' + stg, p, `${r.title}: ${who(p)}`); }
+      else if (r.when === 'before') { if (p.eventDate && p.eventDate >= td && dayDiff(p.eventDate, td) <= days) add('own_' + r.id, p.id, p, `${r.title}: ${who(p)}`, p.eventDate); }
+      else if (r.when === 'after') { if (p.eventDate && p.eventDate < td && dayDiff(td, p.eventDate) >= days && dayDiff(td, p.eventDate) <= days + 60) add('own_' + r.id, p.id, p, `${r.title}: ${who(p)}`); } } });
   for (const fs of S.formSends) { const p = proj(fs.projectId), f = S.forms.find(x => x.id === fs.formId); if (R.form_wait.on && ok(p) && fs.status === 'sent' && since(fs.sentAt) >= R.form_wait.days) add('form_wait', fs.id, p, `Remind ${who(p)} to complete ${f ? f.name : 'the questionnaire'}`); }
   return out;
 }
@@ -797,7 +804,8 @@ function tick(force) {
         part.rem = Object.assign({}, part.rem, { [kind]: true });
         const tpl = S.emailTpls.find(t => t.key === (kind === 'late' ? 'overdue' : 'reminder'));
         const x = { 'payment.amount': money(part.amount), 'payment.due': fmtD(part.due), 'payment.label': part.label };
-        if (tpl) { sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true }); changed = true; }
+        if (tpl) { let sj = fill(tpl.subject, p, x), bd = fill(tpl.body, p, x); if (kind === 'soon' && dd === 0) { sj = sj.replace(/^Reminder: (.*) due .*$/, '$1 is due today'); bd = bd.replace('A quick reminder that your', 'Your').replace(' is due on ' + fmtD(part.due), ' is due today, ' + fmtD(part.due)); }   // the first notice on the day itself is not a reminder
+          sendEmail(p, { subject: sj, body: bd }, { auto: true }); changed = true; }
       }
     }
   }
@@ -806,6 +814,8 @@ function tick(force) {
 
 /* ---------- scheduler ---------- */
 const PROJECT_TYPES = ['Event', 'Wedding', 'Elopement', 'Engagement', 'Proposal', 'Boudoir', 'Portrait', 'Family', 'Mini session', 'Commercial', 'Other'];
+// The owner's own list of project types (Settings, Lists); the standard list until they change it.
+const projTypes = () => { const l = S.settings.projectTypes; return Array.isArray(l) && l.length ? l : PROJECT_TYPES; };
 const slugOf = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 // Every event type has a short name for its own link. "change" is kept for the link a client uses to move a booking.
 function typeSlug(name, skipId) { let base = slugOf(name) || 'session'; if (base === 'change') base = 'change-1'; let out = base, n = 2; while (S.settings.sessionTypes.some(t => t.id !== skipId && t.slug === out)) out = base + '-' + n++; return out; }
