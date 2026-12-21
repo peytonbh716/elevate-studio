@@ -856,6 +856,16 @@ app.get('/book/:slug/:type', page('book.html'));              // one event type'
 app.get('/book/:slug/change/:token', page('book.html'));      // the link a client uses to move or cancel a booking
 app.get('/embed.js', (req, res) => res.type('application/javascript').set('Cache-Control', 'public, max-age=300').sendFile('/js/embed.js'));
 app.get('/healthz', (req, res) => res.json({ ok: true, version: VERSION }));
+/* Tutorial videos (public/help/<id>.mp4). Cloudflare's file store answers "send me bytes 0 to 99" with the whole file, and an iPhone
+   will not play a video unless that request is honoured. So the player asks here, and the server cuts out the piece it was asked for. */
+app.get('/help-video/:id', limit('helpv', 900, 6e4), wrap(async (req, res) => {
+  const id = String(req.params.id || '').replace(/\.mp4$/, ''); if (!/^[a-z]{2,24}$/.test(id)) throw new HttpError(404, 'Not found.');
+  const a = await VARS.ASSETS.fetch(new Request(new URL('/help/' + id + '.mp4', baseUrl(req)))); if (a.status !== 200 || !/^video\/mp4/.test(a.headers.get('content-type') || '')) throw new HttpError(404, 'Not found.');
+  const all = new Uint8Array(await a.arrayBuffer()), rg = /^bytes=(\d*)-(\d*)$/.exec(String(req.get('range') || ''));
+  res.set({ 'Cache-Control': 'public, max-age=3600', 'Accept-Ranges': 'bytes', 'Content-Disposition': 'inline' });
+  if (rg && (rg[1] || rg[2])) { let s = rg[1] ? Number(rg[1]) : Math.max(0, all.length - Number(rg[2])), z = rg[1] && rg[2] ? Math.min(Number(rg[2]), all.length - 1) : all.length - 1; if (s > z || s >= all.length) { res.status(416).set({ 'Content-Range': `bytes */${all.length}` }).sendBytes(new Uint8Array(0), 'video/mp4'); return; } res.status(206).set({ 'Content-Range': `bytes ${s}-${z}/${all.length}` }).sendBytes(all.subarray(s, z + 1), 'video/mp4'); return; }
+  res.sendBytes(all, 'video/mp4');
+}));
 
 app.get('/api/signup-open', wrap(async (req, res) => { const first = await isFirstRun(); res.json({ open: first || VARS.ALLOW_SIGNUPS === 'true', first }); }));
 app.post('/api/signup', sameSite, limit('signup', 8, 36e5), wrap(async (req, res) => {
