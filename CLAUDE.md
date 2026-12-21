@@ -30,6 +30,14 @@ not technical. Use plain words, do one step at a time, and tell them what you ar
 Never ask them to paste a Stripe, PayPal, Square or Resend key, a Google app password, a Calendly token, or a Claude or ChatGPT API key into this chat. Those go into the CRM's own Settings
 or Connections screen, typed by them. Do not put keys or passwords in any file in this folder.
 
+## If the app sometimes fails to open or save
+
+Open the Worker in Cloudflare, then Metrics, and look at "Errors by outcome". "Exceeded CPU limit" means Cloudflare refused
+requests because the studio has outgrown the free plan's 10 milliseconds of processing per request. That happens with
+thousands of leads or years of messages, not with a new studio. Nothing is lost: the app tries again by itself. The lasting
+fix is the Workers Paid plan (5 dollars a month at the time of writing), whose limit is 30 seconds. The owner turns it on
+themselves in Cloudflare, on the page named "Workers plans". Never enter their card details for them.
+
 ## Updating to a new version
 
 Read `UPDATE.md` and follow it step by step. Never unzip a new version over the old folder, and never create a
@@ -132,6 +140,13 @@ that way.
 - Database changes in a new version go at the end of `MIGRATIONS` in `src/worker.js`. Never edit an old entry.
 - The version number is `"version"` in `package.json`. Status, the update notice and `/healthz` all read it.
 - New fields on a project, contact, invoice and so on need no database change: add them to the objects and they are saved.
+- Opening the app (`GET /api/state`) only reads. The saved lists go to the browser as the text they are stored as, and the
+  studio is not loaded into the shared logic there. A browser with nothing to save asks `GET /api/vers`, which is version
+  numbers only, instead of a full save. Keep both that way: Cloudflare's free plan allows about 10 milliseconds of
+  processing per request, and loading a studio with thousands of leads takes many times that. Saving (`/api/sync`) and the
+  every-minute job are the only places that load the whole studio.
+- The browser tries the first load four times before it shows "Elevate did not open just now", and tries a refused save
+  again after 2 and 5 seconds (`loadState` and `flush` in `public/js/hosted.js`).
 - A cron trigger calls `everyMinute` in `src/worker.js`. Keep the work per studio small: the free Cloudflare plan
   allows about 10 milliseconds of processing per run.
 
