@@ -1282,3 +1282,9 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 .bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;margin-bottom:12px;border:1px solid var(--accent);border-radius:var(--r);background:var(--surface);position:sticky;top:8px;z-index:6;box-shadow:var(--shadow)} .bulk b{margin-right:4px}
 .tbl th.pick,.tbl td.pick{width:38px;padding-right:0} .tbl .pick input{width:17px;height:17px;accent-color:var(--accent);cursor:pointer;display:block} .tbl tr.picked td{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .linkbtn{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer} .auto-off{margin:0 0 12px}
+/* Home: every chosen number at once, in one calm row under the greeting. */
+.home-hero{grid-template-columns:minmax(0,1fr)!important;gap:16px}
+#home-stats.home-nums,#home-stats.home-nums[data-n]{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+@media (max-width:820px){#home-stats.home-nums,#home-stats.home-nums[data-n]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.prog-row{grid-template-columns:minmax(180px,1.5fr) repeat(var(--steps,5),minmax(0,1fr))}
+@media (max-width:820px){.prog-row{grid-template-columns:1fr 1fr}}
