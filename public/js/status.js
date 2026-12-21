@@ -17,9 +17,10 @@ VIEWS.status = () => {
   <div class="stack narrow">
     <div class="card"><div class="card-head"><h2>Version</h2>${pill(up ? 'Version ' + up.version + ' is ready' : 'Up to date', up ? 'warn' : 'good')}</div>
       <p>You have version <b>${esc(s.version)}</b>.${s.updatedAt ? ` <span class="muted">Installed ${esc(fmtDT(s.updatedAt))}.</span>` : ''}</p>
-      ${up ? `<div class="note" style="margin-top:10px"><b>Version ${esc(up.version)}</b>${up.date ? ` <span class="muted">(${esc(fmtD(up.date))})</span>` : ''}${up.notes ? `<p class="small" style="margin-top:4px">${esc(up.notes)}</p>` : ''}</div>
-        <ol class="howto" style="margin-top:10px"><li>${up.url ? `<a href="${esc(up.url)}" target="_blank" rel="noopener">Download the new version</a>.` : 'Download the new version from the page where you first got this CRM.'}</li><li>Give the zip file to Claude and say: <b>Update my CRM.</b></li><li>Come back here and choose "Check again". It should show the new version number.</li></ol>
-        <p class="small muted" style="margin-top:8px">Your clients, projects and settings stay where they are. A backup is made before the update runs.</p>`
+      ${up ? `<div class="note" style="margin-top:10px"><b>Version ${esc(up.version)}</b>${up.date ? ` <span class="muted">(${esc(fmtD(up.date))})</span>` : ''}${up.notes ? `<p class="small" style="margin-top:4px">${esc(up.notes)}</p>` : ''}</div>` : ''}
+      ${updatesBlock(s)}
+      ${up && !(s.git && s.git.ci) ? `<ol class="howto" style="margin-top:10px"><li>${up.url ? `<a href="${esc(up.url)}" target="_blank" rel="noopener">Download the new version</a>.` : 'Download the new version from the page where you first got this CRM.'}</li><li>Give the zip file to Claude and say: <b>Update my CRM.</b></li><li>Come back here and choose "Check again". It should show the new version number.</li></ol>` : ''}
+      ${up ? `<p class="small muted" style="margin-top:8px">Your clients, projects and settings stay where they are. A backup is made before the update runs.</p>`
       : `<p class="small muted" style="margin-top:6px">${s.updateCheck ? `The CRM looks for a new version once a day${s.checkedAt ? ` (last looked ${esc(fmtDT(s.checkedAt))})` : ''}. It reads one small public file and sends nothing about your studio.` : 'This copy does not look for new versions.'}</p>`}
       ${s.updateCheck ? `<div class="row" style="margin-top:10px"><button class="btn sm" data-act="st.update">Look for a new version now</button></div>` : ''}</div>
     <div class="card"><div class="card-head"><h2>What is working</h2></div><div class="list">
@@ -44,6 +45,21 @@ VIEWS.status = () => {
       <div class="kvs"><div class="kv"><span>Clients, projects, documents and messages</span><b>${mb(s.usage.data)}</b></div><div class="kv"><span>Uploaded files</span><b>${mb(s.usage.files)} of ${mb(s.usage.fileMax)}</b></div><div class="kv"><span>Proposal photos</span><b>${mb(s.usage.photos)} of ${mb(s.usage.photoMax)}</b></div></div></div>
   </div>`;
 };
+/* How a new version reaches this copy. A copy made with the one-click install lives on GitHub and Cloudflare builds it. A nightly job
+   in that copy installs new versions, but Cloudflare cannot copy that job in, so the owner adds it once: GitHub's own "new file" page,
+   opened with the file's name and text filled in. Nothing is sent anywhere by this page; the owner presses Commit on GitHub. */
+const GH_JOB = '.github/workflows/update-elevate.yml';
+const ghNew = g => 'https://github.com/' + g.repo + '/new/' + String(g.branch || 'main').split('/').map(encodeURIComponent).join('/') + '?filename=' + encodeURIComponent(GH_JOB) + '&value=' + encodeURIComponent(g.flow || '');
+const ghRun = g => 'https://github.com/' + g.repo + '/actions/workflows/update-elevate.yml';
+function updatesBlock(s) {
+  const g = s.git || {}, up = s.update; if (!g.ci) return '';
+  const now = up && g.repo ? `<p class="small" style="margin-top:8px">To get version ${esc(up.version)} now: <a href="${esc(ghRun(g))}" target="_blank" rel="noopener">open the update job on GitHub</a>, press <b>Run workflow</b>, then the green <b>Run workflow</b>. It is live a few minutes later.</p>` : '';
+  if (g.on || (!g.repo && !g.flow)) return `<div class="note upd-how" id="upd-how" data-state="${g.on ? 'on' : 'unknown'}" style="margin-top:10px">${g.on ? '<b>Automatic updates are on.</b> A new version installs by itself, usually within a day.' : 'New versions arrive through your copy of Elevate on GitHub.'}${now}</div>`;
+  const steps = g.repo ? `<div class="row" style="margin-top:10px"><a class="btn primary" id="upd-on" href="${esc(ghNew(g))}" target="_blank" rel="noopener">Turn on automatic updates</a></div>
+    <ol class="howto" style="margin-top:10px"><li>Press the button. GitHub opens with the file already filled in. Sign in to GitHub if it asks.</li><li>Press <b>Commit changes</b>, then <b>Commit changes</b> again.</li><li>Come back in about 5 minutes and press "Check again". It then says automatic updates are on.</li></ol>`
+    : `<ol class="howto" style="margin-top:10px"><li>Open your copy of Elevate on GitHub. Cloudflare shows the link on your Elevate project, under Settings, then Build.</li><li>Press <b>Add file</b>, then <b>Create new file</b>, and name it <code>${GH_JOB}</code></li><li>Press this, paste into the big box on GitHub, and press <b>Commit changes</b>: <button type="button" class="btn sm" data-act="copy" data-from="upd-flow">Copy the file's text</button><textarea id="upd-flow" readonly hidden>${esc(g.flow || '')}</textarea></li></ol>`;
+  return `<div class="note warn upd-how" id="upd-how" data-state="off" style="margin-top:10px"><b>Automatic updates are off.</b> Elevate can install new versions by itself every night. It needs one small file in your copy on GitHub, and only you can add it. You do it once.${steps}${now ? now.replace('To get version', 'After that, to get version') : ''}</div>`;
+}
 ACT['st.reload'] = () => { STATUS = null; render(); };
 ACT['st.update'] = async () => { try { const r = await api('POST', '/api/status/check-update', {}); ME.update = r.update; toast(r.error || (r.update ? 'Version ' + r.update.version + ' is ready' : 'You are up to date'), r.error ? 'bad' : ''); STATUS = null; render(); } catch (e) { toast(e.message, 'bad'); } };
 ACT['st.testmail'] = async () => { try { const r = await api('POST', '/api/status/test-email', {}); toast('Test sent to ' + r.to); } catch (e) { toast(e.message, 'bad'); } };
@@ -104,4 +120,5 @@ FORM['sec.off'] = async v => { try { SEC = await api('POST', '/api/2fa/off', { p
 ACT['sec.clear'] = async () => { try { SEC = await api('POST', '/api/sessions/clear', {}); toast('Signed out everywhere else'); render(); } catch (e) { toast(e.message, 'bad'); } };
 
 /* A line across the top when a new version is out. Only the owner sees it. */
-function hostedBanners() { return ME && ME.update && ME.user.role === 'owner' && V.route !== 'status' ? `<div class="banner info"><span><b>Version ${esc(ME.update.version)} of the CRM is ready.</b> Your data stays where it is.</span><button class="btn sm" data-act="go" data-to="status">See how to update</button></div>` : ''; }
+function hostedBanners() { if (!(ME && ME.update && ME.user.role === 'owner' && V.route !== 'status')) return ''; const g = ME.git || {};
+  return `<div class="banner info"><span><b>Version ${esc(ME.update.version)} of Elevate is ${g.on ? 'out' : 'ready'}.</b> ${g.on ? 'It installs by itself, usually within a day.' : g.copy ? 'Automatic updates are off for your copy.' : 'Your data stays where it is.'}</span><button class="btn sm" data-act="go" data-to="status">${g.on ? 'Get it now' : g.copy ? 'Turn them on' : 'See how to update'}</button></div>`; }

@@ -139,8 +139,11 @@ function startSteps() {
     { text: 'Add your first lead', note: 'Or try it with yourself as the client.', done: S.projects.some(p => !p.sample), btn: 'New lead', act: 'lead.new' },
     { text: 'Bring your clients over from your old CRM', note: 'Starting fresh? Press Skip.', done: (s.meta.imports || []).length > 0 || !!s.meta.impSkip || S.projects.some(p => p.imp), btn: 'Import', act: 'start.imp', skip: 'impSkip' },
     { text: 'Choose your look', note: 'You start on Neon, light. Change it whenever you like.', done: !!s.meta.lookPicked, btn: 'Choose', act: 'set.theme' }
-  ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : []);
+  ].concat(HOSTED && typeof ME !== 'undefined' && ME.user ? [{ text: 'Turn on 2-step sign-in to protect client details', done: !!ME.user.twoStep, btn: 'Turn on', act: 'set.open', s: 'security' }] : [])
+    // A one-click copy starts without its nightly update job (Cloudflare cannot copy it in). Only the owner can add it.
+    .concat(HOSTED && typeof ME !== 'undefined' && ME.user && ME.user.role === 'owner' && ME.git && ME.git.copy ? [{ text: 'Turn on automatic updates', note: 'One button, about 1 minute. New versions then install by themselves.', done: !!ME.git.on, btn: 'Open', act: 'start.updates' }] : []);
 }
+ACT['start.updates'] = () => go('status');
 ACT['proj.nextOff'] = d => { const p = proj(d.id); p.nextOff = nextStep(p)[0]; commit(); };
 ACT['pipe.stagesOld'] = () => { go('pipeline'); };
 ACT['set.open'] = d => { V.set = d.s || 'studio'; go('studio-settings'); };
