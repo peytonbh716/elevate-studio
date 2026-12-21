@@ -192,6 +192,7 @@ function clearSamples() {
 }
 function addSampleClients() {
   const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); });
+  const hp0 = typeof homePipe === 'function' ? homePipe() : null;   // where leads start, before the samples arrive
   const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString();
   const noon = ds => new Date(pd(ds).getTime() + 12 * 36e5).toISOString();
   S.settings.meta.sample = true;
@@ -265,4 +266,6 @@ function addSampleClients() {
   [[b8.id, 2, 45, 'Timeline planning call'], [b8.id, 6, 30, 'Venue walkthrough notes']].forEach(([pid, d, m, note]) => S.time.push({ id: uid('tm'), projectId: pid, date: addDays(today(), -d), minutes: m, note }));
   S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts)));
   SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
+  // A business that runs on a pipeline of its own gets the samples in that pipeline, each in the stage that means the same.
+  if (hp0 && typeof pipeStageFor === 'function') S.projects.forEach(p => { if (had.projects.has(p.id) || p.pipe) return; const want = p.stage, f1 = S.settings.stages.find(x => x.only === hp0.id && !x.off && x.kind === 'lead' && x.role !== 'lost') || S.settings.stages.find(x => x.only === hp0.id && !x.off); if (!f1) return; p.pipe = hp0.id; p.stage = f1.id; p.stage = pipeStageFor(p, want); S.runs.forEach(r => { if (r.projectId === p.id && r.stageId === want) r.stageId = p.stage; }); });
 }

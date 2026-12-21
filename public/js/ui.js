@@ -156,7 +156,7 @@ function navCounts() {
   return {
     inbox: S.messages.filter(m => (m.dir === 'in' && !m.read) || m.status === 'queued').length,
     tasks: S.tasks.filter(t => !t.done && t.due && t.due <= td).length,
-    pipeline: activeProjects().filter(p => p.stage === 'inquiry' && !p.firstResponseAt).length
+    pipeline: activeProjects().filter(p => isNewStage(p) && !p.firstResponseAt).length
   };
 }
 // The logo is type, not a picture, so each theme can draw it its own way.
