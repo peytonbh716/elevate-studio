@@ -65,6 +65,11 @@ try {
   ok((await req('GET', '/js/sun.js')).status === 200 && (await fetch(B + '/data/zips.bin')).status === 200, 'the sunset maths and the ZIP table are in place');
   { const a = (await req('GET', '/api/vers')).json, st2 = (await req('GET', '/api/state')).json, b = (await req('GET', '/api/vers')).json;
     ok(a && a.vers && a.vers.projects === st2.docs.projects.ver && a.vers.settings === st2.docs.settings.ver && JSON.stringify(a.vers) === JSON.stringify(b.vers), 'opening the app only reads: nothing on the server changes'); }
+  { // a studio's own font file: only real font bytes are kept, and it comes back as a font, as a download, from this address only
+    const up = body => fetch(B + '/api/assets', { method: 'POST', headers: { 'Content-Type': 'font/woff2', 'X-CRM': '1', cookie }, body }).then(async r => ({ status: r.status, json: await r.json().catch(() => ({})) }));
+    const bad = await up(Buffer.from('<html><script>alert(1)</script></html> padding')), good = await up(Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(60, 1)]));
+    const got = good.json.url ? await fetch(B + good.json.url) : null, csp = (await fetch(B + '/login')).headers.get('content-security-policy') || '';
+    ok(bad.status === 400 && good.status === 200 && got && got.headers.get('content-type') === 'font/woff2' && /attachment/.test(got.headers.get('content-disposition') || '') && got.headers.get('x-content-type-options') === 'nosniff' && /font-src 'self' https:\/\/fonts\.gstatic\.com;/.test(csp) && /script-src 'self';/.test(csp), 'an uploaded font must be a real font file, and pages load fonts from here and Google only'); }
   cookie = ''; ok((await req('GET', '/api/state')).status === 401 && (await req('GET', '/api/vers')).status === 401, 'data needs a login');
   ok((await req('POST', '/api/login', { email: 'owner@check.test', password: 'wrong-password-here' })).status === 401, 'a wrong password is refused');
   ok((await req('POST', '/api/reset', { email: 'owner@check.test', code: 'anything-at-all-here', password: 'a-brand-new-password' })).status === 400, 'a password cannot be reset until the owner adds a reset code in Cloudflare');
