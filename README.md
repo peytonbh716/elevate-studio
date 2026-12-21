@@ -16,7 +16,7 @@ A free tool from Full Time Wedding Pro.
 If you see an empty page called "Select a repository", that happens once, right after you connect GitHub. Press the
 button above again and press **Deploy**.
 
-In a few minutes Cloudflare shows your CRM's address. Open it and choose **Create your studio** right away: the first
+In a few minutes Cloudflare shows your CRM's address. Open it and choose **Create your account** right away: the first
 person to do that becomes the owner.
 
 Then turn on automatic updates, once: in your CRM go to Setup, then Status, and press **Turn on automatic updates**.
@@ -39,7 +39,7 @@ want Claude to change how your copy works.
 2. Open the Claude desktop app and click the **Code** tab. Choose this folder, keep the session on this computer, and say:
    **"Read CLAUDE.md, then put this CRM online on my Cloudflare account."**
 3. A Cloudflare sign-in window opens once. Approve it.
-4. Claude gives you your CRM's web address. Open it and choose **Create your studio**.
+4. Claude gives you your CRM's web address. Open it and choose **Create your account**.
 
 It has to be the Code tab, running on your own computer. A regular chat works in a closed-off space that cannot
 sign in to Cloudflare for you.
