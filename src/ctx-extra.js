@@ -101,6 +101,13 @@ function formGoesTo(form, a) {
   for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return r.url; }
   return form.redirect || '';
 }
+// Did a rule (on several answers, or on one question) choose the page, as opposed to the form's own page for everyone?
+function formRuled(form, a) {
+  const ok = u => /^https:\/\//i.test(u || ''); if ((form.rules || []).some(r => r && r.then === 'url' && ok(r.url) && (r.when || []).some(c => c && c.f) && formRuleHit(r, form, a))) return true;
+  for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return true; }
+  return false;
+}
+const FORM_EARLY_TAG = 'Started a form, not finished';
 // The message a matching "send them to a page" rule shows for a moment before they leave.
 function formGoesNote(form, a) { const r = (form.rules || []).find(x => x && x.then === 'url' && /^https:\/\//i.test(x.url || '') && (x.when || []).some(c => c && c.f) && formRuleHit(x, form, a)); return r ? String(r.msg || '').slice(0, 600) : ''; }
 function cleanAnswers(form, raw) {
@@ -244,7 +251,7 @@ function formBooking(f) {
 /* What a visitor's browser needs to draw a form. "map" (where answers are copied to) stays on the server. */
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null;
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, look: S.settings.studio.look || '', form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: f.style || {}, fonts: myFonts().filter(m => Object.keys(f.style || {}).some(k => /font$/i.test(k) && f.style[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, look: S.settings.studio.look || '', form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: f.style || {}, fonts: myFonts().filter(m => Object.keys(f.style || {}).some(k => /font$/i.test(k) && f.style[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
     fields: f.fields.map(fl => ({ id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', text: fl.text || '', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
@@ -364,6 +371,20 @@ function publicFormSubmit(token, raw, x) {
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
   if (formPath(f, a).ended || formEndRule(f, a)) return { error: 'This form ended early for these answers, so nothing was sent.' };   // an early ending is never a lead
   const fakeLead = () => { const why = leadLooksFake(f, a); if (why) f.blocked = (Number(f.blocked) || 0) + 1; return why; };
+  /* "Save their details as soon as they give them" (form.early): the answers so far are saved as a lead the moment the person
+     moves past their email or phone, so someone who never finishes can still be followed up. The rest is added to the same
+     lead when they send the form (finishLeadForm, by the resume key). */
+  if (o.part && f.early && !(bk && bk.when === 'middle')) {
+    const got = formLeadData(f, a); if (!got.email && !got.phone) return { error: 'That did not work. Try again.' };
+    const fake0 = fakeLead(); if (fake0) return { error: fake0 };
+    // The same person starting again within a day carries on with the lead they already started.
+    const mail = String(got.email || '').toLowerCase(), again = mail ? S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5 && String((contactOf(proj(s.projectId) || {}) || {}).email || '').toLowerCase() === mail) : null; if (again) { again.answers = a; return { resume: again.resume }; }
+    const n0 = S.formSends.length, p = submitLeadForm(f, a, {}), fs = S.formSends.length > n0 ? S.formSends[S.formSends.length - 1] : null; if (!p || !fs || fs.projectId !== p.id) return { resume: '' };   // someone who already sent this form today: their lead was brought up to date instead
+    { fs.part = true; fs.early = true; fs.resume = fs.resume || mkToken(); delete fs.submittedAt; fs.status = 'started';
+      const c = contactOf(p); if (c) { c.tags = Array.isArray(c.tags) ? c.tags : []; if (!c.tags.includes(FORM_EARLY_TAG)) c.tags.push(FORM_EARLY_TAG); }
+      formAfter(p, Object.assign({}, f, { fields: [], metaRules: [] }), a, fs.id); log(p, 'form', `Started "${f.name}". Their details are saved; the form is not finished yet.`); }
+    return { resume: fs.resume };
+  }
   if (o.part) {   // "calendar after the first page": the first page is saved when the time is booked, and the rest is added to it
     if (!bk || bk.when !== 'middle') return { error: 'That did not work. Try again.' };
     const first = []; for (const fl of f.fields) { if (fl.type === 'pagebreak') break; first.push(fl); }
@@ -376,9 +397,11 @@ function publicFormSubmit(token, raw, x) {
   const miss = missingRequired(f, a); if (miss.length) return { error: 'Please answer: ' + miss.join(', ') };
   const fake = fakeLead(); if (fake) return { error: fake };
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
-  const p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
+  const wasEarly = !!(open && open.early), p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
+  if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
-  const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '' };
+  // ruled: one of the form's own rules chose where this person goes. They are not shown the calendar (see cfMount in forms.js).
+  const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '', ruled: !!go && formRuled(f, a) };
 }
 function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
