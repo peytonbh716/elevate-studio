@@ -348,6 +348,7 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.89.1', ['Gallery designs: a simpler page, with one button on each template']],
   ['2.89.0', [
     'Galleries are on for everyone, with nothing to switch on. You get 200 MB for photos. Add more space for films and full-size files when you need it.',
     'Gallery designs: ten templates that fill in with your client\'s own photos, names and date. Customize one for every gallery, or for one client only, with the same drag-and-drop builder as your website.',
