@@ -231,6 +231,7 @@ FORM['sw.read'] = async (v, f) => {
     try { const r = await api('POST', '/api/brand/setup', { url: x.u, one: true, brand: n === 1 }); got = swMerge(got, r); (r.more || []).forEach(m => { if (!seen.has(norm(m))) { seen.add(norm(m)); queue.push({ u: m }); } }); } catch (e) { if (x.own) bad.push(x.u + ': ' + (e.message || 'could not be read')); } }
   for (const file of pdfs) { say('Reading ' + file.name); try { const lines = await pdfLines(file); if (lines.map(l => l.v).join('').length < 40) bad.push(file.name + ': this PDF is pictures of words, which Elevate cannot read. Paste the words instead.'); else { const r = await api('POST', '/api/brand/setup', { lines: lines.slice(0, 2500) }); r.read = [file.name]; got = swMerge(got, r); } } catch (e) { bad.push(file.name + ': ' + (/password/i.test(e.message) ? 'this PDF has a password' : e.message || 'could not be read')); } }
   if (text) { say('Reading your price list'); try { got = swMerge(got, await api('POST', '/api/brand/setup', { text })); } catch (e) { bad.push(e.message); } }
+  if (got) got.packages = got.packages.filter(p => !p.sum || !got.packages.some(x => !x.sum && x.price === p.price));
   if (!got) { b.disabled = false; b.textContent = 'Read it'; say(bad.join(' ')); return toast(bad[0] || 'Nothing could be read.', 'bad'); }
   if (!S.settings.studio.website && urls[0]) S.settings.studio.website = urls[0].slice(0, 300); got.bad = bad; SW.got = got; swReview();
 };
