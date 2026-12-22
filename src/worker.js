@@ -9,7 +9,7 @@ import { makeEngine, VERSION, BUILD, emailHtml, emailPlain } from './engine.gen.
 import { makeZonedDate, validZone } from './zdate.js';
 import { parseIcs } from './ics.js';
 import { brandFrom, siteFacts, sitePages, slimPage, textLines, cleanLines } from './brand.js';
-import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5 } from './gallery.js';
+import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5, GALLERY_SQL6, smallStore, bothStores } from './gallery.js';
 import { mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
 
@@ -112,7 +112,9 @@ const MIGRATIONS = [
   // 2.75.0: how far people get through a public form. Counts only (opened, started, each question answered, sent), by day. Nothing about who.
   { v: 16, sql: ['create table if not exists form_stats(studio_id text not null, token text not null, day text not null, k text not null, n integer not null default 0, primary key (studio_id, token, day, k))'] },
   // links for a forgotten password: only a fingerprint of each link is kept
-  { v: 17, sql: ['create table if not exists password_resets(id text primary key, user_id text not null, created_at text not null, expires_at text not null)', 'create index if not exists password_resets_user on password_resets(user_id)'] }
+  { v: 17, sql: ['create table if not exists password_resets(id text primary key, user_id text not null, created_at text not null, expires_at text not null)', 'create index if not exists password_resets_user on password_resets(user_id)'] },
+  // 2.89.0: galleries without Cloudflare's file storage: small pictures kept in the database
+  { v: 18, sql: GALLERY_SQL6 }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -751,7 +753,7 @@ async function pullHostCalendars(studioId, cfg, onlyId) {
   await withStudio(studioId, null, api => api.call('setHostExternal(a)', { id, list: list || [], keep: !list, on: true, note }));
 }
 async function pullCalendar(studioId) {
-  const cfg = await studioCfg(studioId); await pullHostCalendars(studioId, cfg).catch(() => { }); if (cfg.composio) await zoomSync(studioId, cfg).catch(() => { }); if (!cfg.icsIn) return;
+  const cfg = await studioCfg(studioId); await pullHostCalendars(studioId, cfg).catch(() => { }); if (cfg.composio) { await zoomSync(studioId, cfg).catch(() => { }); await gcalSync(studioId, cfg, true).catch(() => { }); } if (!cfg.icsIn) return;
   let note = '';
   try {
     const url = await checkHookUrl(cfg.icsIn.replace(/^webcal:/i, 'https:')), r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'WeddingStudioCRM/1.0' } });
@@ -1382,14 +1384,36 @@ async function zoomSync(studioId, cfg) {
   }
   if (done.length) await withStudio(studioId, null, api => api.call('zoomDone(a)', done));
 }
+/* Google Calendar both ways, through the same sign-in service. Runs every ten minutes, and right after someone books, moves or cancels. */
+async function gcalCall(cfg, user, tool, args) {
+  const r = await composioReq(cfg.composioKey, 'POST', '/tools/execute/' + tool, { user_id: user, arguments: args });
+  if (!r.successful) throw new Error(/connected account|no connection|not connected/i.test(String(r.error)) ? 'Google Calendar is not connected any more. Connect it again.' : 'Google Calendar said no: ' + String(r.error || 'no reason given').slice(0, 90));
+  let d = r.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } } return d || {};
+}
+const gcalFind = (d, ok, n = 0) => { if (!d || typeof d !== 'object' || n > 5) return null; if (ok(d)) return d; for (const k of Object.keys(d)) { const x = gcalFind(d[k], ok, n + 1); if (x) return x; } return null; };
+async function gcalSync(sid, cfg, pull) {
+  if (!cfg.composioKey) return; const todo = (await withStudio(sid, null, api => Object.assign({ tz: api.zone.tz }, api.call('gcalTodo()')))).out; if (!todo || !todo.hosts.length) return; const done = [], busy = [], fresh = [];
+  for (const t of todo.list) { const u = zoomUserFor(sid, t.host);
+    if (t.gone) { try { await gcalCall(cfg, u, 'GOOGLECALENDAR_DELETE_EVENT', { calendar_id: 'primary', event_id: t.gone }); } catch (e) { if (!/not found|deleted|404|410/i.test(e.message)) continue; } done.push({ id: t.id, gone: true }); }   // a refused removal is tried again next time
+    if (!t.start) continue;
+    try { const d = await gcalCall(cfg, u, 'GOOGLECALENDAR_CREATE_EVENT', { calendar_id: 'primary', start_datetime: t.start, timezone: todo.tz || 'America/New_York', event_duration_hour: t.h, event_duration_minutes: t.m, summary: t.title, description: 'Booked in Elevate. Move or cancel it there.', location: t.where, create_meeting_room: false, send_updates: false }), e = gcalFind(d, x => typeof x.id === 'string' && (x.htmlLink || x.start || x.iCalUID)); if (e) { done.push({ id: t.id, made: e.id, stamp: t.stamp }); fresh.push(e.id); } else done.push({ id: t.id, skip: t.stamp }); }
+    catch (e) { busy.push({ host: t.host, note: String(e.message || 'Google Calendar did not answer.').slice(0, 150) }); if (/said no/.test(e.message)) done.push({ id: t.id, skip: t.stamp }); break; } }
+  if (pull) for (const h of todo.hosts.slice(0, 6)) {
+    try { const from = new Date(Date.now() - 864e5).toISOString().slice(0, 19) + 'Z', to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 19) + 'Z', d = await gcalCall(cfg, zoomUserFor(sid, h), 'GOOGLECALENDAR_EVENTS_LIST', { calendarId: 'primary', timeMin: from, timeMax: to, singleEvents: true, orderBy: 'startTime', maxResults: 1000 }), box = gcalFind(d, x => Array.isArray(x.items) || Array.isArray(x.events)); if (!box) throw new Error('Google Calendar sent back something Elevate could not read.');
+      const list = (box.items || box.events).filter(e => e && e.start && e.end && e.status !== 'cancelled' && e.transparency !== 'transparent' && !(e.attendees || []).some(a => a.self && a.responseStatus === 'declined') && !fresh.includes(e.id)).map(e => (e.start.dateTime ? { id: e.id, start: e.start.dateTime, end: e.end.dateTime } : { id: e.id, day: true, start: e.start.date, end: e.end.date })).slice(0, 1000); busy.push({ host: h, list }); }
+    catch (e) { busy.push({ host: h, note: String(e.message || 'Google Calendar did not answer.').slice(0, 150) }); } }
+  if (done.length || busy.length) await withStudio(sid, null, api => api.call('gcalDone(a)', { done, busy }));
+}
 // Which hosts have a working Zoom sign-in right now. Asked of Composio, then kept with the studio's settings.
 async function zoomStatus(sid, cfg) {
-  const ids = ['me'].concat((await withStudio(sid, null, api => api.call('hostIds()'))).out || []), on = {}, meet = {};
-  await Promise.all(ids.map(async id => { try { const a = await composioReq(cfg.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); const has = s => (a.items || []).some(x => String(((x.toolkit || {}).slug) || '').toLowerCase() === s && x.status === 'ACTIVE' && !x.is_disabled); on[id] = has('zoom'); meet[id] = has('googlemeet'); } catch (e) { on[id] = null; meet[id] = null; } }));
-  await withStudio(sid, null, api => api.call('setHostZoom(a.on, a.meet)', { on, meet })); return { on, meet };
+  const ids = ['me'].concat((await withStudio(sid, null, api => api.call('hostIds()'))).out || []), on = {}, meet = {}, gcal = {};
+  await Promise.all(ids.map(async id => { try { const a = await composioReq(cfg.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); const has = s => (a.items || []).some(x => String(((x.toolkit || {}).slug) || '').toLowerCase() === s && x.status === 'ACTIVE' && !x.is_disabled); on[id] = has('zoom'); meet[id] = has('googlemeet'); gcal[id] = has('googlecalendar'); } catch (e) { on[id] = null; meet[id] = null; gcal[id] = null; } }));
+  await withStudio(sid, null, api => api.call('setHostZoom(a.on, a.meet, a.gcal)', { on, meet, gcal })); return { on, meet, gcal };
 }
 app.get('/api/hosts/zoom', auth, owner, limit('cmp', 120, 6e4), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.composioKey) return res.json({ composio: false, on: {}, meet: {} }); res.json(Object.assign({ composio: true }, await zoomStatus(req.user.studio_id, c))); }));
-const videoApp = req => (String(req.query.app || '') === 'meet' ? 'googlemeet' : 'zoom');
+const videoApp = req => ({ meet: 'googlemeet', gcal: 'googlecalendar' }[String(req.query.app || '')] || 'zoom');
+// Read and write the calendar now, instead of waiting for the next ten-minute round.
+app.post('/api/gcal/now', auth, owner, sameSite, limit('gcal', 20, 6e5), wrap(async (req, res) => { const c = await needComposio(req); await gcalSync(req.user.studio_id, c, true); res.json({ ok: true }); }));
 // A sign-in link for one host's Zoom or Google Meet. The owner opens it, or sends it to that host to open on their own computer.
 app.post('/api/hosts/:id/zoom', auth, owner, sameSite, limit('cmp', 120, 6e4), wrap(async (req, res) => {
   const c = await needComposio(req), id = String(req.params.id || ''), sid = req.user.studio_id; if (!hostIdOk(id)) throw new HttpError(400, 'Save the host first.');
@@ -1622,9 +1646,9 @@ const FILE_MAX = 10e6, FILE_CHUNK = 9e5, FILE_QUOTA = 400e6;
 const fileName = s => String(s || '').replace(/[\x00-\x1f"\\/<>:|?*]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 const fileOut = r => ({ id: r.id, projectId: r.project_id, name: r.name, size: r.size, url: r.url || '', shared: !!r.shared, at: r.created_at });
 const filesOf = async (studio, project, sharedOnly) => (await q(`select id, project_id, name, size, url, shared, created_at from files where studio_id=$1 and project_id=$2${sharedOnly ? ' and shared=1' : ''} order by created_at desc`, [studio, project])).map(fileOut);
-async function sendFile(res, studio, id, project) {
+async function sendFile(res, studio, id, project, given) {
   const f = (await q('select id, project_id, name, url, shared from files where id=$1 and studio_id=$2', [id, studio]))[0];
-  if (!f || f.url || (project && (f.project_id !== project || !f.shared))) throw new HttpError(404, 'That file is not available.');
+  if (!f || f.url || (project && (f.project_id !== project || !f.shared) && !(f.project_id === 'guides' && (given || []).includes(f.id)))) throw new HttpError(404, 'That file is not available.');
   const parts = await q('select data from file_chunks where file_id=$1 order by n', [f.id]);
   const bytes = Buffer.concat(parts.map(p => Buffer.from(p.data instanceof ArrayBuffer ? new Uint8Array(p.data) : p.data)));
   res.set({ 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store' }).sendBytes(bytes);
@@ -1675,9 +1699,10 @@ async function portal(req, fn) {
 }
 app.get('/api/public/portal/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const r = await portal(req); res.json({ state: r.out.slice }); }));
 // Files the studio chose to share with this client. The link's own project is the only one it can reach.
-const portalProject = async req => { const r = await portal(req, (api, token) => api.call('(p => p ? p.id : null)(projectByToken(a))', token)); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out }; };
-app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); res.json({ files: (await filesOf(x.studio, x.project, true)).map(f => ({ id: f.id, name: f.name, size: f.size, url: f.url })) }); }));
-app.get('/api/public/portal/:token/files/:id', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); await sendFile(res, x.studio, req.params.id, x.project); }));
+const portalProject = async req => { const r = await portal(req, (api, token) => api.call('(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))', token)); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
+app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); const list = await filesOf(x.studio, x.project, true), mine = x.given.length ? (await filesOf(x.studio, 'guides')).filter(f => x.given.includes(f.id)) : [];   // guides a workflow gave this client
+  res.json({ files: list.concat(mine).map(f => ({ id: f.id, name: f.name, size: f.size, url: f.url })) }); }));
+app.get('/api/public/portal/:token/files/:id', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); await sendFile(res, x.studio, req.params.id, x.project, x.given); }));
 app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (req, res) => {
   const ops = (Array.isArray((req.body || {}).ops) ? req.body.ops : []).slice(0, 10), meta = { ip: req.ip, agent: String(req.get('user-agent') || '').slice(0, 160) };
   const r = await portal(req, (api, token) => { for (const op of ops) { const err = api.call('portalOp(a.t, a.op, a.meta, a.c)', { t: token, op, meta, c: pubCfg(api.cfg) }); if (err) return err; } return ''; });
@@ -2132,6 +2157,7 @@ app.post('/api/public/book/:slug', limit('book', 10, 6e5), wrap(async (req, res)
   }));
   if (zoom && r.out.error && /^\d{6,20}$/.test(zoom.id)) await zoomCall(cfg, zoomUserFor(s.id, hostId), 'ZOOM_DELETE_A_MEETING', { meeting_id: zoom.id }).catch(() => { });   // the time went to someone else: remove the meeting just made
   if (change && !r.out.error) { const c2 = await studioCfg(s.id); if (c2.composio) await zoomSync(s.id, c2).catch(() => { }); }
+  if (!r.out.error) bg((async () => { const c3 = await studioCfg(s.id); if (c3.composio) await gcalSync(s.id, c3); })());   // into the host's Google Calendar, without making the client wait
   res.json({ state: r.out.slice, error: r.out.error || '' });
 }));
 app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
@@ -2231,8 +2257,9 @@ app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => 
 
 /* ---------- galleries (src/gallery.js). The storage bucket is optional: without it the rest of the CRM is unchanged. ---------- */
 mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft) => (await withStudio(sid, base, draft ? api => api.call('siteData(true)') : api => api.call('siteData()'))).out });
-mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, bucket: () => VARS.GALLERY || null,
+mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, big: () => VARS.GALLERY || null, bucket: () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; },
   projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
+  galleryPage: async (sid, a) => (await withStudio(sid, null, api => api.call('galleryPage(a)', a))).out,
   studioFace: async sid => { const face = (await withStudio(sid, null, api => api.call('galleryFace()'))).out, cfg = await studioCfg(sid); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected
   shop: { film: async (sid, base, d) => (await withStudio(sid, base, api => api.call('filmOrder(a)', d))).out, films: async (sid, d) => (await withStudio(sid, null, api => api.call('filmsPaid(a)', d))).out || [],
     create: async (sid, base, d) => (await withStudio(sid, base, api => api.call('orderCreate(a)', d))).out, view: async (sid, d) => (await withStudio(sid, null, api => api.call('orderView(a)', d))).out, allows: async (sid, d) => (await withStudio(sid, null, api => api.call('orderAllows(a)', d))).out,
