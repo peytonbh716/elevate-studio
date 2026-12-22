@@ -320,6 +320,7 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.85.0', ['Forms can add people to your email list. Open a form, then After sending, Email list.', 'Email sequences: a set of emails that go out by themselves, days apart, when someone joins your list or gets a tag. Find them under Messages, Email list.', 'Campaigns can be scheduled, and you can send yourself a test first.']],
   ['2.84.0', ['Forgot your password? Elevate now emails you a link to choose a new one. It needs your email connected. Without it, the login page shows the way through Cloudflare.']],
   ['2.83.1', ['Security: tighter checks on what team logins can change, and on who an invite link can be made for. Please update if you have a team.']],
   ['2.83.0', ['Much faster: forms open in one step instead of four, and a form on your website loads before anyone scrolls to it or opens its popup.', 'Elevate itself opens faster, most of all with thousands of leads.', 'Form results: a form on your website counts as opened when it is seen, not when the page loads.']],

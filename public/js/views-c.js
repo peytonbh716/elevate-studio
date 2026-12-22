@@ -563,8 +563,8 @@ function adsCard() {
    One page that draws a workflow as boxes joined by lines: what starts it, each step, each wait, and the two paths under an "If / else".
    Steps stay one list in order (see wfNorm); a step inside a path carries the id of its "If" (in) and which path (yes or no). */
 let WFC = null, WFC_DIRTY = false, WFC_SCROLL = null;
-const WF_KIND = { email: 'send', text: 'send', form: 'send', task: 'do', stage: 'do', tag: 'do', untag: 'do', note: 'do', if: 'logic', wait: 'logic', start: 'logic', stop: 'logic', meta: 'out', app: 'out', claude: 'out' };
-const WF_GROUPS = [['Send', ['email', 'text', 'form']], ['Do', ['task', 'stage', 'tag', 'untag', 'note']], ['Decide and wait', ['if', 'wait', 'start', 'stop']], ['Other tools', ['meta', 'claude', 'app']]];
+const WF_KIND = { email: 'send', text: 'send', form: 'send', task: 'do', stage: 'do', tag: 'do', untag: 'do', list: 'do', note: 'do', if: 'logic', wait: 'logic', start: 'logic', stop: 'logic', meta: 'out', app: 'out', claude: 'out' };
+const WF_GROUPS = [['Send', ['email', 'text', 'form']], ['Do', ['task', 'stage', 'tag', 'untag', 'list', 'note']], ['Decide and wait', ['if', 'wait', 'start', 'stop']], ['Other tools', ['meta', 'claude', 'app']]];
 const WF_ICON = { start: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', send: '<path d="m3 11 18-8-8 18-2-8z"/>', do: '<path d="m5 12 5 5 9-10"/>', logic: '<path d="M6 3v6a6 6 0 0 0 6 6h6M6 9v12M15 12l3 3-3 3"/>', out: '<path d="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/>' };
 const wfIcon = k => `<span class="wfc-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${WF_ICON[k] || WF_ICON.do}</svg></span>`;
 const wfSimple = w => w.steps.every(s => STEP_TYPES[s.type] && !s.in);
@@ -645,6 +645,7 @@ function wfcSide() {
   else if (s.type === 'meta') body = wfcSel('Event', 'metaEvent', META_EVENTS.concat([['__custom', 'Custom event…']]), s.metaCustom != null ? '__custom' : s.metaEvent || 'Lead') + (s.metaCustom != null ? wfcIn('Custom event name', 'metaCustom', s.metaCustom, 'maxlength="50" placeholder="Qualified Lead"', 'Letters, numbers and spaces. Use the same name in Meta Events Manager.') : '');
   else if (s.type === 'task') body = wfcIn('Task', 'title', s.title) + wfcIn('Due in this many days', 'dueIn', s.dueIn == null ? 1 : s.dueIn, 'type="number" min="0"');
   else if (s.type === 'tag' || s.type === 'untag') body = wfcIn('Tag', 'title', s.title);
+  else if (s.type === 'list') body = wfcIn('Tag them (optional)', 'title', s.title, 'maxlength="40"', 'A tag lets you email just these people, or start a sequence. Someone who unsubscribed is not added back.');
   else if (s.type === 'note') body = wfcArea('Note', 'title', s.title, 'Saved on the project.');
   else if (s.type === 'text') body = wfcArea('Text message', 'title', s.title, WFC_FILL);
   else if (s.type === 'claude') body = wfcArea('What Claude should do', 'title', s.title, 'The job waits in a list that Claude reads when you ask it to.');

@@ -431,6 +431,31 @@ function formAfter(p, form, answers, key) {
   (form.fields || []).forEach(fl => (fl.logic || []).forEach((r, j) => { const v = String((answers || {})[fl.id] || ''), name = r && r.then === 'meta' ? metaName(r.event) : ''; if (!name || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + fl.id + '.' + j }); log(p, 'form', `Sent "${name}" to Meta`); }));
   (form.metaRules || []).slice(0, 10).forEach(r => { const name = metaName(r.event); if (!name || !formRuleHit(r, form, answers)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + r.id }); log(p, 'form', `Sent "${name}" to Meta`); });
 }
+/* ---------- the email list ----------
+   One way in for everybody: the sign-up form, a form, a workflow step, or added by hand. Someone who unsubscribed stays off
+   unless they ask to be on it again themselves (o.agreed: they ticked the box or used the sign-up form). */
+const listSeqs = () => (S.campaigns || []).filter(c => c.kind === 'seq');
+function listJoin(o) {
+  const email = String(o.email || '').trim().toLowerCase().slice(0, 200), name = String(o.name || '').trim().slice(0, 120); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
+  const subs = S.subscribers = S.subscribers || [], tags = (o.tags || []).map(t => String(t || '').trim().slice(0, 40)).filter(Boolean); let s = subs.find(x => x.email === email), joined = false;
+  if (!s) { if (subs.length >= 20000) return null; s = { id: uid('sb'), email, name, tags: [], status: 'on', source: String(o.source || '').slice(0, 60), ts: nowISO() }; subs.push(s); joined = true; }
+  else { if (name && !s.name) s.name = name; if (s.status !== 'on') { if (!o.agreed) return { sub: s, joined: false }; s.status = 'on'; s.ts = nowISO(); delete s.offAt; joined = true; } }
+  s.tags = s.tags || []; const fresh = tags.filter(t => !s.tags.includes(t)); s.tags.push(...fresh); seqStart(s, joined, fresh);
+  return { sub: s, joined };
+}
+// Starts every switched-on sequence that begins with joining, or with a tag the person was just given. Nobody gets the same one twice.
+function seqStart(s, joined, tags) {
+  if (s.status !== 'on') return;
+  listSeqs().forEach(c => { if (c.on && (c.trig === 'join' ? joined : tags.includes(String(c.trig || '').slice(4)))) seqPut(c, s); });
+}
+function seqPut(c, s) { if ((s.seq || {})[c.id] || !(c.steps || []).length || s.status !== 'on') return false; s.seq = Object.assign({}, s.seq, { [c.id]: { n: 0, due: new Date(Date.now() + (Number(c.steps[0].days) || 0) * 864e5).toISOString() } }); return true; }
+const seqFits = (c, s) => s.status === 'on' && !(s.seq || {})[c.id] && (c.trig === 'join' || (s.tags || []).includes(String(c.trig || '').slice(4)));
+/* A form set to add people to the list ("After sending, Email list"). mode "all": everyone who sends it. "agree": only people who tick the box. */
+function formToList(form, answers) {
+  const L = form.list || {}; if (form.kind !== 'lead' || !L.mode) return; const a = answers || {}, box = (form.fields || []).find(x => x.listAgree), yes = !!(box && a[box.id]); if (L.mode === 'agree' && !yes) return;
+  const d = formLeadData(form, a), mail = d.email || a[((form.fields || []).find(x => x.type === 'email') || {}).id];
+  listJoin({ email: mail, name: d.name, tags: [L.tag || form.name], source: 'Form: ' + form.name, agreed: yes });
+}
 /* ---------- leads that are not real ---------- */
 const FAKE_MAIL = ['test.com', 'asdf.com', 'none.com', 'noemail.com', 'fake.com', 'mailinator.com', 'guerrillamail.com', '10minutemail.com', 'tempmail.com', 'temp-mail.org', 'yopmail.com', 'trashmail.com', 'sharklasers.com', 'getnada.com', 'throwawaymail.com', 'maildrop.cc', 'dispostable.com'];
 const fakeEmail = e => { const m = /^([^\s@]+)@([^\s@]+\.[a-z]{2,})$/i.exec(String(e || '').trim().toLowerCase()); if (!m) return true; const junk = ['test', 'asdf', 'fake', 'none', 'noemail', 'nope', 'spam', 'abc', 'qwerty', 'null']; return FAKE_MAIL.includes(m[2]) || (junk.includes(m[1]) && junk.includes(m[2].split('.')[0])); };
@@ -602,7 +627,7 @@ const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
 const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', manual: 'Started by hand' };
 const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
-const STEP_MORE = { if: 'If / else', wait: 'Wait', note: 'Add a note', untag: 'Remove a tag', start: 'Start another workflow', stop: 'End this workflow' };
+const STEP_MORE = { if: 'If / else', wait: 'Wait', note: 'Add a note', untag: 'Remove a tag', list: 'Add to the email list', start: 'Start another workflow', stop: 'End this workflow' };
 const STEP_ALL = Object.assign({}, STEP_TYPES, STEP_MORE);
 // What an "If / else" step can check. The second item says what the check needs: a stage, some words, or a number.
 const WF_TESTS = { stage: ['Stage is', 'stage'], not_stage: ['Stage is not', 'stage'], booked: ['Has booked'], not_booked: ['Has not booked'], tag: ['Has the tag', 'text'], no_tag: ['Does not have the tag', 'text'], replied: ['Has replied since this workflow started'], not_replied: ['Has not replied since this workflow started'], paid: ['Has paid something'], not_paid: ['Has paid nothing'], signed: ['Has signed a contract'], not_signed: ['Has not signed a contract'], has_date: ['Has an event date'], no_date: ['Has no event date'], date_within: ['Event is within this many days', 'number'], source: ['Lead source or ad contains', 'text'], answer: ['Any answer or detail contains', 'text'] };
@@ -686,6 +711,7 @@ function stepText(s) {
   if (s.type === 'wait') return 'Wait';
   if (s.type === 'note') return 'Add a note: ' + (s.title || '');
   if (s.type === 'untag') return 'Remove tag: ' + (s.title || '');
+  if (s.type === 'list') return 'Add to the email list' + (s.title ? ', tag: ' + s.title : '');
   if (s.type === 'start') { const w = S.workflows.find(x => x.id === s.wfId); return 'Start workflow: ' + (w ? w.name : 'workflow missing'); }
   if (s.type === 'stop') return 'End this workflow';
   return s.type;
@@ -705,6 +731,7 @@ function execStep(run, s, p, ts) {
   else if (s.type === 'stage') setStage(p, s.stageId, { auto: true, step: true });
   else if (s.type === 'tag') { const c = contactOf(p); c.tags = c.tags || []; if (s.title && !c.tags.includes(s.title)) { c.tags.push(s.title); trigger('tag_added', p, { tag: s.title }); } }
   else if (s.type === 'untag') { const c = contactOf(p); if (c.tags) c.tags = c.tags.filter(x => x !== s.title); }
+  else if (s.type === 'list') { const c = contactOf(p); listJoin({ email: c.email, name: c.name, tags: [s.title], source: 'Workflow: ' + run.name }); }
   else if (s.type === 'if') s.result = wfIf(s, p, run);
   else if (s.type === 'note') log(p, 'note', 'Note: ' + fill(s.title || '', p));
   else if (s.type === 'start') { const w = S.workflows.find(x => x.id === s.wfId); if (w && w.id !== run.wfId) startRun(w, p); }

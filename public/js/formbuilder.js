@@ -39,7 +39,7 @@ ACT['form.new'] = d => {
   if (S.forms.some(x => x.name === f.name)) { let n = 2; while (S.forms.some(x => x.name === f.name + ' ' + n)) n++; f.name += ' ' + n; }
   closeModal(); S.forms.push(f); commit(); fbOpen(f.id);
 };
-function fbOpen(id) { const f = S.forms.find(x => x.id === id); if (!f) return go('forms'); FB = clone(f); FB.style = FB.style || {}; FB.fields = FB.fields || []; FB.booking = FB.booking || {}; FB.metaRules = FB.metaRules || []; FB.rules = FB.rules || []; FB.spam = Object.assign({ dup: true, check: true }, FB.spam || {}); FBX = { sel: null, dirty: false, open: {}, view: 'build', mode: 'edit', step: 0 }; go('form-edit'); }
+function fbOpen(id) { const f = S.forms.find(x => x.id === id); if (!f) return go('forms'); FB = clone(f); FB.style = FB.style || {}; FB.fields = FB.fields || []; FB.booking = FB.booking || {}; FB.list = FB.list || {}; FB.metaRules = FB.metaRules || []; FB.rules = FB.rules || []; FB.spam = Object.assign({ dup: true, check: true }, FB.spam || {}); FBX = { sel: null, dirty: false, open: {}, view: 'build', mode: 'edit', step: 0 }; go('form-edit'); }
 ACT['form.edit'] = d => fbOpen(d.id);
 ACT['form.results'] = d => { fbOpen(d.id); if (FB) { FBX.view = 'stats'; fbStatsLoad(true); render(); } };
 
@@ -266,6 +266,24 @@ function fbAfterBody() {
     ${fbIn('Or send them to a page on your website (optional)', 'redirect', FB.redirect, { full: 1, attrs: 'placeholder="https://yourwebsite.com/thank-you"', help: 'Leave empty to show the thank-you message.' })}
     ${fbEnds() ? fbIn('Heading when an answer ends the form early', 'endTitle', FB.endTitle, { full: 1, attrs: 'placeholder="Thank you"' }) + fbArea('Message when an answer ends the form early', 'endBody', FB.endBody, { h: 70, attrs: 'placeholder="Based on your answers, we are not the right fit. Thank you for your interest."' }) : ''}</div>`;
 }
+/* Email list: people who send this form join it. With "only if they tick a box", the box is an ordinary question on the form
+   (listAgree marks it), so it can be moved and reworded like any other. */
+function fbListBox() {
+  const has = FB.fields.findIndex(x => x.listAgree); if (FB.list.mode === 'agree' && has < 0) { const at = FB.fields.length; FB.fields.splice(at, 0, { id: uid('fl'), type: 'checkbox', label: 'Yes, email me tips and offers. I can unsubscribe any time.', map: '', required: false, options: [], listAgree: true }); }
+  else if (FB.list.mode !== 'agree' && has >= 0) fbStruct(() => FB.fields.splice(has, 1));
+}
+// Everyone who already sent this form and is not on the list yet.
+function fbListPast() {
+  const have = new Set((S.subscribers || []).map(s => s.email)), out = new Map(); S.formSends.forEach(x => { if (x.formId !== FB.id || x.part || x.status !== 'submitted') return; const p = proj(x.projectId), c = p && contactOf(p), m = String((c && c.email) || '').trim().toLowerCase(); if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m) && !have.has(m)) out.set(m, c.name || ''); });
+  return [...out];
+}
+function fbListBody() {
+  const L = FB.list || {}, n = L.mode === 'all' ? fbListPast().length : 0;
+  return `<div class="fgrid">${fbSel('Add people to my email list?', 'list.mode', [['', 'No'], ['all', 'Yes, everyone who sends this form'], ['agree', 'Only if they tick a box']], L.mode || '', { full: 1 })}${L.mode ? fbIn('Tag them', 'list.tag', L.tag, { full: 1, attrs: `maxlength="40" placeholder="${esc(FB.name || 'Form name')}"`, help: 'Lets you email just these people, or start a sequence for them.' }) : ''}</div>
+    ${L.mode ? `<p class="small muted" style="margin-top:10px">${L.mode === 'agree' ? 'A tick box was added at the end of your questions. You can move it or change its words.' : 'Every email to your list has an unsubscribe link.'} Someone who unsubscribed ${L.mode === 'agree' ? 'only comes back if they tick the box' : 'stays off the list'}.</p><div class="row" style="margin-top:10px">${n ? `<button type="button" class="btn sm" data-act="fb.listPast" id="fb-list-past">Add the ${n.toLocaleString()} ${n === 1 ? 'person' : 'people'} who already sent it</button>` : ''}<button type="button" class="btn sm ghost" data-act="fb.listGo">Open Email list</button></div>` : ''}`;
+}
+ACT['fb.listPast'] = () => { const all = fbListPast(), tag = String(FB.list.tag || FB.name || '').trim(); let n = 0; all.forEach(([email, name]) => { const r = listJoin({ email, name, tags: [tag], source: 'Form: ' + FB.name }); if (r && r.joined) n++; }); toast(`${n} ${n === 1 ? 'person' : 'people'} added to your email list`); commit(); render(); };
+ACT['fb.listGo'] = () => { V.listTab = 'campaigns'; if (FBX.dirty) return toast('Save the form first.', 'bad'); FB = null; go('list'); };
 /* "Send some people somewhere else": after the form is sent and the lead is saved, people whose answers match go to another
    page. These are the form's rules with then "url"; everyone else gets the thank-you message or the page above. */
 function fbGoBody() {
@@ -329,7 +347,7 @@ function fbSideHTML() {
     + `<div class="fb-end"><button type="button" class="btn sm danger" data-act="form.del" data-id="${FB.id}">Delete this form</button></div>`;
   const groups = [
     ['fields', 'Questions', questions],
-    ['after', 'After sending', (lead ? fbSec('Book a call', fbCalendar(), true, { key: 'Calendar' }) : '') + fbSec('Thank-you message', fbAfterBody(), true, { key: 'After someone submits' }) + (lead ? fbSec('Send some people somewhere else', fbGoBody(), (FB.rules || []).some(r => fbThen(r) === 'url'), { key: 'Other pages' }) : '')],
+    ['after', 'After sending', (lead ? fbSec('Book a call', fbCalendar(), true, { key: 'Calendar' }) : '') + fbSec('Thank-you message', fbAfterBody(), true, { key: 'After someone submits' }) + (lead ? fbSec('Email list', fbListBody(), !!(FB.list || {}).mode, { key: 'Email list' }) : '') + (lead ? fbSec('Send some people somewhere else', fbGoBody(), (FB.rules || []).some(r => fbThen(r) === 'url'), { key: 'Other pages' }) : '')],
     ['share', lead ? 'Add to site' : 'Send it', fbSec(lead ? 'Put it on my site' : 'Send it to a client', fbShareBody(), true, { key: 'Share' })],
     ['adv', 'Advanced', adv]
   ];
@@ -587,6 +605,7 @@ function fbSet(path, el) {
   else if (el.type === 'number') v = v === '' ? '' : Number(v);
   else if (key === 'param') v = String(v).trim().replace(/[^\w.-]/g, '');
   o[key] = v; fbTouch();
+  if (path === 'list.mode') fbListBox();
   if (key === 'type' && CF_CHOICE.includes(v) && !(o.options || []).length) o.options = ['First choice', 'Second choice'];
 }
 document.addEventListener('input', e => {
@@ -625,7 +644,7 @@ function fbInsert(fl, at) { fbStruct(() => FB.fields.splice(at == null ? FB.fiel
 ACT['fb.add'] = d => { const i = FBX.sel && !d.end ? FB.fields.findIndex(f => f.id === FBX.sel) : -1; fbInsert(fbNewField(d.type), i >= 0 ? i + 1 : null); };   // after the field you are on, else at the end
 ACT['fb.utm'] = () => { const have = new Set(FB.fields.filter(f => f.type === 'hidden').map(f => f.param)); let n = 0; CF_TRACKING.forEach(k => { if (have.has(k)) return; FB.fields.push({ id: uid('fl'), type: 'hidden', label: k, param: k, value: '', map: '', required: false, options: [] }); n++; }); fbTouch(); toast(n ? `${n} hidden fields added` : 'The tracking fields are already on this form'); render(); };
 ACT['fb.rm'] = d => { const lost = fbStruct(() => FB.fields.splice(Number(d.i), 1)); FBX.sel = null; FBX.adding = false; fbTouch(); if (lost) toast('A branch that skipped to that page was removed.'); render(); };
-ACT['fb.dup'] = d => { const c = clone(FB.fields[Number(d.i)]); c.id = uid('fl'); fbInsert(c, Number(d.i) + 1); };
+ACT['fb.dup'] = d => { const c = clone(FB.fields[Number(d.i)]); c.id = uid('fl'); delete c.listAgree; fbInsert(c, Number(d.i) + 1); };
 ACT['fb.move'] = d => { const i = Number(d.i), j = i + Number(d.dir); if (j < 0 || j >= FB.fields.length) return; fbStruct(() => FB.fields.splice(j, 0, FB.fields.splice(i, 1)[0])); fbTouch(); render(); };
 ACT['fb.unset'] = d => { delete FB.style[d.k]; fbTouch(); render(); };
 ACT['fb.resetStyle'] = () => { FB.style = {}; FB.css = ''; fbTouch(); render(); };
@@ -656,6 +675,7 @@ ACT['fb.save'] = () => {
   const i = S.forms.findIndex(x => x.id === FB.id), keep = i >= 0 ? S.forms[i] : {}, f = clone(FB);
   f.token = keep.token || f.token; f.redirect = cfUrl(f.redirect); f.name = String(f.name).trim();
   if (f.kind !== 'lead' || !(f.booking && f.booking.when)) delete f.booking; else { f.booking.with = f.booking.with === 'elevate' ? 'elevate' : 'calendly'; f.booking.url = String(f.booking.url || '').trim(); }
+  if (f.kind !== 'lead' || !(f.list && f.list.mode) || (f.list.mode === 'agree' && !f.fields.some(x => x.listAgree))) delete f.list; else f.list = { mode: f.list.mode, tag: String(f.list.tag || '').trim().slice(0, 40) };
   if (f.flow !== 'steps') delete f.flow;
   if (i >= 0) S.forms[i] = f; else S.forms.push(f);
   FBX.dirty = false; toast('Form saved'); commit();
