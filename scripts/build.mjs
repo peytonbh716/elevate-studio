@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { buildInfo } from './build-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
-const SOURCES = ['public/js/core.js', 'public/js/engine.js', 'public/js/seed.js', 'src/ctx-extra.js'];
+const SOURCES = ['public/js/core.js', 'public/js/engine.js', 'public/js/auto.js', 'public/js/sun.js', 'public/js/seed.js', 'src/ctx-extra.js'];
 
 // Every `api.call('...')` in the server names a small piece of shared logic to run. Cloudflare does not allow
 // code to be built from text while running, so each one is collected here and compiled ahead of time.
