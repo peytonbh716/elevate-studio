@@ -320,6 +320,7 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.86.0', ['The website editor works like a design tool now. Drag, resize, turn and layer anything on the page: words, photos, buttons, shapes, video, galleries, forms, menus, icons and code.', 'Templates open already taken apart, so every piece can be moved. A site you started before has a button that does the same.', 'Phones have their own layout. Site design holds your colors, fonts and text styles, and you can make your own header and footer.', 'Send to thousands: campaigns and sequences can go through Resend while your one-to-one emails stay on Gmail. Set it up under Messages, Email list, How people join.']],
   ['2.85.0', ['Forms can add people to your email list. Open a form, then After sending, Email list.', 'Email sequences: a set of emails that go out by themselves, days apart, when someone joins your list or gets a tag. Find them under Messages, Email list.', 'Campaigns can be scheduled, and you can send yourself a test first.']],
   ['2.84.0', ['Forgot your password? Elevate now emails you a link to choose a new one. It needs your email connected. Without it, the login page shows the way through Cloudflare.']],
   ['2.83.1', ['Security: tighter checks on what team logins can change, and on who an invite link can be made for. Please update if you have a team.']],
