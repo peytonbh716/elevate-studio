@@ -1010,3 +1010,14 @@ address to browsers on other sites (no cross-origin headers).
 One window, `cal.link` in `views-b.js`. Google goes through `gcal.open` (a sign-in, both ways). A pasted private address is for
 Apple, Outlook and others: Google Workspace hides its secret address until the account's admin allows it, so never send a Google
 user to look for one first. `/api/secrets` reads a pasted calendar once and refuses it when that fails.
+
+## Gallery designs for photos and films
+
+- `public/js/galdesign.js` has the builder's gallery parts and the first ten templates, `public/js/galtemplates.js` the rest. Each has a `kind`:
+  `photo`, `film` or `both`. A picture of each is in `public/gallery-designs/<id>.jpg`.
+- A page can have a `photos` section and a `gfilms` section. With both, films leave the photo grid. A section or piece with
+  `need: 'films'` (or `'photos'`) is left out when the gallery has none. `galleryParts` in `src/site.js` decides which picture is which.
+- A picture set to `film` plays the main film quietly over its still, on a computer only (`quietStart` in `gallery.js`).
+- Six stills of each film are made in the owner's browser after the upload (`galStill` in `extra.js`) and kept as `s1` to `s6`.
+  A locked film never gives out its stills.
+- `settings.galDesigns` holds the studio's own designs and `settings.galDefault` the go-to for new galleries.

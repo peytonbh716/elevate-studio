@@ -81,8 +81,8 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
 
 ## Turning things on (Setup, then Settings)
 
-- **Getting paid.** Paste a Stripe secret key. A restricted key that can write Checkout Sessions and PaymentIntents is
-  safest. Money goes straight to your Stripe account. PayPal needs a client ID and secret; Square needs an access
+- **Getting paid.** In Stripe, open API keys, press Create secret key, choose Full access (except sensitive permissions),
+  and paste the key here. Stripe shows it only once. Money goes straight to your Stripe account. PayPal needs a client ID and secret; Square needs an access
   token and location ID.
 - **Autopay.** Needs Stripe. On their first card payment a client can check a box to save the card, and later
   installments are charged on their due dates. They can turn it off from their page at any time.
