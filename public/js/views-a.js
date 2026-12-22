@@ -133,7 +133,7 @@ function startSteps() {
   // really done, never just because its page was opened.
   return [
     { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
-    { text: 'Connect your email', note: 'Until then nothing is emailed to clients.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
+    { text: 'Connect your email', note: 'So Elevate can email your clients, and email you if you forget your password.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
     { text: 'Set up card payments', note: 'Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
     { text: 'Put a form on your website', note: 'New leads then land in your pipeline by themselves.', done: !!s.meta.formShared || S.projects.some(p => !p.sample && !p.imp && /form/i.test(p.source || '')), btn: 'Open', act: 'start.form' },
     { text: 'Bring your clients over from your old CRM', note: 'Starting fresh? Press Skip.', done: (s.meta.imports || []).length > 0 || !!s.meta.impSkip || S.projects.some(p => p.imp), btn: 'Import', act: 'start.imp', skip: 'impSkip' },
