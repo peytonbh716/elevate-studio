@@ -7,7 +7,10 @@ Use plain words, say what you are about to do, and go one step at a time.
 
 1. **Spreadsheets first.** Most of the move is two downloads the owner makes in their old CRM and drops into
    **Setup, Settings, Data, Import** in this CRM. The import matches the columns by itself.
-   - HoneyBook: Clients, Contacts, three dots, Download spreadsheet.
+   - HoneyBook: Reports, Download, Custom dates from their first year to a few years ahead. Download three reports, one at
+     a time: "Booked projects per client", "Payments completed" and "Leads". Import them in any order. The second fills in
+     the real payment dates, the third when people inquired and how they found the studio.
+     A project that is not a client (one the owner uses to log their own income) is asked about before anything is saved.
    - Dubsado: Projects, pick a status, Export current view (tick client and invoice details). Repeat per status.
    - Anything else: export clients or projects as a CSV file.
 2. **A migration file for what spreadsheets leave out.** Payments per project, email templates, contract templates and

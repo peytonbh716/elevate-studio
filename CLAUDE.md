@@ -114,6 +114,7 @@ that way.
 | Forms list and the form builder | `public/js/formbuilder.js` |
 | Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
+| Dates typed in words, who referred a lead, payments by type and "Record a payment" | `public/js/smart.js` (`smartDue`, `refList`/`repRefs`, `payWays`/`recordPayment`) |
 | The Customize page (menu, wording, brand, own fields, presets) | `public/js/customize.js` |
 | How a form is drawn everywhere (builder preview, client portal, public page) | `public/js/forms.js` |
 | The public form page and the script studios paste into their website | `public/js/form-page.js`, `public/js/embed.js` |
@@ -994,3 +995,18 @@ inside the CRM is dressed with `clientVars()` (`public/js/core.js`). One client'
 `/api/in/form/<studio>/<secret>` takes any webhook and `formLines` (`public/js/auto.js`) finds the questions and answers in it. It can only
 add a lead. The other way is `settings.leadFrom`: mail from those addresses in the connected inbox becomes a lead. Do not open this
 address to browsers on other sites (no cross-origin headers).
+
+## Imported dates and people
+
+- Never give old money or an old inquiry today's date. A payment with no known date has `undated` on its schedule part, a
+  project has `undated`. Anything that counts by month or year goes through `payDated` and `leadDated` in `engine.js`.
+- One project in the old CRM is one project here, however many people are on it. The extra addresses go in `contact.also`;
+  look people up with `contactByEmail`, which checks those too.
+- A project with `books` is past income that belongs to no client. Leave it out of leads, bookings and rates, and count its
+  payments as income.
+
+## Connecting a calendar
+
+One window, `cal.link` in `views-b.js`. Google goes through `gcal.open` (a sign-in, both ways). A pasted private address is for
+Apple, Outlook and others: Google Workspace hides its secret address until the account's admin allows it, so never send a Google
+user to look for one first. `/api/secrets` reads a pasted calendar once and refuses it when that fails.
