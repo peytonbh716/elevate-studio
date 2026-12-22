@@ -865,6 +865,14 @@ function limitPatch(patch, req, acc) {
   if (acc) { for (const k of hidden(acc)) delete patch[k]; if (!acc.pages.includes('setup')) for (const k of SETUP_LISTS) delete patch[k]; }
   return patch;
 }
+// The same limits for a list sent whole. The browser sends settings record by record (as a patch), never whole, so a whole
+// copy of the settings is taken from the owner only: it would otherwise carry the roles past lockRoles above.
+function limitWhole(docs, req, acc) {
+  if (!docs || typeof docs !== 'object') return docs;
+  if (req.user.role !== 'owner') delete docs.settings;
+  if (acc) { for (const k of hidden(acc)) delete docs[k]; if (!acc.pages.includes('setup')) for (const k of SETUP_LISTS) delete docs[k]; }
+  return docs;
+}
 const staff = (req, res, next) => (req.user.role === 'crew' ? res.status(403).json({ error: 'Your login can only see your assigned projects.' }) : next());
 const owner = (req, res, next) => (req.user.role === 'owner' ? next() : res.status(403).json({ error: 'Only the account owner can change this.' }));
 // Every change from a browser must carry this header. Other sites cannot add it, which blocks forged requests.
@@ -1068,7 +1076,7 @@ app.get('/api/state', wrap(async (req, res, next) => { const all = await openFas
 // "Has anything changed?" Version numbers only. A browser with nothing to save asks this instead of loading the whole studio.
 app.get('/api/vers', auth, staff, wrap(async (req, res) => { const vers = {}; for (const r of await q('select key, ver from docs where studio_id=$1', [req.user.studio_id])) if (r.key.indexOf('#') < 0 && KEYS.includes(r.key)) vers[r.key] = r.ver; res.json({ vers }); }));
 app.post('/api/sync', auth, staff, sameSite, wrap(async (req, res) => {
-  const b = req.body || {}, acc = await accessOf(req), see = seeOf(req, acc); if (b.patch && typeof b.patch === 'object') limitPatch(b.patch, req, acc);
+  const b = req.body || {}, acc = await accessOf(req), see = seeOf(req, acc); if (b.patch && typeof b.patch === 'object') limitPatch(b.patch, req, acc); limitWhole(b.docs, req, acc);
   if (see && b.docs && typeof b.docs === 'object') for (const k of SEE_LISTS) delete b.docs[k];   // a login that holds part of a list never replaces the whole list
   const evs = (Array.isArray(b.events) ? b.events : []).slice(0, 60).filter(e => e && typeof e.type === 'string').map(e => ({ type: e.type.slice(0, 60), projectId: String(e.projectId || '').slice(0, 40), at: String(e.at || new Date().toISOString()).slice(0, 40), data: e.data && typeof e.data === 'object' ? e.data : {} }));
   const r = await withStudio(req.user.studio_id, baseUrl(req), api => { api.extraEvents = evs; if (see) { const mine = api.call('seeIds(a)', see); if (mine) api.extraEvents = evs.filter(e => !e.projectId || mine.ids.includes(e.projectId)); } try { api.call('(ensureTokens(mkToken), tick(), true)'); } catch (e) { console.error('tick failed for', req.user.studio_id, e.message); } }, { vers: b.vers && typeof b.vers === 'object' ? b.vers : {}, docs: b.docs && typeof b.docs === 'object' ? b.docs : {}, patch: b.patch && typeof b.patch === 'object' ? b.patch : null }, { autopay: true, see });
@@ -1191,6 +1199,9 @@ app.post('/api/switch', auth, sameSite, wrap(async (req, res) => {
   const id = String((req.body || {}).studio || ''); if (!(await q('select 1 from memberships where user_id=$1 and studio_id=$2', [req.user.id, id])).length) throw new HttpError(403, 'You do not have access to that business.');
   await q('update sessions set studio_id=$1 where id=$2', [id, req.user.session_id]); res.json({ ok: true });
 }));
+/* An invite link sets a password, and one password opens every business its person belongs to. So a link may only be made, or
+   used, for someone whose businesses all belong to the owner who invited them. Anyone else keeps the password they have. */
+const elsewhere = async (userId, studioId) => (await q("select 1 as x from memberships m where m.user_id=$1 and m.studio_id <> $2 and not exists (select 1 from memberships a join memberships b on b.user_id = a.user_id where a.studio_id=$2 and a.role='owner' and b.studio_id = m.studio_id and b.role='owner') limit 1", [userId, studioId])).length > 0;
 // A new person gets an invite link and chooses their own password. The owner never sees or sets it.
 async function makeInvite(req, userId) {
   const code = rid(32); await q('delete from invites where user_id=$1 and studio_id=$2', [userId, req.user.studio_id]);
@@ -1215,6 +1226,7 @@ app.post('/api/team', auth, owner, sameSite, limit('team', 30, 36e5), wrap(async
 // A fresh invite link for someone already on the team: for a lost invite or a forgotten password.
 app.post('/api/team/:id/invite', auth, owner, sameSite, limit('team', 30, 36e5), wrap(async (req, res) => {
   const [m] = await q("select u.id, u.email, u.name from memberships m join users u on u.id = m.user_id where m.user_id=$1 and m.studio_id=$2 and m.role <> 'owner'", [req.params.id, req.user.studio_id]); if (!m) throw new HttpError(404, 'That login was not found.');
+  if (await elsewhere(m.id, req.user.studio_id)) throw new HttpError(403, 'This person also has a login with another business here, so they sign in with the password they already have.');
   const inviteLink = await makeInvite(req, m.id); res.json(Object.assign(await mePayload(req), { inviteLink, emailed: await mailInvite(req, m.email, m.name, inviteLink), invited: m.email }));
 }));
 app.post('/api/team/:id/role', auth, owner, sameSite, wrap(async (req, res) => {
@@ -1446,6 +1458,7 @@ app.post('/api/join', sameSite, limit('join', 30, 36e5), wrap(async (req, res) =
   const b = req.body || {}, code = String(b.t || ''); if (code.length < 20) throw new HttpError(400, 'This invite is not valid. Ask for a new one.');
   const [iv] = await q('select i.hash, i.user_id, i.studio_id, i.expires_at, u.email, u.name, s.name as studio from invites i join users u on u.id = i.user_id join studios s on s.id = i.studio_id where i.hash=$1', [sha(code)]);
   if (!iv || iv.expires_at < new Date().toISOString()) throw new HttpError(400, 'This invite has expired or was already used. Ask for a new one.');
+  if (await elsewhere(iv.user_id, iv.studio_id)) throw new HttpError(403, 'You already have a login here. Sign in with the password you already use.');
   if (b.check) return res.json({ email: iv.email, name: iv.name, studio: iv.studio });
   const pw = String(b.password || ''), name = String(b.name || '').trim().slice(0, 80); if (pw.length < 10 || pw.length > 200) throw new HttpError(400, 'Use a password of at least 10 characters.'); if (name.length < 2) throw new HttpError(400, 'Enter your name.');
   await q('update users set pass=$1, name=$2 where id=$3', [await hashPass(pw), name, iv.user_id]); await q('delete from invites where user_id=$1', [iv.user_id]); await q('delete from sessions where user_id=$1', [iv.user_id]);
