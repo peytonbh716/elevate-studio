@@ -718,7 +718,7 @@ VIEWS.project = () => {
   const c = contactOf(p), mm = projMoney(p), conf = conflictsFor(p);
   V.tab = tabKey(V.tab); if (!tabsNow().some(t => t[0] === V.tab)) V.tab = 'overview';
   const gap = '<div style="height:16px"></div>';
-  const body = V.tab === 'files' ? PT.files(p, c, mm) + gap + '<h2 style="margin-bottom:12px">Payments</h2>' + PT.payTotals(p, c, mm) + gap + payersCard(p)
+  const body = V.tab === 'files' ? PT.files(p, c, mm) + gap + '<h2 style="margin-bottom:12px">Payments</h2>' + PT.payTotals(p, c, mm) + tipRow(p) + gap + payersCard(p)
     : V.tab === 'tasks' ? PT.tasks(p, c, mm) + gap + '<h2 style="margin-bottom:12px">Activity</h2>' + PT.activity(p, c, mm)
       : PT[V.tab](p, c, mm);
   const wl = (V.walk || []).filter(id => proj(id)), wi = wl.indexOf(p.id), walkBar = wi < 0 || wl.length < 2 ? '' : `<span class="walk" id="lead-walk"><button type="button" class="btn sm ghost" data-act="go" data-to="project-${wl[wi - 1] || ''}" ${wi ? '' : 'disabled'} title="Previous (left arrow)">‹ Previous</button><span class="small muted">${wi + 1} of ${wl.length}</span><button type="button" class="btn sm ghost" data-act="go" data-to="project-${wl[wi + 1] || ''}" ${wi < wl.length - 1 ? '' : 'disabled'} title="Next (right arrow)">Next ›</button></span>`;

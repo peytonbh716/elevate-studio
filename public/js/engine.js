@@ -297,6 +297,25 @@ function sendInvoice(inv, opt = {}) {
   const p = proj(inv.projectId); inv.status = 'sent'; inv.sentAt = opt.ts || nowISO();
   log(p, 'invoice', `Invoice ${inv.number} ${opt.word || 'sent'} (${money(invTotals(inv).total)})`, opt.ts);
 }
+/* ---------- tips ----------
+   settings.payments.tips switches them on; settings.payments.tip holds how: when (any of TIP_WHEN), days, mode ("card" through Stripe,
+   or "words": one sentence, such as a Venmo name), words, picks (the amounts offered). A project can differ: tipAsk "on" or "off".
+   A tip is always a choice made at that moment. It is never part of automatic payments. */
+const TIP_WHEN = [['booking', 'At booking, with the first payment'], ['every', 'With every payment'], ['last', 'With the last payment'], ['before', 'Before the event'], ['day', 'On the day of the event'], ['after', 'After the event']];
+function tipCfg() {
+  const x = (S.settings.payments || {}).tip || {}, when = (Array.isArray(x.when) ? x.when : ['day', 'after']).filter(k => TIP_WHEN.some(w => w[0] === k)), picks = (Array.isArray(x.picks) ? x.picks : []).map(Number).filter(n => n >= 1 && n <= 5000).slice(0, 4);
+  return { on: !!(S.settings.payments || {}).tips, mode: x.mode === 'words' ? 'words' : 'card', when, days: Math.min(365, Math.max(1, Math.round(Number(x.days)) || 7)), words: String(x.words || '').slice(0, 400), title: String(x.title || '').slice(0, 80), picks: picks.length ? picks : [50, 100, 200] };
+}
+// Is the tip offered on its own right now? (`part`: is it offered beside this payment?)
+function tipNow(p, inv, part) {
+  const c = tipCfg(); if (!p || !c.on || p.tipAsk === 'off' || p.status === 'lost' || (c.mode === 'words' && !c.words.trim())) return false; if (p.tipAsk === 'on') return true;
+  const td = today(), d = p.eventDate || '', left = d ? dayDiff(d, td) : null, has = k => c.when.includes(k), invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'), all = invs.flatMap(i => i.schedule || []), due = all.filter(x => !x.paidAt), paid = all.filter(x => x.paidAt);
+  if (left != null && ((has('before') && left > 0 && left <= c.days) || (has('day') && left === 0) || (has('after') && left < 0))) return true;
+  if (part) return has('every') || (has('booking') && !paid.length) || (has('last') && due.length === 1 && due[0].id === part.id);
+  // On its own, a payment's tip stays open for two weeks after that payment, for people who pay automatically or thought of it later.
+  const lately = x => !!x && !!x.paidAt && Date.now() - new Date(x.paidAt).getTime() < 14 * 864e5 && !x.undated;
+  return (has('every') && paid.some(lately)) || (has('booking') && paid.length === 1 && lately(paid[0])) || (has('last') && !!all.length && !due.length && paid.some(lately));
+}
 function payPart(inv, partId, opt = {}) {
   const part = inv.schedule.find(x => x.id === partId); if (!part || part.paidAt) return;
   const p = proj(inv.projectId);
@@ -315,10 +334,26 @@ function payPart(inv, partId, opt = {}) {
 }
 function unpayPart(inv, partId) { const part = inv.schedule.find(x => x.id === partId); if (!part) return; log(proj(inv.projectId), 'payment', `Payment of ${money(part.amount)} marked unpaid`); part.paidAt = null; part.method = ''; }
 
+/* ---------- designed documents (public/js/docdesign.js) ----------
+   What a design is drawn from: the words that fill themselves in, the packages on offer, and where its buttons lead. `doc` is a proposal or a
+   contract; without one (a guide, a brochure, or a design being made) the client's words are samples and only the builder may show them. */
+const docDesignOf = doc => (doc && doc.dz ? (S.settings.docDesigns || []).find(x => x.id === doc.dz) || null : null);
+function docCtx(kind, doc) {
+  const st = S.settings.studio, p = doc ? proj(doc.projectId) : null, c = p ? contactOf(p) : null, wed = st.kind !== 'other', loose = kind === 'guide' || kind === 'brochure';
+  const ids = doc && doc.packageIds, list = kind === 'contract' ? [] : (ids ? ids.map(id => pkg(id)).filter(Boolean) : S.packages.slice(0, loose ? 12 : 3)), adds = kind === 'contract' ? [] : (doc && doc.addonIds ? doc.addonIds.map(id => S.addons.find(a => a.id === id)).filter(Boolean) : S.addons.filter(a => a.name).slice(0, 20));
+  const low = S.packages.map(k => Number(k.price)).filter(n => n > 0).sort((a, b) => a - b)[0], W = c ? { first: first(c.name), second: first(c.partnerName), name: coupleName(c) || p.name, date: p.eventDate ? fmtLong(p.eventDate) : '', venue: p.venue || '' } : loose ? {} : wed ? { first: 'Ava', second: 'Ryan', name: 'Ava & Ryan', date: 'October 9, 2027', venue: 'Ridgeline Farm' } : { first: 'Jordan', second: '', name: 'Jordan Lee', date: fmtLong(today()), venue: '' };
+  const site = String(st.website || '').replace(/^https?:\/\//i, '').replace(/\/+$/, ''), f = S.forms.find(x => x.token && x.kind !== 'questionnaire'), base = typeof PORTAL_BASE === 'string' ? PORTAL_BASE : '', mail = /^[^\s@"'<>]+@[^\s@"'<>]+$/.test(st.email || '') ? 'mailto:' + st.email : '', hash = { '#dd-email': mail || 'none', '#dd-form': f ? base + '/f/' + f.token : mail || 'none', '#dd-book': typeof STUDIO_SLUG === 'string' && STUDIO_SLUG ? base + '/book/' + STUDIO_SLUG : mail || 'none' };
+  return { kind, hash, words: Object.assign({ first: '', second: '', name: '', date: '', venue: '', studio: st.name || '', owner: st.owner || '', email: st.email || '', phone: st.phone || '', website: site, year: today().slice(0, 4), from: low ? money(low) : '' }, W, { initials: [W.first, W.second].filter(Boolean).map(x => x[0].toUpperCase()).join(' & ') || String(st.name || '').trim().charAt(0).toUpperCase() }),
+    packs: list.map(k => ({ id: k.id, name: k.name, desc: k.desc || '', price: Number(k.price) ? money(k.price) : '' })), adds: adds.map(a => ({ name: a.name, price: money(a.price) })) };
+}
+// The design's colors and fonts, for the steps around it (extras, signature, payment).
+const docStyle = x => { const s = (x && (x.live || x.site)) || {}, l = s.pal || {}, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : ''); return { bg: hex(l.bg), card: hex(l.bg) && hex(l.panel) ? (l.panel) : '', ink: hex(l.ink), accent: hex(l.accent), headFont: (s.fonts || {}).head || '', bodyFont: (s.fonts || {}).body || '', width: 'medium', radius: 10 }; };
+
 /* ---------- contracts ---------- */
 function newContract(p, tplId, opt = {}) {
   const tpl = tplId === '__blank' ? { name: 'Contract', body: '' } : S.contractTpls.find(t => t.id === tplId) || S.contractTpls[0];
   const c = { id: uid('k'), projectId: p.id, title: tpl.name, body: tpl.body, bodyFinal: '', status: 'draft', signers: [{ id: uid('sg'), name: contactOf(p).name || 'Client', sig: null }], clientSig: null, studioSig: null, hash: '', audit: [{ ts: opt.ts || nowISO(), event: tplId === '__blank' ? 'Created blank' : 'Created from template "' + tpl.name + '"' }], created: opt.ts || nowISO() };
+  const dz = tpl.dz || (S.settings.docDefault || {}).contract; if (dz && (S.settings.docDesigns || []).some(x => x.id === dz)) c.dz = dz;
   S.contracts.push(c); return c;
 }
 function sendContract(c, opt = {}) {
@@ -381,6 +416,7 @@ function countersign(c, opt = {}) {
 /* ---------- proposals (pick a package, sign, pay) ---------- */
 function newProposal(p, d = {}) {
   const pr = { id: uid('q'), projectId: p.id, title: d.title || `Proposal for ${coupleName(contactOf(p))}`, message: d.message || '', packageIds: d.packageIds || [], addonIds: d.addonIds || [], contractTplId: d.contractTplId || (S.contractTpls[0] || {}).id || '', planTplId: d.planTplId || (S.planTpls[0] || {}).id || '', status: 'draft', selected: null, contractId: null, invoiceId: null, created: d.ts || nowISO(), sentAt: null, viewedAt: null, acceptedAt: null, page: d.page || null };
+  const dz = d.dz === undefined && !d.page ? (S.settings.docDefault || {}).proposal : d.dz; if (dz && (S.settings.docDesigns || []).some(x => x.id === dz)) pr.dz = dz;
   S.proposals.push(pr); return pr;
 }
 function sendProposal(pr, opt = {}) {

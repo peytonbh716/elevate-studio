@@ -1,0 +1,2 @@
+/* A guide or brochure opened with ?pdf=1: once its photos and fonts are in, the browser's print window opens, where it can be saved as a PDF. */
+addEventListener('load', function () { document.querySelectorAll('img').forEach(function (i) { i.loading = 'eager'; }); Promise.all([].map.call(document.images, function (i) { return i.complete ? 0 : new Promise(function (r) { i.onload = i.onerror = r; setTimeout(r, 6000); }); }).concat(document.fonts ? document.fonts.ready : 0)).then(function () { setTimeout(function () { print(); }, 400); }); });

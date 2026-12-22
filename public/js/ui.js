@@ -20,12 +20,12 @@ const NAV = [
   // The section is called Numbers: it opens on the rates and ad costs an owner checks most, with the money pages beside them. Its key stays 'money' (roles and saved menus use it).
   ['money', 'Numbers', [['numbers', 'Overview'], ['invoices', 'Invoices'], ['expenses', 'Expenses'], ['reports', 'Reports'], ['cashflow', 'Cash flow'], ['ads', 'Ads']]],
   // What you build and reuse is its own section, so the builders are one click away and Setup is only what you set once.
-  ['tools', 'Tools', [['forms', 'Forms'], ['scheduler', 'Scheduler'], ['workflows', 'Workflows'], ['templates', 'Templates']]],
+  ['tools', 'Tools', [['forms', 'Forms'], ['scheduler', 'Scheduler'], ['workflows', 'Workflows'], ['designs', 'Designs'], ['templates', 'Templates']]],
   ['setup', 'Setup', [['setup-home', 'All setup'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
-const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design']);
-const sectionOf = r => r === 'gallery-design' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design', 'post-edit', 'doc-design']);
+const sectionOf = r => r === 'gallery-design' || r === 'post-edit' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' || r === 'doc-design' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
 const tabKey = t => TAB_ALIAS[t] || t;
 
@@ -238,7 +238,7 @@ function render() {
   $('#nav').classList.toggle('short', simple);
   // Tabs across a section work the same way: the ones used every day, then "More" for the rest.
   const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs.length;
-  const noSub = V.route === 'project' || V.route === 'gallery-design' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
+  const noSub = V.route === 'project' || V.route === 'gallery-design' || V.route === 'post-edit' || V.route === 'doc-design' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
   // Setup opens on one page of cards, so its pages show a way back to it and no row of eight tabs.
   const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
     : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';

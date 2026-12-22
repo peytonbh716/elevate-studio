@@ -38,13 +38,15 @@
       catch (e) { toast(e.message, 'bad'); }
       render();
     };
+    ddLoad = async (kind, id) => (await pub('GET', `${base}/page/${kind}/${encodeURIComponent(id)}`)).html;
     const openDoc = ACT['portal.doc'];
     // Recording that a document was opened must never redraw the page: the client may already be typing.
     ACT['portal.doc'] = d => { pub('POST', base + '/ops', { ops: [{ op: 'viewed', kind: d.kind, id: d.id }] }).catch(() => { }); openDoc(d); };
     ACT['portal.stripe'] = async (d, el) => {
-      const box = document.getElementById('ap-consent'), save = d.provider === 'stripe' && !!(box && box.checked);
+      const own = document.getElementById('tip-own'); if (own && d.provider === 'stripe') { const n = Math.round(Number(String(own.value).replace(/[^0-9.]/g, '')) * 100) / 100; if (own.value.trim() && !(n >= 1 && n <= 5000)) return toast('Enter a tip between ' + money(1) + ' and ' + money(5000) + '.', 'bad'); TIPADD.amt = n || 0; }
+      const tip = d.provider === 'stripe' && TIPADD.part === d.part ? TIPADD.amt : 0, box = document.getElementById('ap-consent'), save = d.provider === 'stripe' && !!(box && box.checked);
       el.disabled = true; el.innerHTML = '<span class="spin"></span> Opening secure checkout';
-      try { const r = await pub('POST', base + '/checkout', { invoiceId: d.inv, partId: d.part, provider: d.provider || 'stripe', save }); location.href = r.url; }
+      try { const r = await pub('POST', base + '/checkout', { invoiceId: d.inv, partId: d.part, provider: d.provider || 'stripe', save, tip }); location.href = r.url; }
       catch (e) { toast(e.message, 'bad'); render(); }
     };
     const tipGo = async (amt, el) => {
