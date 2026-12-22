@@ -84,7 +84,8 @@
   }
   // The order on the page: each section in turn, then anything outside a section. Stepping through photos follows it.
   const rank = it => { const i = D.sections.findIndex(s => s.id === it.sec); return i < 0 ? D.sections.length : i; };
-  const shown = () => D.items.filter(it => (filt === 'fav' ? inList(it) : !filt || it.sec === filt)).map((it, i) => [rank(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  const apart = it => !!PF && it.kind === 'video';   // a film that has its own place on the page is not among the photos too
+  const shown = () => D.items.filter(it => !apart(it) && (filt === 'fav' ? inList(it) : !filt || it.sec === filt)).map((it, i) => [rank(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
   // What this client may take: the original, a web-size copy of a photo, or nothing.
   const dlUrl = it => (D.downloads === 'full' || (D.downloads === 'web' && it.kind !== 'photo') ? src(it, 'o', { dl: '1' }) : D.downloads === 'web' ? src(it, 'm', { dl: '1' }) : '');
   function tile(it) {
@@ -95,10 +96,10 @@
   }
   /* A gallery of films (no photos) is a different page: one film open in a player, the others under it.
      A film the client has not paid for shows its thumbnail and price, and plays only after payment. */
-  let NOW = '';
+  let NOW = '', PF = null, FSIG = '';
   const LOCK = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M17 9V7a5 5 0 0 0-10 0v2H5v12h14V9zm-8-2a3 3 0 0 1 6 0v2H9z"/></svg>';
   const allFilms = () => D.items.some(i => i.kind === 'video') && !D.items.some(i => i.kind === 'photo');
-  const filmMode = () => allFilms();
+  const filmMode = () => allFilms() || !!PF, PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.200v13.600a.7.700 0 0 0 1.070.590l10.700-6.800a.7.700 0 0 0 0-1.180L9.070 4.610A.7.700 0 0 0 8 5.200z"/></svg>';
   /* A film to review: the client watches, and each comment is pinned to the moment on screen when they wrote it. */
   const filmReview = () => !!D.proof && allFilms(), clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
   function reviewHtml(f) {
@@ -121,12 +122,15 @@
   function drawFilms() {
     const films = D.items.filter(i => i.kind === 'video'), files = D.items.filter(i => i.kind === 'file'), open = films.filter(f => !f.locked), main = open.find(f => f.id === D.design.main) || open[0] || null;
     if (!open.some(f => f.id === NOW)) NOW = main ? main.id : ''; const now = films.find(f => f.id === NOW), rest = films.filter(f => f.id !== NOW), pic = (f, v) => (f.w && f.h ? src(f, v) : ''), dl = f => (f.locked ? '' : dlUrl(f));
-    dress(); put('<header class="g-hero plain gf-head"><div><p class="g-studio">' + esc(D.studio.name) + '</p><h1 class="g-title">' + esc(D.name) + '</h1>' + (D.expires ? '<p class="g-sub">Open until ' + esc(new Date(D.expires + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })) + '</p>' : '') + '</div></header>',
-      (now ? '<section class="gf-main"><div class="gf-player"><video id="gf-video" controls playsinline preload="metadata"' + (pic(now, 'm') ? ' poster="' + pic(now, 'm') + '"' : '') + ' src="' + src(now, 'o', { play: '1' }) + '"></video></div><div class="gf-now"><h2>' + esc(filmName(now)) + '</h2>' + (dl(now) ? '<a class="g-pill" data-dl href="' + dl(now) + '">Download</a>' : '') + '</div>' + (filmReview() ? '<div class="gf-review" id="gf-review">' + reviewHtml(now) + '</div>' : '') + '</section>' : '<p class="g-empty">' + (films.length ? 'Unlock a film below to watch it.' : 'Your films will show here.') + '</p>') +
-      (rest.length ? '<section class="gf-more"><h2>' + (now ? 'More films' : 'Films') + '</h2><div class="gf-grid">' + rest.map(f => '<div class="gf-card' + (f.locked ? ' locked' : '') + '" data-id="' + f.id + '"><button class="gf-th" data-a="' + (f.locked ? 'unlock' : 'film') + '" aria-label="' + (f.locked ? 'Unlock ' : 'Watch ') + esc(filmName(f)) + '">' + (pic(f, 't') ? '<img loading="lazy" alt="" src="' + pic(f, 't') + '">' : '<span class="gf-blank"></span>') + (f.locked ? '<span class="gf-lock">' + LOCK + 'Locked</span>' : '<span class="gf-play" aria-hidden="true"></span>') + '</button><div class="gf-meta"><b>' + esc(filmName(f)) + '</b>' +
+    dress(); const sig = JSON.stringify([NOW, films.map(f => [f.id, f.locked, f.w]), DK, D.approved, PF ? '' : Math.random()]); if (PF && sig === FSIG && PF.firstChild) return; FSIG = sig;   // the films stay as they are while photos are marked, so one that is playing keeps playing
+    const more = PF ? PF.dataset.more || 'More films' : 'More films', putF = (top, inside, end) => { if (PF) PF.innerHTML = inside; else put(top, inside, end); };
+    putF('<header class="g-hero plain gf-head"><div><p class="g-studio">' + esc(D.studio.name) + '</p><h1 class="g-title">' + esc(D.name) + '</h1>' + (D.expires ? '<p class="g-sub">Open until ' + esc(new Date(D.expires + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })) + '</p>' : '') + '</div></header>',
+      (now ? '<section class="gf-main"><div class="gf-player">' + (PF && PF.dataset.frame === 'glow' && pic(now, 't') ? '<img class="gf-glow" alt="" src="' + pic(now, 't') + '">' : '') + '<video id="gf-video" controls playsinline preload="metadata"' + (pic(now, 'm') ? ' poster="' + (PF && now.later && root.querySelector('[data-quiet]') ? src(now, 's3') : pic(now, 'm')) + '"' : '') + ' src="' + src(now, 'o', { play: '1' }) + '"></video><button type="button" class="gf-big" data-a="playnow" aria-label="Play ' + esc(filmName(now)) + '">' + PLAY + '</button></div><div class="gf-now"><h2>' + esc(filmName(now)) + '</h2>' + (dl(now) ? '<a class="g-pill" data-dl href="' + dl(now) + '">Download</a>' : '') + '</div>' + (filmReview() ? '<div class="gf-review" id="gf-review">' + reviewHtml(now) + '</div>' : '') + '</section>' : '<p class="g-empty">' + (films.length ? 'Unlock a film below to watch it.' : 'Your films will show here.') + '</p>') +
+      (rest.length ? '<section class="gf-more"><h2>' + (now ? esc(more) : 'Films') + '</h2><div class="gf-grid">' + rest.map(f => '<div class="gf-card' + (f.locked ? ' locked' : '') + '" data-id="' + f.id + '"><button class="gf-th" data-a="' + (f.locked ? 'unlock' : 'film') + '" aria-label="' + (f.locked ? 'Unlock ' : 'Watch ') + esc(filmName(f)) + '">' + (pic(f, 't') ? '<img loading="lazy" alt="" src="' + pic(f, 't') + '">' : '<span class="gf-blank"></span>') + (f.locked ? '<span class="gf-lock">' + LOCK + 'Locked</span>' : '<span class="gf-play" aria-hidden="true"></span>') + '</button><div class="gf-meta"><b>' + esc(filmName(f)) + '</b>' +
         (f.locked ? (D.studio.pays ? '<button class="g-pill go" data-a="unlock">Unlock for ' + esc(filmPrice(f)) + '</button>' : '<span class="gf-ask">Ask ' + esc(D.studio.name) + ' to unlock this film.</span>') : '<span class="gf-acts"><button class="g-pill" data-a="film">Watch</button>' + (dl(f) ? '<a class="g-pill" data-dl href="' + dl(f) + '">Download</a>' : '') + '</span>') + '</div></div>').join('') + '</div></section>' : '') +
-      (files.length ? '<section class="gf-more"><h2>Files</h2><div class="gf-files">' + files.map(f => '<div class="gf-file"><span><b>' + esc(f.name) + '</b><small>' + size(f.size) + '</small></span>' + (dlUrl(f) ? '<a class="g-pill" data-dl href="' + dlUrl(f) + '">Download</a>' : '') + '</div>').join('') + '</div></section>' : ''), '<footer class="g-foot">' + esc(D.studio.name) + '</footer>');
+      (files.length && allFilms() ? '<section class="gf-more gf-docs"><h2>Files</h2><div class="gf-files">' + files.map(f => '<div class="gf-file"><span><b>' + esc(f.name) + '</b><small>' + size(f.size) + '</small></span>' + (dlUrl(f) ? '<a class="g-pill" data-dl href="' + dlUrl(f) + '">Download</a>' : '') + '</div>').join('') + '</div></section>' : ''), '<footer class="g-foot">' + esc(D.studio.name) + '</footer>');
     if (filmReview()) reviewWire();
+    const v = document.getElementById('gf-video'), big = v && v.parentNode.querySelector('.gf-big'); if (big) { const see = () => { big.hidden = !v.paused || v.currentTime > 0.5; if (!v.paused) quietStop(); }; ['play', 'playing', 'seeked', 'ended'].forEach(k => v.addEventListener(k, see)); }
   }
   function unlock(f) {
     const go = v => post('/film', Object.assign({ item: f.id }, v ? { email: v.email, name: v.name || '' } : { name: ME.name || '' })).then(j => { if (j.url) { location.href = j.url; return; } return load(false); });
@@ -138,19 +142,31 @@
   let PG = null;
   function dress() {
     const p = D.page; if (!p || PG) return; const r = document.documentElement, st = document.createElement('div'); ['--bg', '--ink', '--accent', '--on-accent'].forEach(k => r.style.removeProperty(k)); r.setAttribute('data-t', p.t); if (p.n) r.setAttribute('data-n', ''); r.setAttribute('data-designed', ''); st.innerHTML = p.head; [...st.children].forEach(x => document.head.appendChild(x));
-    root.innerHTML = p.body; PG = document.getElementById('g-photos'); if (!PG) { PG = document.createElement('div'); PG.id = 'g-photos'; PG.setAttribute('data-layout', 'rows'); root.appendChild(PG); }
+    root.innerHTML = p.body; PG = document.getElementById('g-photos'); PF = document.getElementById('g-films');
+    if (!PG) { PG = document.createElement('div'); PG.id = 'g-photos'; PG.setAttribute('data-layout', 'rows'); const box = document.createElement('section'); box.className = 'gphotos'; box.style.cssText = '--pg:8px;--pr:0px;--ph:280px;--pt:30px;--pb:80px;--ps:24px;--pw:1400px'; box.appendChild(PG); if (PF && !D.items.some(i => i.kind === 'photo')) box.hidden = true; const after = PF && PF.closest('section'); if (after) after.after(box); else root.appendChild(box); }
     r.removeAttribute('data-light'); setTimeout(() => { const n = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) || [255, 255, 255]; r.style.colorScheme = (n[0] * 299 + n[1] * 587 + n[2] * 114) / 1000 > 140 ? 'light' : 'dark'; }, 600);
-    const no = (h, off) => { if (off) root.querySelectorAll('a[href="#' + h + '"]').forEach(a => { a.style.display = 'none'; }); }; no('g-download', D.downloads === 'off'); no('g-slides', D.items.filter(i => i.kind === 'photo').length < 2); no('g-favorites', D.proof || allFilms());
+    const no = (h, off) => { if (off) root.querySelectorAll('a[href="#' + h + '"]').forEach(a => { a.style.display = 'none'; }); }; no('g-download', D.downloads === 'off'); no('g-slides', D.items.filter(i => i.kind === 'photo').length < 2); no('g-favorites', D.proof || allFilms()); const vids = D.items.filter(i => i.kind === 'video'); no('g-films', !vids.length); no('g-play', !vids.some(f => !f.locked));
+    quietStart();
     const s = document.createElement('script'); s.src = '/js/site.js'; document.body.appendChild(s);
     const fit = () => root.querySelectorAll('[data-fit]').forEach(el => { const sp = el.firstElementChild; if (!sp || !el.offsetParent) return; for (let k = 1; k >= 0.3; k -= 0.05) { el.style.setProperty('--fk', k.toFixed(2)); if (sp.offsetHeight <= el.clientHeight + 3 && sp.scrollWidth <= el.clientWidth + 2) break; } });
     let w = 0; const go = () => { if (Math.abs(w - innerWidth) > 40) { w = innerWidth; fit(); } }; go(); if (document.fonts && document.fonts.ready) { setTimeout(() => document.fonts.ready.then(fit), 250); setTimeout(fit, 1500); } window.addEventListener('resize', go);
   }
+  /* A design can show a film playing without sound, as its cover or inside a frame. It plays on a computer with a normal connection, only while it
+     can be seen, and only a short piece near the start. Everyone else sees the still picture that is already there. */
+  function quietStart() {
+    const c = navigator.connection || {}; if (innerWidth < 760 || c.saveData || /2g|3g/.test(c.effectiveType || '') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    [...root.querySelectorAll('[data-quiet]')].slice(0, 2).forEach(el => { const f = D.items.find(i => i.id === el.dataset.quiet && !i.locked); if (!f) return; const v = document.createElement('video'), bg = el.tagName === 'IMG'; let from = 0;
+      v.className = bg ? 'free-bg fe-quiet' : 'fe-quiet'; v.muted = true; v.playsInline = true; v.preload = 'metadata'; v.setAttribute('aria-hidden', 'true'); v.tabIndex = -1; v.style.opacity = '0'; if (bg) v.style.objectPosition = el.style.objectPosition;
+      v.addEventListener('loadedmetadata', () => { from = v.duration > 40 ? Math.min(v.duration * 0.12, 30) : 0; if (from) v.currentTime = from; }); v.addEventListener('playing', () => { v.style.opacity = '1'; }); v.addEventListener('timeupdate', () => { if (v.currentTime > from + 18 || v.currentTime >= v.duration - 0.3) v.currentTime = from; }); v.addEventListener('error', () => v.remove());
+      v.src = src(f, 'o', { play: '1' }); if (bg) el.after(v); else el.appendChild(v); new IntersectionObserver(l => l.forEach(x => { if (x.isIntersecting && !v.dataset.off) v.play().catch(() => { }); else v.pause(); })).observe(v); });
+  }
+  const quietStop = () => root.querySelectorAll('.fe-quiet').forEach(v => { v.dataset.off = '1'; v.pause(); });
   const put = (top, inside, end) => { if (PG) PG.innerHTML = inside; else root.innerHTML = top + inside + end; };
   const barTop = () => { const b = root.querySelector('.g-bar'); return PG ? Math.round(PG.getBoundingClientRect().top + window.scrollY) : b ? b.offsetTop : 0; };
   function draw() {
     dress();
-    if (filmMode()) return drawFilms();
-    const photos = D.items.filter(i => i.kind === 'photo'), cover = D.design.cover === 'none' ? null : photos.find(i => i.id === D.cover) || photos[0], l = list(), favs = l ? D.items.filter(inList).length : 0, secs = D.sections.filter(s => D.items.some(i => i.sec === s.id));
+    if (filmMode()) { drawFilms(); if (allFilms()) return; }
+    const photos = D.items.filter(i => i.kind === 'photo'), cover = D.design.cover === 'none' ? null : photos.find(i => i.id === D.cover) || photos[0], l = list(), favs = l ? D.items.filter(i => inList(i) && !apart(i)).length : 0, secs = D.sections.filter(s => D.items.some(i => i.sec === s.id && !apart(i)));
     const all = shown(), groups = (filt ? [{ name: '', items: all }] : secs.length ? secs.map(s => ({ name: s.name, items: all.filter(i => i.sec === s.id) })).concat([{ name: 'More', items: all.filter(i => !secs.some(s => s.id === i.sec)) }]) : [{ name: '', items: all }]).filter(g => g.items.length);
     const day = t => new Date(t).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }), proofBar = !D.proof ? '' : (MYN ? '<button class="g-pill" data-a="sendnotes">Send my notes (' + MYN + ')</button>' : '') + (D.approved ? '<span class="g-sent">Approved by ' + esc(D.approved.name) + ' on ' + esc(day(D.approved.at)) + '</span>' : '<button class="g-pill go" data-a="approve">Approve album</button>');
     const zip = D.downloads !== 'off' && all.length ? '<a class="g-pill' + (D.proof ? '' : ' go') + '" id="g-all" data-dl href="' + API + '/zip' + q(filt === 'fav' ? { list: l.id, email: ME.email } : filt ? { sec: filt } : {}) + '">' + (filt === 'fav' ? 'Download this list' : filt ? 'Download this section' : 'Download all') + '</a>' : '';
@@ -165,7 +181,7 @@
     needMe(() => { const l = list(), on = !l.items.includes(it.id); if (on) l.items.push(it.id); else l.items = l.items.filter(x => x !== it.id);
       post('/list/' + l.id, on ? { add: it.id } : { remove: it.id }).catch(() => toast('That favorite was not saved. Check your connection.'));
       if (cur >= 0) { const b = document.querySelector('.g-view [data-a="fav"]'); if (b) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } }
-      else if (filt === 'fav' || !el || !el.isConnected) draw(); else { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); const p = root.querySelector('[data-f="fav"]'), n = D.items.filter(inList).length; p.textContent = 'Favorites' + (n ? ' · ' + n : ''); } });
+      else if (filt === 'fav' || !el || !el.isConnected) draw(); else { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); const p = root.querySelector('[data-f="fav"]'), n = D.items.filter(i => inList(i) && !apart(i)).length; p.textContent = 'Favorites' + (n ? ' · ' + n : ''); } });
   }
   function view(i) {
     const items = shown(); if (i < 0 || i >= items.length) return; cur = i; const it = items[i], old = document.querySelector('.g-view'), d = dlUrl(it); if (old) old.remove();
@@ -213,19 +229,22 @@
     const t = e.target; let el;
     // Buttons on a design of the studio's own: download everything, favorites, slideshow, share, or down to the photos.
     if (PG && (el = t.closest('a[href^="#g-"]'))) { e.preventDefault(); const w = el.getAttribute('href').slice(3), hit = s => { const x = PG.querySelector(s); if (x) x.click(); return !!x; };
-      if (w === 'download' && hit('#g-all')) return; if (w === 'favorites' && hit('[data-f="fav"]')) return; if (w === 'slides' && hit('[data-a="slides"]')) return;
+      if (w === 'download') { if (hit('#g-all')) return; const one = PF && PF.querySelector('.gf-now a[data-dl]'); if (one) return one.click(); } if (w === 'favorites' && hit('[data-f="fav"]')) return; if (w === 'slides' && hit('[data-a="slides"]')) return;
       if (w === 'share') { if (navigator.share) return void navigator.share({ title: D.name, url: location.href }).catch(() => { }); return void navigator.clipboard.writeText(location.href).then(() => toast('Link copied')).catch(() => toast(location.href)); }
+      if (w === 'play') { const v = document.getElementById('gf-video'); if (v) { v.scrollIntoView({ behavior: 'smooth', block: 'center' }); v.play().catch(() => { }); return; } }
+      if (PF && (w === 'films' || w === 'play' || allFilms())) return window.scrollTo({ top: Math.round(PF.getBoundingClientRect().top + window.scrollY) - 20, behavior: 'smooth' });
       return window.scrollTo({ top: barTop() - 10, behavior: 'smooth' }); }
     // A gallery with a download PIN asks for it once, the first time something is downloaded.
     if ((el = t.closest('a[data-dl]')) && D.pin && !DK) { e.preventDefault(); const href = el.getAttribute('href'); return ask('Download PIN', 'Enter the PIN from ' + D.studio.name + ' to download.', [{ name: 'pin', label: 'PIN', req: 1, max: 8, auto: 'off' }], 'Continue', v => post('/pin', { pin: v.pin }).then(j => { setPin(j); draw(); location.href = href + (href.indexOf('?') < 0 ? '?' : '&') + 'd=' + DK; })); }
     if ((el = t.closest('a[data-save]')) && CAN_SAVE) { e.preventDefault(); return savePhoto(el); }
     if ((el = t.closest('[data-a="music"]'))) { muOff = muOn(); muGo = true; try { sessionStorage.setItem('gm:' + T, muOff ? 'off' : 'on'); } catch (x) { /* private mode */ } if (muOff) mu().pause(); else mu().play().catch(() => toast('Your browser did not allow sound.')); return; }
+    if (t.closest('[data-a="playnow"]')) { const v = document.getElementById('gf-video'); if (v) { v.play().catch(() => { }); v.focus(); } return; }
     if ((el = t.closest('[data-a="seek"]'))) { const v = document.getElementById('gf-video'); if (v) { v.currentTime = Number(el.dataset.t) || 0; v.play().catch(() => { }); v.scrollIntoView({ behavior: 'smooth', block: 'center' }); } return; }
     if ((el = t.closest('[data-a="approve"]'))) { const fr = filmReview(); return needMe(() => ask(fr ? 'Approve this film' : 'Approve this album', fr ? 'Approving tells ' + D.studio.name + ' the film is ready as it is.' : 'Approving tells ' + D.studio.name + ' the album is ready to make as shown.', [], fr ? 'Approve film' : 'Approve album', () => post('/proof', { approve: true }).then(j => { D.approved = j.approved; MYN = 0; draw(); toast('Approved. ' + D.studio.name + ' has been told.'); }))); }
     if ((el = t.closest('[data-a="sendnotes"]'))) return post('/proof', {}).then(() => { MYN = 0; const f = filmReview() && D.items.find(i => i.id === NOW); if (f) reviewRefresh(f); else draw(); toast('Sent. ' + D.studio.name + ' has your ' + (filmReview() ? 'comments.' : 'notes.')); }).catch(x => toast(x.message));
     if ((el = t.closest('.g-view [data-a]'))) { const a = el.dataset.a, it = shown()[cur]; if (a === 'x') return shut(); if (a === 'p') return view(cur - 1); if (a === 'n') return view(cur + 1); if (a === 'pause' && show) { show.paused = !show.paused; el.textContent = show.paused ? 'Play' : 'Pause'; if (show.audio && !muOff) { if (show.paused) show.audio.pause(); else show.audio.play().catch(() => { }); } } if (a === 'fav' && it) fav(it, null); if (a === 'buy' && it) buy(it); if (a === 'cart') cart(); return; }
     if (t.closest('.g-view') && t.classList.contains('g-stage')) return shut();
-    if ((el = t.closest('[data-a="film"]'))) { NOW = el.closest('.gf-card').dataset.id; drawFilms(); const v = document.getElementById('gf-video'); window.scrollTo({ top: PG ? barTop() : 0, behavior: 'smooth' }); if (v) v.play().catch(() => { }); return; }
+    if ((el = t.closest('[data-a="film"]'))) { NOW = el.closest('.gf-card').dataset.id; drawFilms(); const v = document.getElementById('gf-video'); if (PF && v) v.scrollIntoView({ behavior: 'smooth', block: 'center' }); else window.scrollTo({ top: PG ? barTop() : 0, behavior: 'smooth' }); if (v) v.play().catch(() => { }); return; }
     if ((el = t.closest('[data-a="unlock"]'))) { const f = D.items.find(i => i.id === el.closest('.gf-card').dataset.id); return f ? unlock(f) : null; }
     if ((el = t.closest('[data-a="cart"]'))) return cart();
     if ((el = t.closest('[data-a="slides"]'))) return slides();

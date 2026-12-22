@@ -348,6 +348,13 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.91.0', [
+    'Gallery designs: 36 new templates, in three lists. Photo and video, Photo only, Video only',
+    'Galleries with photos and films now give each its own place. Films play in a proper player, and on a computer the cover can play the film quietly',
+    'Save as my template: keep any design you make, and make one your go-to so every new gallery starts with it',
+    'Match my website: when a website\'s host will not let Elevate read it, add a screenshot and the colors come from that',
+    'Card payments: the Stripe steps now match what Stripe shows today',
+    'Ad spend: simpler steps for connecting your Meta ad account. It only reads']],
   ['2.90.0', [
     'Importing from HoneyBook is fixed: everyone on the same project comes in as one booking, not one booking per email',
     'Old payments and inquiries never get today\'s date. If the file has no date, Elevate says so and keeps them out of your months. Import "Payments completed" and the dates fill in',
