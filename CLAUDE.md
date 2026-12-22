@@ -144,7 +144,11 @@ that way.
 | Workflow starts on a tag, a lost lead, days with no reply, a date coming up | `TRIGGERS`, `trigger`, `timeTriggers` in `public/js/engine.js`; the settings are in `wfcSide` in `public/js/views-c.js` |
 | Board cards (quick look, the dot, initials), undo on a move, Previous and Next on a lead | `leadCard`, `card.peek`, `V.walk` in `public/js/views-a.js` |
 | How Status knows the way updates arrive (one-click copy or folder) and the "Turn on automatic updates" button | `buildInfo` in `scripts/build.mjs` (runs when Cloudflare builds; keeps only the owner and repository names), `GIT` in `src/worker.js`, `updatesBlock` in `public/js/status.js`, the last step of `startSteps` in `public/js/views-a.js`. The job itself is `.github/workflows/update-elevate.yml`; `scripts/update-elevate.yml` is the same text, kept where Cloudflare's import can copy it |
+| Questions in 1 to 3 columns on a form | `cfCols`, `cfSpan`, `cfRowEnds` and the `.cf-q*`/`.cf-w*` styles in `public/js/forms.js` (drawing), `fbColsRow` and `fbWidthRow` in `public/js/formbuilder.js`. Saved as `style.qCols` on the form and `width` (`one`, `two`, `full`) on a question. Any new field setting must also be listed in `publicFormView` in `src/ctx-extra.js`, or the live form never gets it |
 | How answer choices look on a form (plain, a rounded box around each, or buttons; 1 to 3 across) | `cfOptLook` and the `.cf-o-*` styles in `public/js/forms.js` (drawing), `fbOptBody` and `fbOptOne` in `public/js/formbuilder.js` (the settings). Saved as `style.optStyle`, `optCols`, `optDot` on the form and `optStyle`, `optCols` on one question |
+| Designed proposals, contracts, pricing guides and brochures | `public/js/docdesign.js` (templates `DDT`, the Designs page, sharing) on top of the website builder; `src/docs.js` (packages and the agreement on the page), `docStylesFor`, `docPageFor`, `docPublic` in `src/ctx-extra.js`, `ddFrame` and `ddReady` in `public/js/portal.js`. The agreement a client signs is always the contract's own words (`bodyFinal`), never the design. Clients see `live`, not `site`, and never a sample photo |
+| Blog posts from a gallery | `src/blog.js` (what a website gets, `/blog/TOKEN.js`), `public/js/blog.js` (the screen). A post can open only the files picked for it, never a locked film or a photo's original |
+| Tips | `tipCfg`, `tipNow` in `public/js/engine.js` (when), `tipBlock`, `tipAdd` in `public/js/portal.js`, `tipable`, `tipPaid` in `src/ctx-extra.js`, the checkout and `settleSession` in `src/worker.js`. A tip is its own line at checkout and its own record. Automatic payments never include one: keep it that way |
 | Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4`, sent by `/help-video/:id` in `src/worker.js` |
 | The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
 | A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
@@ -911,9 +915,12 @@ A form can act on answers in two places, and both use the same test (`formRuleHi
 
 ## Form builder (2.41)
 
-The builder (`public/js/formbuilder.js`) has no tabs. The left side is one list of sections (`fbSideHTML`, each a `fbSec`); which ones are
-open is kept in `FBX.open`. `fbGroup('design' | 'after' | 'share' | 'fields')` opens a set of them. To add a setting, add it to the
-section it belongs to; do not bring tabs back.
+Since 2.93 the builder (`public/js/formbuilder.js`) fills the screen (`#fbt`). Along the top: Create, Flow, Share, Results (`FBX.view`: build,
+map, share, stats). In Create, the left lists every question and what happens after the last one (`fbLeftHTML`), the middle is the form
+itself, and the right (`fbSideHTML`) holds four panels in `FBX.tab`: `fields` (the picked question), `design`, `after`, `adv`. A setting is
+a section (`fbSec`); which ones are open is kept in `FBX.open`, and `FBX.want` opens the panel that holds a section. What can be added is
+`FB_ADDS`. New forms ask one question at a time with no card around them (`flow: 'steps'`, `style.open`, drawn by `.cf-open` in `forms.js`);
+forms made before keep their look.
 
 - **Preview you type into.** In Edit mode the preview is the real renderer with `pick: true`. `fbDecorate` marks text as editable
   (`data-ed="path into FB"`), and adds a drag handle and a small bar to each field. Typing writes straight to `FB` (`fbPut`) and

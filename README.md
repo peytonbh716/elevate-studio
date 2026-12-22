@@ -110,6 +110,11 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
   lead with no reply) and clear them when the reason goes away. You choose which are on and how many days to wait.
   A reminder emails you at its time. To see tasks in Google, Apple or Outlook Calendar, turn on "Tasks" under Setup,
   Settings, Calendar.
+- **Designs.** Tools, then Designs. Drag-and-drop proposals, contracts, pricing guides and brochures. A guide or brochure
+  has its own link and can be saved as a PDF.
+- **Blog posts.** Open a gallery and press Make a blog post. Choose the photos and films, then paste one line of code into
+  your website.
+- **Tips.** Settings, Payments, Tips. Choose when they show, by card or as one sentence with your Venmo or Cash App.
 - **Form builder.** Tools, then Forms, then Edit form. Add, drag and edit fields with a live preview. The Design tab
   changes every color, the fonts, spacing, logo, background and the submit button; Custom CSS covers anything else.
   "After submit" sets the thank-you message or sends people to another page, adds hidden fields that save utm_source
