@@ -114,7 +114,9 @@ const MIGRATIONS = [
   // links for a forgotten password: only a fingerprint of each link is kept
   { v: 17, sql: ['create table if not exists password_resets(id text primary key, user_id text not null, created_at text not null, expires_at text not null)', 'create index if not exists password_resets_user on password_resets(user_id)'] },
   // 2.89.0: galleries without Cloudflare's file storage: small pictures kept in the database
-  { v: 18, sql: GALLERY_SQL6 }
+  { v: 18, sql: GALLERY_SQL6 },
+  // 2.91.0: how many still frames of a film are kept, for gallery designs
+  { v: 19, sql: ['select 1'], columns: [['gallery_items', 'stills', 'integer not null default 0']] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -672,6 +674,7 @@ async function stripeReq(key, method, pathname, params, idem) {
   let r, j;
   try { r = await fetch(STRIPE_URL() + pathname, { method, headers: Object.assign({ Authorization: 'Bearer ' + key, 'Content-Type': 'application/x-www-form-urlencoded' }, idem ? { 'Idempotency-Key': idem } : {}), body: params ? new URLSearchParams(params).toString() : undefined, signal: AbortSignal.timeout(15000) }); j = await r.json().catch(() => ({})); }
   catch (e) { throw new HttpError(502, 'The payment service could not be reached. Try again in a moment.'); }
+  if (r.status === 403 && /permission/i.test(String((j.error && j.error.message) || ''))) throw Object.assign(new HttpError(502, `Your Stripe key is missing a permission${(/'?(rak_[a-z_]+)'?/.exec(j.error.message) || [])[1] ? ` (${/(rak_[a-z_]+)/.exec(j.error.message)[1]})` : ''}. In Stripe, open API keys, press the three dots beside the key, choose Edit key, and add it. Or make a new key with "Full access (except sensitive permissions)".`), { refused: true, reason: 'key_permission' });
   if (!r.ok) throw Object.assign(new HttpError(502, 'The payment service refused the request: ' + String((j.error && j.error.message) || r.status).slice(0, 200)), { refused: true, reason: String((j.error && (j.error.decline_code || j.error.code || j.error.message)) || r.status).slice(0, 120) });
   return j;
 }
@@ -1315,11 +1318,15 @@ app.post('/api/team/:id/role', auth, owner, sameSite, wrap(async (req, res) => {
 app.get('/join', page('join.html'));
 /* ---------- Twilio: the owner pastes the three values from their Twilio account ---------- */
 /* ---------- "Match my website": the studio's own site is read once, when the owner asks, and nothing about clients is sent to it ---------- */
+// Some hosts refuse a reader they do not know. It says plainly who it is, asks once more in the shorter form some of them accept, and takes no for an answer.
+const READER = ['Mozilla/5.0 (compatible; ElevateCRM/1.0; +https://github.com/peytonbh716/elevate-studio)', 'ElevateCRM/1.0 (+https://github.com/peytonbh716/elevate-studio)'];
 async function readPage(raw, max) {
-  let url = await checkHookUrl(raw);
-  for (let hop = 0; hop < 4; hop++) {
-    const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ElevateCRM brand match)', Accept: 'text/html,text/css,*/*' } });
-    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { url = await checkHookUrl(new URL(r.headers.get('location'), url).toString()); continue; }   // every hop is checked again, so a site cannot point this at a private address
+  const safe = u => (VARS.ALLOW_PRIVATE_HOOKS === '1' ? u : String(u).replace(/^http:/i, 'https:'));   // an address typed (or sent on) without the s
+  let url = await checkHookUrl(safe(raw));
+  for (let hop = 0; hop < 5; hop++) {
+    const ask = ua => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(12000), headers: { 'User-Agent': ua, Accept: 'text/html,application/xhtml+xml,text/css,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9' } });
+    let r = await ask(READER[0]); if ([401, 403, 406, 429].includes(r.status)) r = await ask(READER[1]);
+    if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { url = await checkHookUrl(safe(new URL(r.headers.get('location'), url).toString())); continue; }   // every hop is checked again, so a site cannot point this at a private address
     if (!r.ok) throw new Error('HTTP ' + r.status); return { url, text: (await r.text()).slice(0, max) };
   }
   throw new Error('too many redirects');
@@ -1339,7 +1346,7 @@ app.post('/api/brand/setup', auth, staff, sameSite, limit('brandsetup', 90, 36e5
 }));
 app.post('/api/brand/match', auth, staff, sameSite, limit('brand', 20, 36e5), wrap(async (req, res) => {
   let raw = String((req.body || {}).url || '').trim().slice(0, 300); if (!raw) throw new HttpError(400, 'Type your website address.'); if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
-  let page; try { page = await readPage(raw, 4e5); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'That website could not be read. Check the address and try again.'); }
+  let page; try { page = await readPage(raw, 4e5); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, /HTTP (40[136]|429|503)/.test(e.message) ? 'Your website\'s host does not let other programs read it. Nothing is wrong with your address.' : /HTTP 404/.test(e.message) ? 'There is no page at that address. Check it and try again.' : 'That website could not be read. Check the address and try again.'); }
   const sheets = []; const re = /<link\b[^>]{0,400}>/gi; let m; while ((m = re.exec(page.text)) && sheets.length < 3) { if (/rel=["']?stylesheet/i.test(m[0]) && !/fonts\.googleapis/i.test(m[0])) { const h = /href=["']([^"']+)["']/i.exec(m[0]); if (h) try { sheets.push(new URL(h[1].replace(/&amp;/g, '&'), page.url).toString()); } catch (e) { /* not an address */ } } }
   let css = ''; for (const u of sheets) { if (css.length > 3e5) break; try { css += '\n' + (await readPage(u, 2e5)).text; } catch (e) { /* that style sheet could not be read: carry on with the rest */ } }
   const out = brandFrom(page.text, css, page.url); if (!out.colors) throw new HttpError(400, 'No colors could be read from that website. It may draw itself after loading, which this cannot see.');
