@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.84.0";
+export const VERSION = "2.85.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -743,6 +743,31 @@ function formAfter(p, form, answers, key) {
   (form.fields || []).forEach(fl => (fl.logic || []).forEach((r, j) => { const v = String((answers || {})[fl.id] || ''), name = r && r.then === 'meta' ? metaName(r.event) : ''; if (!name || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + fl.id + '.' + j }); log(p, 'form', `Sent "${name}" to Meta`); }));
   (form.metaRules || []).slice(0, 10).forEach(r => { const name = metaName(r.event); if (!name || !formRuleHit(r, form, answers)) return; emit('action.meta', p, { name, custom: true, id: 'f.' + key + '.' + r.id }); log(p, 'form', `Sent "${name}" to Meta`); });
 }
+/* ---------- the email list ----------
+   One way in for everybody: the sign-up form, a form, a workflow step, or added by hand. Someone who unsubscribed stays off
+   unless they ask to be on it again themselves (o.agreed: they ticked the box or used the sign-up form). */
+const listSeqs = () => (S.campaigns || []).filter(c => c.kind === 'seq');
+function listJoin(o) {
+  const email = String(o.email || '').trim().toLowerCase().slice(0, 200), name = String(o.name || '').trim().slice(0, 120); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
+  const subs = S.subscribers = S.subscribers || [], tags = (o.tags || []).map(t => String(t || '').trim().slice(0, 40)).filter(Boolean); let s = subs.find(x => x.email === email), joined = false;
+  if (!s) { if (subs.length >= 20000) return null; s = { id: uid('sb'), email, name, tags: [], status: 'on', source: String(o.source || '').slice(0, 60), ts: nowISO() }; subs.push(s); joined = true; }
+  else { if (name && !s.name) s.name = name; if (s.status !== 'on') { if (!o.agreed) return { sub: s, joined: false }; s.status = 'on'; s.ts = nowISO(); delete s.offAt; joined = true; } }
+  s.tags = s.tags || []; const fresh = tags.filter(t => !s.tags.includes(t)); s.tags.push(...fresh); seqStart(s, joined, fresh);
+  return { sub: s, joined };
+}
+// Starts every switched-on sequence that begins with joining, or with a tag the person was just given. Nobody gets the same one twice.
+function seqStart(s, joined, tags) {
+  if (s.status !== 'on') return;
+  listSeqs().forEach(c => { if (c.on && (c.trig === 'join' ? joined : tags.includes(String(c.trig || '').slice(4)))) seqPut(c, s); });
+}
+function seqPut(c, s) { if ((s.seq || {})[c.id] || !(c.steps || []).length || s.status !== 'on') return false; s.seq = Object.assign({}, s.seq, { [c.id]: { n: 0, due: new Date(Date.now() + (Number(c.steps[0].days) || 0) * 864e5).toISOString() } }); return true; }
+const seqFits = (c, s) => s.status === 'on' && !(s.seq || {})[c.id] && (c.trig === 'join' || (s.tags || []).includes(String(c.trig || '').slice(4)));
+/* A form set to add people to the list ("After sending, Email list"). mode "all": everyone who sends it. "agree": only people who tick the box. */
+function formToList(form, answers) {
+  const L = form.list || {}; if (form.kind !== 'lead' || !L.mode) return; const a = answers || {}, box = (form.fields || []).find(x => x.listAgree), yes = !!(box && a[box.id]); if (L.mode === 'agree' && !yes) return;
+  const d = formLeadData(form, a), mail = d.email || a[((form.fields || []).find(x => x.type === 'email') || {}).id];
+  listJoin({ email: mail, name: d.name, tags: [L.tag || form.name], source: 'Form: ' + form.name, agreed: yes });
+}
 /* ---------- leads that are not real ---------- */
 const FAKE_MAIL = ['test.com', 'asdf.com', 'none.com', 'noemail.com', 'fake.com', 'mailinator.com', 'guerrillamail.com', '10minutemail.com', 'tempmail.com', 'temp-mail.org', 'yopmail.com', 'trashmail.com', 'sharklasers.com', 'getnada.com', 'throwawaymail.com', 'maildrop.cc', 'dispostable.com'];
 const fakeEmail = e => { const m = /^([^\s@]+)@([^\s@]+\.[a-z]{2,})$/i.exec(String(e || '').trim().toLowerCase()); if (!m) return true; const junk = ['test', 'asdf', 'fake', 'none', 'noemail', 'nope', 'spam', 'abc', 'qwerty', 'null']; return FAKE_MAIL.includes(m[2]) || (junk.includes(m[1]) && junk.includes(m[2].split('.')[0])); };
@@ -914,7 +939,7 @@ const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
 const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', manual: 'Started by hand' };
 const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
-const STEP_MORE = { if: 'If / else', wait: 'Wait', note: 'Add a note', untag: 'Remove a tag', start: 'Start another workflow', stop: 'End this workflow' };
+const STEP_MORE = { if: 'If / else', wait: 'Wait', note: 'Add a note', untag: 'Remove a tag', list: 'Add to the email list', start: 'Start another workflow', stop: 'End this workflow' };
 const STEP_ALL = Object.assign({}, STEP_TYPES, STEP_MORE);
 // What an "If / else" step can check. The second item says what the check needs: a stage, some words, or a number.
 const WF_TESTS = { stage: ['Stage is', 'stage'], not_stage: ['Stage is not', 'stage'], booked: ['Has booked'], not_booked: ['Has not booked'], tag: ['Has the tag', 'text'], no_tag: ['Does not have the tag', 'text'], replied: ['Has replied since this workflow started'], not_replied: ['Has not replied since this workflow started'], paid: ['Has paid something'], not_paid: ['Has paid nothing'], signed: ['Has signed a contract'], not_signed: ['Has not signed a contract'], has_date: ['Has an event date'], no_date: ['Has no event date'], date_within: ['Event is within this many days', 'number'], source: ['Lead source or ad contains', 'text'], answer: ['Any answer or detail contains', 'text'] };
@@ -998,6 +1023,7 @@ function stepText(s) {
   if (s.type === 'wait') return 'Wait';
   if (s.type === 'note') return 'Add a note: ' + (s.title || '');
   if (s.type === 'untag') return 'Remove tag: ' + (s.title || '');
+  if (s.type === 'list') return 'Add to the email list' + (s.title ? ', tag: ' + s.title : '');
   if (s.type === 'start') { const w = S.workflows.find(x => x.id === s.wfId); return 'Start workflow: ' + (w ? w.name : 'workflow missing'); }
   if (s.type === 'stop') return 'End this workflow';
   return s.type;
@@ -1017,6 +1043,7 @@ function execStep(run, s, p, ts) {
   else if (s.type === 'stage') setStage(p, s.stageId, { auto: true, step: true });
   else if (s.type === 'tag') { const c = contactOf(p); c.tags = c.tags || []; if (s.title && !c.tags.includes(s.title)) { c.tags.push(s.title); trigger('tag_added', p, { tag: s.title }); } }
   else if (s.type === 'untag') { const c = contactOf(p); if (c.tags) c.tags = c.tags.filter(x => x !== s.title); }
+  else if (s.type === 'list') { const c = contactOf(p); listJoin({ email: c.email, name: c.name, tags: [s.title], source: 'Workflow: ' + run.name }); }
   else if (s.type === 'if') s.result = wfIf(s, p, run);
   else if (s.type === 'note') log(p, 'note', 'Note: ' + fill(s.title || '', p));
   else if (s.type === 'start') { const w = S.workflows.find(x => x.id === s.wfId); if (w && w.id !== run.wfId) startRun(w, p); }
@@ -2008,6 +2035,7 @@ function publicFormSubmit(token, raw, x) {
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
   const wasEarly = !!(open && open.early), p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
+  if (p) formToList(f, a);
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
   // ruled: one of the form's own rules chose where this person goes. They are not shown the calendar (see cfMount in forms.js).
   const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '', ruled: !!go && formRuled(f, a) };
@@ -2213,30 +2241,33 @@ function inboundDm(a) {
 }
 /* ---------- email list and campaigns ---------- */
 function subscribeOp(a) {
-  const email = str(a.email, 200).toLowerCase(), name = str(a.name, 120); if (!isEmailish(email)) return { error: 'Enter a valid email address.' }; S.subscribers = S.subscribers || [];
-  let s = S.subscribers.find(x => x.email === email);
-  if (s) { if (s.status !== 'on') { s.status = 'on'; s.ts = nowISO(); } if (name && !s.name) s.name = name; }
-  else { if (S.subscribers.length >= 20000) return { error: 'This list is full.' }; s = { id: uid('sb'), email, name, tags: [], status: 'on', source: str(a.source, 60) || 'Sign-up form', ts: nowISO(), token: mkToken() }; S.subscribers.push(s); }
-  return { ok: true };
+  const email = str(a.email, 200).toLowerCase(); if (!isEmailish(email)) return { error: 'Enter a valid email address.' };
+  if (!listJoin({ email, name: str(a.name, 120), source: str(a.source, 60) || 'Sign-up form', agreed: true })) return { error: 'This list is full.' }; ensureSubTokens(mkToken); return { ok: true };
 }
 function ensureSubTokens(mk) { (S.subscribers || []).forEach(s => { if (!s.token) s.token = mk(); }); }
 function unsubscribeOp(tok) { const s = (S.subscribers || []).find(x => x.token && x.token === tok); if (!s) return { error: 'This link is not valid.' }; s.status = 'off'; s.offAt = nowISO(); return { email: s.email, studio: S.settings.studio.name }; }
-// The next few campaign emails to send. A daily cap keeps a studio inside its mail provider's limit (Gmail allows about 500 a day).
+/* The next few emails to the list: sequences first, then campaigns. A daily cap keeps a studio inside its mail provider's limit
+   (Gmail allows about 500 a day). key names each email, so the server can make sure none goes out twice. */
 function campaignBatch(n) {
-  const out = [], L = S.settings.list = S.settings.list || {}, addr = String(L.address || '').trim(), sending = (S.campaigns || []).filter(c => c.status === 'sending'); if (!sending.length) return out;
+  const out = [], L = S.settings.list = S.settings.list || {}, addr = String(L.address || '').trim(), now = nowISO(), subs = S.subscribers || [];
+  (S.campaigns || []).forEach(c => { if (c.status === 'scheduled' && c.sendAt && c.sendAt <= now) Object.assign(c, { status: 'sending', startedAt: now, at: 0, sent: 0, failed: 0, to: subs.filter(s => s.status === 'on' && (c.seg === 'all' || (s.tags || []).includes(String(c.seg || '').slice(4)))).map(s => s.id) }); });
+  const sending = (S.campaigns || []).filter(c => c.status === 'sending'), seqs = listSeqs().filter(c => c.on && (c.steps || []).length); if (!sending.length && !seqs.length) return out;
   if (L.day !== today()) { L.day = today(); L.n = 0; } const room = Math.min(n, Math.max(0, (Number(L.perDay) || 400) - (L.n || 0)));
+  const push = (c, s, key, m, step) => { const first1 = (s.name || '').trim().split(/\s+/)[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there');
+    out.push({ cid: c.id, sid: s.id, key, step, to: s.email, subject: put(m.subject), body: put(m.body) + `\n\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
+  if (seqs.length && addr) { let booked = null; const isBooked = mail => { if (!booked) { const ids = new Set(S.projects.filter(p => p.bookedAt).map(p => p.contactId)); booked = new Set(S.contacts.filter(c => ids.has(c.id)).map(c => String(c.email || '').toLowerCase())); } return booked.has(mail); };
+    for (const s of subs) { if (!s.seq) continue; if (out.length >= room) break;
+      for (const c of seqs) { const e = s.seq[c.id]; if (!e || e.done || e.due > now || out.length >= room) continue;
+        const step = c.steps[e.n]; if (s.status !== 'on' || !s.token) { if (s.status !== 'on') e.done = 'off'; continue; } if (c.stopBooked !== false && isBooked(s.email)) { e.done = 'booked'; continue; } if (!step) { e.done = 'end'; continue; }
+        if (step.subject && step.body) push(c, s, 'seq:' + c.id + ':' + step.id + ':' + s.id, step, step.id); const nx = c.steps[++e.n]; e.last = now; if (nx) e.due = new Date(Date.now() + (Number(nx.days) || 0) * 864e5).toISOString(); else e.done = 'end'; } } }
   for (const c of sending) {
-    const ids = c.to || []; c.at = c.at || 0;
-    while (c.at < ids.length && out.length < room) {
-      const s = (S.subscribers || []).find(x => x.id === ids[c.at]); c.at++; if (!s || s.status !== 'on' || !s.token) { c.skipped = (c.skipped || 0) + 1; continue; }
-      const first1 = (s.name || '').trim().split(/\s+/)[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there');
-      out.push({ cid: c.id, sid: s.id, to: s.email, subject: put(c.subject), body: put(c.body) + `\n\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1;
-    }
+    const ids = c.to || [], byId = new Map(subs.map(s => [s.id, s])); c.at = c.at || 0;
+    while (c.at < ids.length && out.length < room) { const s = byId.get(ids[c.at]); c.at++; if (!s || s.status !== 'on' || !s.token) { c.skipped = (c.skipped || 0) + 1; continue; } push(c, s, 'camp:' + c.id + ':' + s.id, c); }
     if (c.at >= ids.length) { c.status = 'sent'; c.sentAt = nowISO(); } if (out.length >= room) break;
   }
   return out;
 }
-function campaignMark(a) { const c = (S.campaigns || []).find(x => x.id === a.cid); if (c) { if (a.ok) c.sent = (c.sent || 0) + 1; else c.failed = (c.failed || 0) + 1; } }
+function campaignMark(a) { const c = (S.campaigns || []).find(x => x.id === a.cid); if (!c) return; const k = a.ok ? 'sent' : 'failed'; c[k] = (c[k] || 0) + 1; if (a.step && a.ok) c.stats = Object.assign({}, c.stats, { [a.step]: ((c.stats || {})[a.step] || 0) + 1 }); }
 /* ---------- the vendor page: one project, for a planner or another vendor. No prices, payments, contracts or client contact details. ---------- */
 // The studio's theme, for the small public pages that draw themselves (day-of page, list sign-up).
 function lookInfo() { const id = lookFix(S.settings.studio.look || ''), l = lookOf(id); return { theme: id === 'prism-light' ? id : l.id === 'prism' ? '' : l.id, dark: l.id !== 'prism' && lookDark(id), fonts: l.fonts }; }
@@ -2489,7 +2520,9 @@ function crmCall(name, d, app) {
     if (list === 'contracts' || list === 'agreements') { if (crmSigned(old)) return fail('A signed contract cannot be changed. Make an amendment in the CRM instead.'); delete next.signatures; delete next.signedAt; if (next.status === 'signed' || next.status === 'countersigned') delete next.status; }
     // Money already recorded stays exactly as it is: a payment is only ever marked paid by the payment itself or by the owner in the CRM.
     if (list === 'invoices' && Array.isArray(next.schedule)) { const was = (old && old.schedule) || []; next.schedule = next.schedule.map(x => { const o = was.find(y => y.id === (x && x.id)), c = Object.assign({}, x); ['paidAt', 'paidVia', 'ref', 'stripe', 'method'].forEach(k => { if (o && o[k] !== undefined) c[k] = o[k]; else delete c[k]; }); if (o && o.paidAt) c.amount = o.amount; if (!c.id) c.id = uid('pm'); return c; }); const gone = was.filter(o => o.paidAt && !next.schedule.some(x => x.id === o.id)); if (gone.length) return fail('A payment that was already made cannot be taken off an invoice.'); }
-    if (list === 'campaigns') { if (old && old.status && old.status !== 'draft') return fail('A campaign that has been sent or scheduled cannot be changed from here.'); next.status = 'draft'; delete next.sentAt; delete next.sendAt; }
+    if (list === 'campaigns' && ((old && old.kind === 'seq') || next.kind === 'seq')) {   // an email sequence: written here, switched on by the owner in the CRM
+      Object.assign(next, { kind: 'seq', status: 'seq', on: !!(old && old.on) }); if (next.steps) next.steps = (Array.isArray(next.steps) ? next.steps : []).slice(0, 30).map(x => ({ id: str(x && x.id, 40) || uid('st'), days: Math.min(365, Math.max(0, Number(x && x.days) || 0)), subject: str(x && x.subject, 300), body: str(x && x.body, 20000) })); else if (!old) next.steps = []; if (!old && !next.trig) next.trig = 'join'; }
+    else if (list === 'campaigns') { if (old && old.status && old.status !== 'draft') return fail('A campaign that has been sent or scheduled cannot be changed from here.'); next.status = 'draft'; delete next.sentAt; delete next.sendAt; }
     if (list === 'projects' && !old && !contactOf({ contactId: next.contactId }).id && !S.contacts.some(c => c.id === next.contactId)) return fail('A new project needs contactId, the id of a contact. Use create_lead to add a lead and its contact together.');
     if (old) { crmKeep(list, old); Object.assign(old, next); crmNote(app, name, list, old.id, 'Changed ' + (crmName(old) || 'a record') + ' in ' + list + ': ' + Object.keys(next).slice(0, 8).join(', ')); return { ok: true, id: old.id, changed: Object.keys(next) }; }
     const rec = Object.assign({ id: uid(CRM_PRE[list] || 'r') }, next); if (list === 'workflows') { rec.active = !!rec.active; rec.steps = Array.isArray(rec.steps) ? rec.steps : []; rec.trigger = rec.trigger && TRIGGERS[rec.trigger.type] ? rec.trigger : { type: 'manual' }; }
