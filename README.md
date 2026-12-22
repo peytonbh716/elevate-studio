@@ -199,10 +199,12 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
   one any time, download one as a file, and restore one with a click. A restore can itself be undone.
 - **Is it working?** Setup, then Status, shows whether email, payments and automations are running, which version
   you have, and whether a new one is ready.
-- **Locked out?** On the login page press "Forgot your password?" and follow the three steps: you add a secret named
-  `RESET_CODE` to the CRM in your Cloudflare account, then type it with a new password. It works from a phone, each code
-  works once, and it turns 2-step sign-in off so a lost phone cannot keep you out. (From this folder,
-  `node scripts/reset-password.mjs you@yourstudio.com "a new password"` does the same.)
+- **Forgot your password?** Press "Forgot your password?" on the login page and Elevate emails you a link. It works once, for 30
+  minutes, and needs your email connected (Setup checklist). 2-step sign-in stays on.
+- **No email connected, or lost your 2-step phone too?** On the same screen press "Reset it through Cloudflare": you add a secret
+  named `RESET_CODE` to the CRM in your Cloudflare account, then type it with a new password. It works from a phone, each code
+  works once, and it turns 2-step sign-in off. (From this folder, `node scripts/reset-password.mjs you@yourstudio.com "a new
+  password"` does the same.)
 - **Contracts.** The contract templates are starting points, not legal advice. Have a lawyer in your state review
   yours, and ask about saving cards before turning on autopay.
 - **Your own domain.** In Cloudflare, open your Worker, then Settings, then Domains & Routes, to use an address like
