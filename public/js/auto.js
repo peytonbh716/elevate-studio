@@ -11,10 +11,11 @@ const AUTO_LEVELS = [
 ];
 const autoLevel = () => (AUTO_LEVELS.some(l => l[0] === S.settings.autoLevel) ? S.settings.autoLevel : 'routine');
 const autoPaused = () => !!(S.settings.pause && S.settings.pause.on);
-const STEP_CLIENT = { email: 1, text: 1, form: 1, quote: 1, app: 1 };   // steps that can reach a client
+const STEP_CLIENT = { send: 1, email: 1, text: 1, form: 1, quote: 1, app: 1 };   // steps that can reach a client
 // Does this step wait for the owner? A proposal with example prices on it always does.
 function stepAsks(s, p) {
   if (s.type === 'quote' && quotePacks(s, p).some(k => k.example)) return true;
+  if (s.type === 'email' && s.draft) return false;   // a draft goes nowhere until the owner finishes it
   const lv = autoLevel(); if (lv === 'all') return false;
   return !!s.approve || (lv === 'ask' && !!STEP_CLIENT[s.type]);
 }
@@ -29,13 +30,14 @@ function autoLog(p, what, why, kind) {
 const MOVE_WHY = { responded: 'You wrote to them', booked: 'A payment came in', signed: 'They signed the contract', proposal: 'A proposal was sent', consult: 'They booked a call', noshow: 'The call was missed or cancelled', editing: 'The event date has passed', delivered: 'Everything on the delivery list is done' };
 const runWhy = run => `Workflow "${run.name}"${run.why ? ': ' + run.why : ''}`;
 function stepDid(s, p) {
-  if (s.type === 'email') { const t = S.emailTpls.find(x => x.id === s.tplId); return [(S.settings.email.mode === 'log' ? 'Wrote, but could not send because your email is not connected: "' : 'Emailed "') + fill((t || s).subject || (t ? t.name : ''), p) + '"', 'send']; }
+  if (s.type === 'email') { const t = S.emailTpls.find(x => x.id === s.tplId); return [(S.settings.email.mode === 'log' ? 'Wrote, but could not send because your email is not connected: "' : s.draft ? 'Left a draft for you to finish: "' : 'Emailed "') + fill((t || s).subject || (t ? t.name : ''), p) + '"', 'send']; }
   if (s.type === 'text') return ['Texted them', 'send'];
   if (s.type === 'form') return ['Sent a questionnaire: ' + ((S.forms.find(f => f.id === s.formId) || {}).name || ''), 'send'];
   if (s.type === 'quote') return ['Sent a proposal', 'send'];
   if (s.type === 'if') return ['Checked: ' + stepText(s) + '. ' + (s.result ? 'Yes' : 'No'), 'do'];
   if (s.type === 'task') return ['Added a task: ' + fill(s.title, p), 'do'];
-  if (s.type === 'wait') return null;
+  if (s.type === 'wait' || s.type === 'until') return null;
+  if (s.type === 'send') return ['Sent ' + sendWhat(s), 'send'];
   return [stepText(s), s.type === 'stage' ? 'move' : 'do'];
 }
 
@@ -126,6 +128,7 @@ function runHeld(run, p, now) {
   const off = s => { let cur = s; for (let n = 0; n < 30 && cur.in; n++) { const par = run.steps.find(x => x.id === cur.in); if (!par) return false; if (par.status === 'skipped') return true; const r = par.id in res ? res[par.id] : !!par.result; if ((cur.path === 'no') === r) return true; cur = par; } return false; };
   for (const s of run.steps) {
     if (s.status === 'approval') break; if (s.status !== 'pending' || off(s)) continue; const d = s.delay || { n: 0, unit: 'minutes', anchor: 'after_prev' };
+    if (s.type === 'until') { if (untilMet(s, p, run)) continue; break; } if (s.type === 'send' && SEND_DOC[s.what] && !sendDoc(s, p)) break;
     const due = s.dueAt || (d.anchor === 'after_prev' ? (first1 ? new Date(new Date(last).getTime() + d.n * UNIT[d.unit]).toISOString() : d.n ? '' : now) : stepDue(s, run, p));
     if (!due || due > now) break; first1 = false; if (s.type === 'if') { if (geoTests(s) && milesFromHome(p) === undefined) break; res[s.id] = wfIf(s, p, run); } if (s.type === 'stop') break; out.push([s, due]);
   }
@@ -152,7 +155,7 @@ function heldItems() {
 function resumeAll(pick) {
   const go = new Set(pick || []), now = nowISO(), td = today(); let n = 0, skipped = 0; const list = heldItems();
   const runs = {}; list.filter(h => h.k === 'step').forEach(h => { const [, r, s] = h.id.split(':'); (runs[r] = runs[r] || []).push(s); });
-  Object.keys(runs).forEach(id => { const run = S.runs.find(r => r.id === id); if (!run) return; runs[id].forEach(sid => { const s = run.steps.find(x => x.id === sid); if (go.has('step:' + id + ':' + sid)) s.dueAt = new Date(Date.now() + 9e4 * n++).toISOString();   // a minute and a half apart, never all at once
+  Object.keys(runs).forEach(id => { const run = S.runs.find(r => r.id === id); if (!run) return; runs[id].forEach(sid => { const s = run.steps.find(x => x.id === sid); if (go.has('step:' + id + ':' + sid)) { s.dueAt = new Date(Date.now() + 9e4 * n++).toISOString(); s.now = true; }   // a minute and a half apart, never all at once
     else { s.status = 'skipped'; s.doneAt = now; skipped++; } }); });
   list.forEach(h => {
     const yes = go.has(h.id), [, a, b, kind] = h.id.split(':'); if (h.k === 'step') return; if (yes) n++; else skipped++;

@@ -58,7 +58,7 @@ function plDraw() {
     ${foot('Save', p.portalLook ? '<button type="button" class="btn danger" data-act="pl.reset">Back to the standard look</button>' : '')}</form>`, { wide: true, noFocus: true });
 }
 const plRead = () => { const f = document.getElementById('pl-form'); if (!f || !PLK) return; const v = formVals(f); ['cover', 'title', 'note'].forEach(k => { PLK.o[k] = v[k] || ''; }); PLK.o.style.headFont = v.headFont || ''; PLK.o.style.bodyFont = v.bodyFont || ''; };
-ACT['pl.pal'] = d => { plRead(); const x = PALETTES.find(y => y[0] === d.k), st = PLK.o.style; if (palOf(st) === d.k) ['bg', 'card', 'ink', 'accent'].forEach(k => delete st[k]); else Object.assign(st, { bg: x[2], card: x[3], ink: x[4], accent: x[5] }); plDraw(); };
+ACT['pl.pal'] = d => { plRead(); const x = pals().find(y => y[0] === d.k), st = PLK.o.style; if (palOf(st) === d.k) ['bg', 'card', 'ink', 'accent'].forEach(k => delete st[k]); else Object.assign(st, { bg: x[2], card: x[3], ink: x[4], accent: x[5] }, x[6] ? { headFont: x[6] } : {}, x[7] ? { bodyFont: x[7] } : {}); plDraw(); };
 CHG['pl.color'] = (v, d) => { plRead(); PLK.o.style[d.k] = v; plDraw(); };
 CHG['pl.cover'] = () => { plRead(); plDraw(); };
 ACT['pl.off'] = d => { plRead(); delete PLK.o.style[d.k]; plDraw(); };
@@ -348,6 +348,19 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.89.0', [
+    'Galleries are on for everyone, with nothing to switch on. You get 200 MB for photos. Add more space for films and full-size files when you need it.',
+    'Gallery designs: ten templates that fill in with your client\'s own photos, names and date. Customize one for every gallery, or for one client only, with the same drag-and-drop builder as your website.',
+    'Your brand, set once: colors and fonts in Customize, Brand now reach every client page, and every form if you tick it. Save other looks and use them anywhere you pick colors.',
+    'Workflows can wait until a questionnaire is back, start from one form or one kind of booking, start when a call ends, and time steps around a call or your own dates.',
+    'New workflow step: send a booking link, a guide, a proposal, an invoice or a contract. Emails can also be saved as a draft for you to finish.',
+    'New fill-in details: last names, mailing address, delivery date, their booking, and your own fields.',
+    'Google Calendar both ways, with one sign-in. Press Connect Google Calendar on the Calendar page.',
+    'Delete the starter workflows and templates in one go.',
+    'Everything works without Claude, ChatGPT or any other assistant. Connect one only if you want to.',
+    'Website editor: the size you pick for a heading is now always the size you see.',
+    'What Elevate can do: every feature on one page, under Setup. A short line at the top of a page points out something you have not used yet.'
+  ]],
   ['2.88.2', ['Set up from my website reads package names that a website splits over several lines']],
   ['2.88.0', ['Set up from my website reads far more websites, Wix included, and prices in any style. Add several pages at once, upload a price list as a PDF, or paste it. It picks up add-ons and your currency too', 'Workflows: read and change every email right inside the workflow, one at a time or all on one page', 'Scheduler: add breaks to a day, such as school pickup. The times around them stay open', 'Scheduler: a new Google Meet or Zoom link for each booking, or your own link for every call', 'Keep the form already on your website: Wix, WordPress, Typeform, Squarespace and others can send their answers here as leads', 'What clients see can have its own theme. Your CRM can stay dark while your forms and portals are light', 'Forms have ready-made colors, and each client can have their own portal look', 'Wise and bank transfer as ways to pay, with an "I have sent it" button for clients', 'Galleries: turn them on yourself in three steps, and make one for someone who is not in your list yet', 'Phones: the Pipeline page no longer slides sideways, and windows fit the screen']],
   ['2.87.0', ['Timelines from questionnaires: when a client sends their answers, Elevate drafts the day, marks what came from them and what is a suggestion, and lists what is missing with an email ready to ask for it. It never changes a timeline you edited', 'Proposals from workflows: a new step drafts a proposal and holds it for your OK. New checks: their date is open or taken, the state or country, miles from home, and an exact answer', 'New ready-made workflow, switched off: check the date and distance, draft the proposal, show your work, follow up until they reply', 'Pause everything: one switch for workflows, sequences, campaigns, reminders and automatic payments. When you turn it back on, you choose what still goes out', 'Set up from my website: reads your packages, prices, questions and a questionnaire for you to check before anything is saved', 'A first reply for every new lead, written from your wording, their answers and your calendar. It waits for your OK, and your own AI can make it sound more like you', 'Forward an inquiry to your own address with +lead in it, or paste it, and it becomes a lead', 'Google tag and Meta Pixel for forms and websites', 'What Elevate did, and why: one list of everything it did by itself. And three levels: ask me first, do the routine things, do it all']],

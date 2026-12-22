@@ -76,8 +76,23 @@ function portalCfg(p) {
 }
 // Ready-made colors for client pages and forms: page, cards, text, buttons.
 const PALETTES = [['white', 'White', '#ffffff', '#ffffff', '#1c1c1c', '#1c1c1c'], ['cream', 'Warm beige', '#f5efe6', '#fffdf9', '#2e2823', '#8a6b4f'], ['sage', 'Sage', '#eef1ea', '#ffffff', '#27302a', '#5d7360'], ['blush', 'Blush', '#faf0ee', '#ffffff', '#3a2a2a', '#a5605c'], ['navy', 'Navy', '#f3f5f8', '#ffffff', '#15233b', '#1f3a68'], ['char', 'Charcoal', '#1a1a1a', '#262626', '#f4f1ea', '#e6d3b3']];
-const palTiles = (act, on) => `<div class="pals">${PALETTES.map(x => `<button type="button" class="pal${on === x[0] ? ' on' : ''}" data-act="${act}" data-k="${x[0]}" aria-pressed="${on === x[0]}"><span class="pal-sw" style="background:${x[2]}"><i style="background:${x[3]};color:${x[4]}">Aa</i><u style="background:${x[5]}"></u></span>${x[1]}</button>`).join('')}</div>`;
-const palOf = st => (PALETTES.find(x => st && st.bg === x[2] && st.card === x[3] && st.ink === x[4] && st.accent === x[5]) || [''])[0];
+/* The studio's brand is set once (Customize, Brand) and offered first wherever colors are picked, with any looks saved beside it.
+   Each is a color set like the ones above, with its two fonts added: page, cards, text, buttons, heading font, text font. */
+const hexOf = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : ''), brandNow = () => { try { return (S.settings.custom || {}).brand || (S.settings.studio || {}).brand || {}; } catch (e) { return {}; } };
+const hexLum = h => { const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]; };
+const hexMix = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) + (parseInt(b.slice(i, i + 2), 16) - parseInt(a.slice(i, i + 2), 16)) * t).toString(16).padStart(2, '0')).join('');
+const BRAND_KEYS = ['accent', 'bg', 'surface', 'ink', 'headFont', 'font'], brandSet = b => BRAND_KEYS.some(k => b && b[k]);
+function brandPal(b, id, name) { const bg = hexOf(b.bg) || '#ffffff', card = hexOf(b.surface) || (hexLum(bg) > 0.4 ? '#ffffff' : hexMix(bg, '#ffffff', 0.08)), ink = hexOf(b.ink) || (hexLum(card) > 0.4 ? '#1c1c1c' : '#f6f6f6'); return [id, name, bg, card, ink, hexOf(b.accent) || ink, b.headFont || '', b.font || '']; }
+const savedBrands = () => { try { return ((S.settings.custom || {}).brands || []).filter(b => b && b.id); } catch (e) { return []; } };
+const pals = () => (brandSet(brandNow()) ? [brandPal(brandNow(), 'brand', 'My brand')] : []).concat(savedBrands().map(b => brandPal(b, 'b:' + b.id, b.name || 'My look')), PALETTES);
+// A form that follows the brand: only what the brand sets, under whatever the form itself changes. Off until the owner asks for it, so a form that is already live never changes by itself.
+function brandForm() {
+  const b = brandNow(); if (b.forms !== 'on' || !brandSet(b)) return {}; const o = {}; if (b.headFont) o.headFont = b.headFont; if (b.font) o.font = b.font;
+  if (hexOf(b.bg) || hexOf(b.surface) || hexOf(b.ink)) { const x = brandPal(b); Object.assign(o, { pageBg: x[2], formBg: x[3], text: x[4], label: x[4], muted: hexMix(x[4], x[3], 0.35), fieldBg: x[3], fieldBorder: hexMix(x[4], x[3], 0.72), fieldText: x[4] }); }
+  if (hexOf(b.accent)) Object.assign(o, { accent: b.accent, btnBg: b.accent, btnText: hexLum(b.accent) > 0.4 ? '#111111' : '#ffffff' }); return o;
+}
+const palTiles = (act, on) => `<div class="pals">${pals().map(x => `<button type="button" class="pal${on === x[0] ? ' on' : ''}" data-act="${act}" data-k="${x[0]}" aria-pressed="${on === x[0]}"><span class="pal-sw" style="background:${x[2]}"><i style="background:${x[3]};color:${x[4]}">Aa</i><u style="background:${x[5]}"></u></span>${x[1]}</button>`).join('')}</div>`;
+const palOf = st => (pals().find(x => st && st.bg === x[2] && st.card === x[3] && st.ink === x[4] && st.accent === x[5]) || [''])[0];
 const onClientPage = () => typeof document !== 'undefined' && !!document.body && document.body.classList.contains('public');
 function applyBrand(asClient) {
   if (typeof document === 'undefined') return; const st = document.documentElement.style; let has = null; try { has = S && S.settings; } catch (e) { has = null; }   // runs once before the data exists

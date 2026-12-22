@@ -354,7 +354,7 @@ function calItems() {
   S.appts.filter(a => a.status === 'confirmed').forEach(a => add(a.start.slice(0, 10), { cls: 'appt', text: `${hm12(hm(a.start.slice(11))).replace(':00', '')} ${a.title}`, to: a.projectId ? 'project-' + a.projectId : 'scheduler' }));
   openParts().forEach(x => add(x.part.due, { cls: 'pay', text: `${money(x.part.amount)} due: ${first(contactOf(x.p).name)}`, to: 'project-' + x.p.id, tab: 'payments' }));
   S.tasks.filter(t => !t.done && t.due).forEach(t => add(t.due, { cls: 'task', text: t.title, to: 'tasks' }));
-  (S.settings.availability.external || []).forEach(e => add(e.start.slice(0, 10), { cls: 'task', text: e.allDay ? 'Busy all day (your calendar)' : `${hm12(hm(e.start.slice(11))).replace(':00', '')} Busy (your calendar)`, to: 'scheduler' }));
+  (S.settings.availability.external || []).concat(S.settings.availability.gcalBusy || []).forEach(e => add(e.start.slice(0, 10), { cls: 'task', text: e.allDay ? 'Busy all day (your calendar)' : `${hm12(hm(e.start.slice(11))).replace(':00', '')} Busy (your calendar)`, to: 'scheduler' }));
   (S.settings.availability.own || []).forEach(e => add(e.start.slice(0, 10), { cls: 'own', text: e.allDay ? e.title : `${hm12(hm(e.start.slice(11))).replace(':00', '')} ${e.title}`, act: 'cal.own', id: e.id }));
   return items;
 }
@@ -377,7 +377,7 @@ VIEWS.calendar = () => {
     : view === 'list' ? `<div class="card" id="cal-list">${listDays.length ? listDays.map(ds => `<div class="cal-lrow"><button type="button" class="cal-ldate${ds === td ? ' today' : ''}" data-act="cal.day" data-d="${ds}"><b>${esc(fmtD(ds, { weekday: 'short', month: 'short', day: 'numeric' }))}</b></button><div class="cal-litems">${items[ds].map(o => calEv(o)).join('')}</div></div>`).join('') : empty('Nothing in the next two months', 'Press + Add to put something on your calendar.')}</div>`
     : `<div class="cal">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="dow">${d}</div>`).join('')}${cells}</div>`;
   return `<div class="page-head"><div><h1>${title}</h1><p>${(S.settings.studio || {}).kind === 'other' ? 'Calls, payments due and tasks in one place.' : 'Events, calls, payments due, deliverables and tasks in one place.'}</p></div>
-    <div class="row">${calLinkBtn()}${navNow().some(s => s[2].some(x => x[0] === 'scheduler')) ? '<button class="btn" data-act="go" data-to="scheduler">Booking page</button>' : ''}<button class="btn primary" data-act="cal.day" data-d="${td}">+ Add</button>${nav}</div></div>
+    <div class="row">${gcalBtn()}${calLinkBtn()}${navNow().some(s => s[2].some(x => x[0] === 'scheduler')) ? '<button class="btn" data-act="go" data-to="scheduler">Booking page</button>' : ''}<button class="btn primary" data-act="cal.day" data-d="${td}">+ Add</button>${nav}</div></div>
   <div class="row between cal-bar"><div class="seg" id="cal-view" role="group" aria-label="Calendar view">${[['month', 'Month'], ['week', 'Week'], ['list', 'List']].map(o => `<button type="button" class="${view === o[0] ? 'on' : ''}" data-act="cal.view" data-v="${o[0]}" aria-pressed="${view === o[0]}">${o[1]}</button>`).join('')}</div></div>
   <div class="row small cal-legend" style="margin-bottom:10px" id="cal-legend"><span class="small muted">Click a day to add to it. Press a kind to hide it.</span>${kinds.map(k => `<button type="button" class="ev ${k[0]}${hide.includes(k[0]) ? ' off' : ''}" style="width:auto" data-act="cal.kind" data-k="${k[0]}" aria-pressed="${!hide.includes(k[0])}">${k[1]}</button>`).join('')}</div>
   ${body}`;

@@ -75,7 +75,7 @@ const cfColor = c => /^[#a-zA-Z0-9(),.%\s-]{1,80}$/.test(String(c || '')) ? Stri
 
 /* The finished design for a form: theme first, then whatever the studio changed. */
 function cfStyle(form, look) {
-  const st = Object.assign({}, CF_BASE, CF_THEMES[look] || CF_THEMES.prism), own = (form && form.style) || {};
+  const st = Object.assign({}, CF_BASE, CF_THEMES[look] || CF_THEMES.prism, typeof brandForm === 'function' ? brandForm() : {}), own = (form && form.style) || {};
   Object.keys(own).forEach(k => { if (own[k] !== '' && own[k] != null) st[k] = own[k]; });
   return st;
 }

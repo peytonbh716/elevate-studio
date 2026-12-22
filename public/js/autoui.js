@@ -89,7 +89,7 @@ function okEdit(d) {
 }
 FORM['ok.send'] = async (v, f) => {
   const b = f.querySelector('button.primary'); if (b) b.disabled = true;
-  if (v.k === 'msg') { const m = S.messages.find(x => x.id === v.id); if (!m || m.status !== 'queued') { closeModal(); return toast('That one is not waiting any more.'); } m.subject = v.subject; m.body = v.body; delete m.aiAsk; }
+  if (v.k === 'msg') { const m = S.messages.find(x => x.id === v.id); if (!m || m.status !== 'queued') { closeModal(); return toast('That one is not waiting any more.'); } m.subject = v.subject; m.body = v.body; delete m.aiAsk; delete m.draft; }
   else { const r = S.runs.find(x => x.id === v.id), s = r && r.steps.find(x => x.status === 'approval'); if (!s) { closeModal(); return toast('That one is not waiting any more.'); } const t = okText({ k: 'run', id: v.id }); if (s.type === 'text') { if (v.body !== t.body) s.title = v.body; } else if (v.body !== t.body || v.subject !== t.subject) { s.tplId = ''; s.subject = v.subject; s.body = v.body; } }
   await okSend({ k: v.k, id: v.id }); closeModal(); toast('Sent'); commit();
 };

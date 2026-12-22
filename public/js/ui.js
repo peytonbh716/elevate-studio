@@ -24,8 +24,8 @@ const NAV = [
   ['setup', 'Setup', [['setup-home', 'All setup'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
-const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog']);
-const sectionOf = r => r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design']);
+const sectionOf = r => r === 'gallery-design' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
 const tabKey = t => TAB_ALIAS[t] || t;
 
@@ -134,13 +134,6 @@ function confirmModal(title, text, act, data = {}, label = 'Confirm') {
 function showCopyModal(filename, data) {
   openModal(filename, `<p class="small muted" style="margin-bottom:8px">Saving files is not available in this view. Copy the contents instead.</p><textarea class="inp" id="copy-area" style="min-height:260px;font:12px/1.4 ui-monospace,monospace" readonly>${esc(data)}</textarea><div class="modal-foot"><button class="btn primary" data-act="copy" data-from="copy-area">Copy</button></div>`, { wide: true, noFocus: true });
 }
-// A step that has to happen outside Elevate (it changes the owner's Cloudflare account): three numbered lines, a small picture of what to do, and the sentence ready to copy.
-function askHelp(say, after, why) {
-  const pic = `<svg class="ask-pic" viewBox="0 0 320 150" role="img" aria-label="Claude open on your computer, your Elevate folder chosen, and the sentence typed in the message box"><rect x="1" y="1" width="318" height="148" rx="12" class="ap-win"/><circle cx="16" cy="15" r="3.5" class="ap-dot"/><circle cx="28" cy="15" r="3.5" class="ap-dot"/><circle cx="40" cy="15" r="3.5" class="ap-dot"/><text x="160" y="19" text-anchor="middle" class="ap-t">Claude</text><line x1="1" y1="28" x2="319" y2="28" class="ap-line"/>
-    <rect x="16" y="42" width="176" height="26" rx="8" class="ap-chip"/><path d="M27 50h6l2 2h8v9H27z" class="ap-ico"/><text x="50" y="59" class="ap-s">Your Elevate folder</text>
-    <rect x="16" y="88" width="288" height="44" rx="10" class="ap-box"/><text x="28" y="114" class="ap-say">${esc(say)}</text><rect x="268" y="96" width="28" height="28" rx="8" class="ap-go"/><path d="M282 117v-13m-5 5l5-5 5 5" class="ap-arrow"/></svg>`;
-  return `<div class="ask"><div class="ask-steps"><b>One step outside Elevate</b><p class="small muted">${esc(why)}</p><ol class="howto"><li>Open Claude on your computer, the same place Elevate was set up.</li><li>Choose your Elevate folder.</li><li>Paste this sentence and press Enter:<div class="ask-say"><code id="ask-${esc(say.replace(/\W+/g, '-'))}">${esc(say)}</code><button type="button" class="btn sm primary" data-act="copy" data-text="${esc(say)}">Copy</button></div></li></ol><p class="small muted">${esc(after)}</p></div>${pic}</div>`;
-}
 document.addEventListener('input', e => { if (e.target.id !== 'do-find') return; const q = e.target.value.toLowerCase(); e.target.parentNode.querySelectorAll('[data-n]').forEach(b => { b.hidden = !b.dataset.n.includes(q); }); });
 document.addEventListener('focusin', e => { if (e.target.id === 'ds-link') e.target.select(); });
 ACT.copy = d => { const el = d.from ? document.getElementById(d.from) : null; const text = el ? (el.value ?? el.textContent) : d.text; try { navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast('Copy was blocked. Select the text and copy it by hand.', 'bad')); } catch (e) { toast('Copy was blocked. Select the text and copy it by hand.', 'bad'); } };
@@ -245,7 +238,7 @@ function render() {
   $('#nav').classList.toggle('short', simple);
   // Tabs across a section work the same way: the ones used every day, then "More" for the rest.
   const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs.length;
-  const noSub = V.route === 'project' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
+  const noSub = V.route === 'project' || V.route === 'gallery-design' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
   // Setup opens on one page of cards, so its pages show a way back to it and no row of eight tabs.
   const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
     : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
@@ -256,7 +249,8 @@ function render() {
     + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
   let html;
   try { html = (VIEWS[V.route] || VIEWS.dashboard)(); } catch (e) { console.error(e); html = `<div class="card">${empty('This screen hit a problem', e.message)}</div>`; }
-  c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', sub) : sub + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
+  const top = sub + (typeof pageTip === 'function' && !/<h1>This screen hit/.test(html) ? pageTip(V.route) : '');
+  c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', top) : top + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
   const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
   if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
@@ -281,7 +275,7 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
   const q = e.target.value.trim().toLowerCase(), pop = $('#search-pop');
   if (q.length < 2) return searchStart();
-  pop.innerHTML = cmdMatch(q) + searchAll(q) || '<div class="empty">Nothing matches that. Try a client\'s name, or a few words such as "send an invoice" or "change my prices".</div>';
+  pop.innerHTML = cmdMatch(q) + searchAll(q) || '<div class="empty">Nothing matches that. Try a client\'s name, or a few words such as "send an invoice" or "change my prices". <button type="button" class="btn sm" data-act="go" data-to="features">See everything Elevate can do</button></div>';
   pop.classList.remove('hide');
 });
 /* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
@@ -389,10 +383,11 @@ const RT_BTNS = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'],
 const RT_DOC = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['blk', 'Title', 'Large title', 'h2'], ['blk', 'Heading', 'Heading', 'h3'], ['blk', 'Subheading', 'Subheading', 'h4'], ['blk', 'Normal', 'Normal text', 'div'], ['blk', 'Small', 'Small print', 'h6'], ['list', '&bull; List', 'Bulleted list']];
 // Details that fill in by themselves ("smart fields") show in an editor as a named chip, never as {{code}}. The saved text still
 // holds the code, so nothing about sending changes: mfHtml draws the chips, rtText writes the code back.
-const MF_NAME = { 'client.firstName': "Client's first name", 'client.name': "Client's full name", 'partner.firstName': "Partner's first name", 'partner.name': "Partner's full name", 'client.names': 'Both names', 'event.date': 'Event date', 'event.venue': 'Location', 'date.check': 'Is the date open', 'studio.name': 'Your studio name', 'studio.owner': 'Your name', 'studio.email': 'Your email', 'studio.phone': 'Your phone', 'package.name': 'Package name', 'package.price': 'Package price', 'package.details': 'What the package includes', 'invoice.total': 'Invoice total', 'invoice.balance': 'Balance left', 'invoice.nextDue': 'Next payment date', 'invoice.nextAmount': 'Next payment amount', 'payment.schedule': 'Payment schedule', 'portal.link': 'Their private link', 'scheduler.link': 'Your booking link', today: "Today's date" };
+const MF_NAME = { 'client.firstName': "Client's first name", 'client.lastName': "Client's last name", 'partner.lastName': "Partner's last name", 'client.address': 'Mailing address', 'client.email': "Client's email", 'client.phone': "Client's phone", 'delivery.date': 'Next delivery date', 'appt.name': 'Name of their booking', 'appt.when': 'When their booking is', 'appt.where': 'Where their booking is', 'appt.change': 'Link to change the booking', 'send.link': 'The link being sent', 'sample.work': 'Links to your work', 'client.name': "Client's full name", 'partner.firstName': "Partner's first name", 'partner.name': "Partner's full name", 'client.names': 'Both names', 'event.date': 'Event date', 'event.venue': 'Location', 'date.check': 'Is the date open', 'studio.name': 'Your studio name', 'studio.owner': 'Your name', 'studio.email': 'Your email', 'studio.phone': 'Your phone', 'package.name': 'Package name', 'package.price': 'Package price', 'package.details': 'What the package includes', 'invoice.total': 'Invoice total', 'invoice.balance': 'Balance left', 'invoice.nextDue': 'Next payment date', 'invoice.nextAmount': 'Next payment amount', 'payment.schedule': 'Payment schedule', 'portal.link': 'Their private link', 'scheduler.link': 'Your booking link', today: "Today's date" };
 // Text with smart fields shown as their plain names, never as {{codes}}: for anywhere a step or template is only being read.
-const mfWords = t => esc(t).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, k) => (MF_NAME[k] ? `<span class="mf">${esc(MF_NAME[k])}</span>` : m));
-const mfChip = f => `<span class="mf" contenteditable="false" data-f="${esc(f)}" title="Fills in by itself for each client">${esc(MF_NAME[f] || f)}</span>`;
+const mfName = k => MF_NAME[k] || (/^field\./.test(k) ? (ownFields().find(f => 'field.' + f.id === k) || {}).label : '') || '';
+const mfWords = t => esc(t).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, k) => (mfName(k) ? `<span class="mf">${esc(mfName(k))}</span>` : m));
+const mfChip = f => `<span class="mf" contenteditable="false" data-f="${esc(f)}" title="Fills in by itself for each client">${esc(mfName(f) || f)}</span>`;
 const mfHtml = html => String(html).split(/(<[^>]*>)/).map(part => (part.charAt(0) === '<' ? part : part.replace(/\{\{\s*([A-Za-z][\w.]*)\s*\}\}/g, (m, f) => mfChip(f)))).join('');
 // A one-line box (an email subject) that shows chips too. The real value lives in the hidden input beside it.
 const mfLine = (label, name, val = '', o = {}) => `<div class="field${o.full ? ' full' : ''}"><span>${esc(label)}</span><div class="inp mf-line" contenteditable="true" role="textbox" aria-label="${esc(label)}" data-for="f-${esc(o.id || name)}">${mfHtml(esc(val))}</div><input type="hidden" name="${esc(name)}" id="f-${esc(o.id || name)}" value="${esc(val)}"></div>`;
@@ -402,7 +397,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.cl
 document.addEventListener('paste', e => { const el = e.target.closest && e.target.closest('.mf-line'); if (!el) return; e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' ')); });
 document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('.mf-line, .rt-ed'); if (el) (el.closest('form') || document).querySelectorAll('.mf-line, .rt').forEach(x => { x._last = x === el || x === el.closest('.rt'); }); });
 // The row of chips under an editor: press one and it drops in where the cursor is.
-const fieldHelp = () => `<div class="mf-row"><span class="small muted">Add a detail that fills in by itself for each client:</span><div class="mf-picks">${SMART_FIELDS.map(f => `<button type="button" class="mf mf-add" data-act="mf.add" data-f="${f}">${esc(MF_NAME[f] || f)}</button>`).join('')}</div></div>`;
+const fieldHelp = () => `<div class="mf-row"><span class="small muted">Add a detail that fills in by itself for each client:</span><div class="mf-picks">${smartFields().map(f => `<button type="button" class="mf mf-add" data-act="mf.add" data-f="${f}">${esc(mfName(f) || f)}</button>`).join('')}</div></div>`;
 ACT['mf.add'] = (d, el) => { const form = el.closest('form') || document, line = [...form.querySelectorAll('.mf-line')].find(x => x._last);
   if (line) { line.focus(); const s = window.getSelection(); let r = s.rangeCount && line.contains(s.anchorNode) ? s.getRangeAt(0) : null; if (!r) { r = document.createRange(); r.selectNodeContents(line); r.collapse(false); } const t = document.createElement('template'); t.innerHTML = mfChip(d.f); const c = t.content.firstChild; r.deleteContents(); r.insertNode(c); r.setStartAfter(c); r.collapse(true); s.removeAllRanges(); s.addRange(r); return mfLineSync(line); }
   const boxes = [...form.querySelectorAll('.rt')], box = boxes.find(b => b._last) || boxes.find(b => b._r) || boxes[boxes.length - 1]; if (!box) return; const ed = box.querySelector('.rt-ed'); rtRange(box);

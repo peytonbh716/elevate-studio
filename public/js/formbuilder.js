@@ -163,7 +163,7 @@ ACT['bm.use'] = d => {
     Object.assign(FB.style, { pageBg: g.bg, formBg: g.surface, text: g.ink, label: g.ink, muted: bmMix(g.ink, g.surface, 0.35), fieldBg: g.surface, fieldBorder: bmMix(g.ink, g.surface, 0.72), fieldText: g.ink, accent: g.accent, btnBg: g.accent, btnText: bmLum(g.accent) > 0.4 ? '#111111' : '#ffffff' });
     if (hf) FB.style.headFont = hf; if (bf) FB.style.font = bf; if (g.logo && !FB.style.logo) FB.style.logo = g.logo; fbTouch(); toast('Applied to this form. Save the form to keep it.');
   } else {
-    const b = czGroup('brand'); if (!b.accent && !b.bg && !b.ink) b.only = 'clients';   // a website's colors are for clients; the CRM keeps its own theme unless the owner ticks the box
+    const b = czGroup('brand'); if (!brandSet(b) && b.forms == null) b.forms = 'on'; if (!b.accent && !b.bg && !b.ink) b.only = 'clients';   // a website's colors are for clients; the CRM keeps its own theme unless the owner ticks the box
     Object.assign(b, { accent: g.accent, bg: g.bg, surface: g.surface, ink: g.ink }); if (hf) b.headFont = hf; if (bf) b.font = bf; if (g.logo && !b.logo) b.logo = g.logo; toast(b.only === 'clients' ? 'Your client pages now use these. Your CRM keeps its own theme.' : 'Brand updated'); commit();
   }
   BM.got = null; render();
@@ -176,13 +176,13 @@ function fbText(title, k, fontKey, fonts, bold, lo, hi, note) {
     <div class="fbx-tgs">${tg(k + 'Bold', s[k + 'Bold'] ? s[k + 'Bold'] === 'on' : bold, 'B', 'Bold', 'font-weight:800')}${tg(k + 'Italic', s[k + 'Italic'] === 'on', 'I', 'Italic', 'font-style:italic')}${tg(k + 'Under', s[k + 'Under'] === 'on', 'U', 'Underline', 'text-decoration:underline')}</div></div></div>`;
 }
 ACT['fb.tg'] = d => { FB.style[d.k] = d.on ? 'off' : 'on'; fbTouch(); render(); };
-const fbPalStyle = x => ({ pageBg: x[2], formBg: x[3], text: x[4], label: x[4], muted: bmMix(x[4], x[3], 0.35), fieldBg: x[3], fieldBorder: bmMix(x[4], x[3], 0.72), fieldText: x[4], accent: x[5], btnBg: x[5], btnText: bmLum(x[5]) > 0.4 ? '#111111' : '#ffffff' });
-const fbPalNow = () => (PALETTES.find(x => { const s = fbPalStyle(x); return ['pageBg', 'formBg', 'text', 'btnBg'].every(k => FB.style[k] === s[k]); }) || [''])[0];
-ACT['fb.pal'] = d => { const x = PALETTES.find(y => y[0] === d.k), s = fbPalStyle(x); if (fbPalNow() === d.k) Object.keys(s).forEach(k => delete FB.style[k]); else Object.assign(FB.style, s); fbTouch(); render(); };
+const fbPalStyle = x => ({ pageBg: x[2], formBg: x[3], text: x[4], label: x[4], muted: bmMix(x[4], x[3], 0.35), fieldBg: x[3], fieldBorder: bmMix(x[4], x[3], 0.72), fieldText: x[4], accent: x[5], btnBg: x[5], btnText: bmLum(x[5]) > 0.4 ? '#111111' : '#ffffff', ...(x[6] ? { headFont: x[6] } : {}), ...(x[7] ? { font: x[7] } : {}) });
+const fbPalNow = () => (pals().find(x => { const s = fbPalStyle(x); return ['pageBg', 'formBg', 'text', 'btnBg'].every(k => FB.style[k] === s[k]); }) || [''])[0];
+ACT['fb.pal'] = d => { const x = pals().find(y => y[0] === d.k), s = fbPalStyle(x); if (fbPalNow() === d.k) Object.keys(s).forEach(k => delete FB.style[k]); else Object.assign(FB.style, s); fbTouch(); render(); };
 function fbDesignSecs() {
   const st = cfStyle(FB, cfLook()), fonts = [['', 'Theme font'], ['system', 'System font']].concat(myFontOpts(), CF_FONTS.map(f => [f, f])), bm = bmBox('form', true);
   const own = Object.keys(FB.style || {}).filter(k => k !== 'btnLabel' && k !== 'titleOn' && k !== 'showIntro' && FB.style[k] !== '' && FB.style[k] != null).length > 0 || !!FB.css, lookName = typeof lookOf === 'function' ? lookOf(cfLook()).name : '';
-  return `<p class="small fb-look-now">${own ? 'This form has its own design changes.' : `This form matches your client pages${lookName ? ' (' + esc(lookName) + ')' : ''}. Your CRM can stay dark while your forms are light: pick colors here for this form, or change every form under Setup, Customize, What clients see.`}</p>
+  return `<p class="small fb-look-now">${own ? 'This form has its own design changes.' : brandNow().forms === 'on' && brandSet(brandNow()) ? 'This form follows your brand. Change it once under Customize, Brand, and every form changes with it.' : `This form matches your client pages${lookName ? ' (' + esc(lookName) + ')' : ''}. Your CRM can stay dark while your forms are light: pick colors here for this form, or change every form under Setup, Customize, What clients see.`}</p>
     ${own ? '<div class="row" style="margin-bottom:10px"><button type="button" class="btn sm" data-act="fb.resetStyle">Go back to my look</button></div>' : ''}
     <div id="fb-pals"><b class="small">Pick colors for this form</b>${palTiles('fb.pal', fbPalNow())}</div>
     ${bm ? `<div class="fb-look-site">${bm}</div>` : ''}
