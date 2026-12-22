@@ -463,7 +463,8 @@ select,.field select,select.inp{appearance:none;-webkit-appearance:none;backgrou
 .bk-hint{padding-top:30px}
 .public.embed .public-content{padding:6px 2px 10px} .public.embed .doc{border:0;padding:6px 4px;background:transparent}
 @media (max-width:720px){.bk-pick{grid-template-columns:minmax(0,1fr)} .bk-hint{padding-top:0} .slots{grid-template-columns:repeat(3,minmax(0,1fr))} .et-date{flex-wrap:wrap}}
-.wk-row .inp{min-width:0;padding-left:10px;padding-right:6px;flex:1}
+.wk{container-type:inline-size} .wk-day{display:grid;gap:6px} .wk-row .inp,.wk-brk .inp{min-width:0;width:100%;padding-left:10px;padding-right:6px} .wk .wk-row,.wk .wk-brk{display:grid;grid-template-columns:112px minmax(0,1fr) minmax(0,1fr) 84px;gap:8px;align-items:center} .wk-add,.wk-x{padding-left:4px;padding-right:4px;white-space:nowrap;justify-content:center} .wk-bl{padding-left:28px;font-size:14px;color:var(--muted)} .wk-day:not(:has(.wk-row input[type=checkbox]:checked)) :is(.wk-brk,.wk-add){display:none!important} .wk-day:not(:has(.wk-row input[type=checkbox]:checked)) .wk-row .inp{opacity:.45}
+@container (max-width:500px){.wk .wk-row,.wk .wk-brk{grid-template-columns:1fr 1fr 40px} .wk-n{grid-column:1/2;grid-row:1} .wk-row .wk-add{grid-column:2/4;grid-row:1;justify-self:end} .wk-row .wk-s{grid-column:1;grid-row:2} .wk-row .wk-e{grid-column:2/4;grid-row:2} .wk-bl{grid-column:1/4;padding-left:2px;margin-bottom:-4px} .wk-day+.wk-day{border-top:1px solid var(--line);padding-top:8px}}
 .public.embed{background:var(--surface)}
 .kvs .kv{display:flex;justify-content:space-between;gap:10px}
 /* designed proposals */
@@ -671,7 +672,7 @@ html[data-dashflat] .home-tiles{margin-bottom:0}
   .btn{min-height:44px} .btn.sm{min-height:36px} input,select,textarea,.rt-ed{font-size:16px!important}
   .row{gap:8px} .item{padding:12px 0;gap:10px} .item .btn.sm{flex:none}
   /* pop-ups slide up from the bottom */
-  #modal-root{align-items:flex-end;padding:0} .modal,.modal.wide{max-width:none;border-radius:24px 24px 0 0;max-height:92vh;overflow-y:auto;border-bottom:0;padding-bottom:env(safe-area-inset-bottom);} .modal.fresh{animation:sheet .22s ease-out}
+  #modal-root{align-items:flex-end;padding:0} .modal,.modal.wide{max-width:none;border-radius:24px 24px 0 0;max-height:92vh;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;border-bottom:0;padding-bottom:env(safe-area-inset-bottom);} .modal.fresh{animation:sheet .22s ease-out}
   .modal-head{position:sticky;top:0;z-index:2;background:inherit;backdrop-filter:inherit} .modal-foot{position:sticky;bottom:0;background:var(--surface);padding-top:10px;margin-bottom:0} .modal-foot .btn{flex:1;justify-content:center}
   #toasts{bottom:150px;left:14px;right:14px} .toast{width:auto}
   /* tables become stacked rows: the first value is the title, the rest sit under it */
@@ -690,7 +691,7 @@ html[data-dashflat] .home-tiles{margin-bottom:0}
   body:not(.tools-open) .pipe-actions,body:not(.tools-open) .pipe-filters{display:none!important} .pipe-filters,.pipe-actions{flex-wrap:wrap!important;overflow:visible!important}
   .pipe-filters label,.pipe-filters select{flex:1 1 100%} .pipe-filters select{width:100%!important}
   .pipe-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px 10px;padding:0 14px}
-  .pipe-head{flex-direction:column-reverse;align-items:stretch;gap:0;margin-bottom:10px} .pipe-head .subnav{margin-bottom:14px} .pipe-sep{display:none} .pipe-tabs>*{flex:none}
+  .pipe-head{flex-direction:column-reverse;flex-wrap:nowrap;align-items:stretch;gap:0;margin-bottom:10px} .pipe-head>*{min-width:0} .content{overflow-x:hidden;overscroll-behavior-x:none} .kanban,.kchips,.pipe-tabs,.subnav{overscroll-behavior-x:contain} .pipe-head .subnav{margin-bottom:14px} .pipe-sep{display:none} .pipe-tabs>*{flex:none}
   .kanban{margin:0 -14px;padding:0 14px 12px;gap:10px;scroll-snap-type:x mandatory;scroll-padding:0 14px} .kcol{flex:0 0 84vw;scroll-snap-align:start}
   /* a project */
   .tracker{margin:0 -14px 12px;padding:6px 14px 8px;scrollbar-width:none} .tracker::-webkit-scrollbar{display:none} .tracker button{flex:0 0 68px;font-size:12px}
@@ -1454,3 +1455,19 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 .sw-h{margin:22px 0 8px}.sw-row{display:flex;gap:10px;align-items:flex-start;padding-bottom:12px;border-bottom:1px solid var(--line)}.sw-row .check{padding-top:9px}.sw-price{width:120px;flex:none}
 .wfc-test .full{flex:1 0 100%;width:100%}.wfc-home small{display:block;margin-top:4px}
 @media (max-width:720px){.au-row{flex-wrap:wrap}.au-row .grow{flex:1 0 100%}.au-seg{width:100%;display:flex}.au-seg button{flex:1;padding:9px 6px;font-size:13.5px;line-height:1.25}.au-log{grid-template-columns:64px minmax(0,1fr)}.sw-price{width:92px}}
+
+/* ready-made colors, and the portal logo's size and place */
+.pals{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px} .pal{border:1px solid var(--line-2);background:var(--surface);color:var(--ink);border-radius:12px;padding:6px 6px 8px;font-size:12.5px;font-weight:600;cursor:pointer;display:grid;gap:6px;justify-items:center;width:86px} .pal.on{outline:2px solid var(--accent-text,var(--ink));outline-offset:1px}
+.pal-sw{width:100%;height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid rgba(128,128,128,.35)} .pal-sw i{font:600 13px/1 Georgia,serif;padding:6px 7px;border-radius:5px;border:1px solid rgba(128,128,128,.25)} .pal-sw u{width:16px;height:16px;border-radius:50%}
+.pub-head.lg-lg .brand-logo{max-height:84px;max-width:min(420px,80vw)} .pub-head.lg-xl .brand-logo{max-height:130px;max-width:min(560px,88vw)} .pub-head.lg-center{justify-content:center;text-align:center}
+.pay-bank summary{cursor:pointer}
+
+/* numbered setup steps, and where a gallery is on its way to the client */
+.gs{list-style:none;margin:0;padding:0;display:grid;gap:16px} .gs-step{display:flex;gap:12px;align-items:flex-start} .gs-step p{margin:3px 0 8px} .gs-n{flex:0 0 28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--surface-2);border:1px solid var(--line-2)} .gal-how h3{margin-bottom:12px}
+.gal-steps{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:14px;color:var(--muted)} .gal-steps span{display:inline-flex;align-items:center;gap:7px} .gal-steps i{font-style:normal;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1px solid var(--line-2)} .gal-steps .now{color:var(--ink);font-weight:650} .gal-steps .now i{background:var(--btn-bg);color:var(--accent-ink);border-color:transparent} .gal-steps .ok i{color:var(--good);border-color:var(--good)}
+
+/* every email of a workflow on one page */
+.wfm{border:1px solid var(--line);border-radius:var(--r-md,14px);padding:16px} .wfm-top{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline;margin-bottom:10px}
+
+/* a client page previewed inside the CRM: plain cards in the client's own colors, not the CRM's glass */
+html:root .pv-client .card,html:root .pe-pv .portal .card{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
