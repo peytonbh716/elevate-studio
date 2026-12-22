@@ -7,11 +7,11 @@ const FIELD_MAPS = [['', 'Do not copy anywhere'], ['contact.name', 'Contact name
 /* Which sections a group opens. The left side has no tabs: every setting is in one list of sections that fold open. */
 const FB_GROUPS = { fields: ['General', 'Add a field', 'Fields'], design: ['Match my website', 'Colors', 'Submit button'], after: ['Calendar', 'After someone submits', 'Skip ahead or end the form early', 'Send an event to Meta', 'Spam protection', 'Ad tracking', 'Custom code'], share: ['Share'] };
 let FB = null, FBX = { sel: null, dirty: false, open: {}, view: 'build', mode: 'edit', step: 0 };
-const cfLook = () => (S.settings.studio && S.settings.studio.look) || 'prism';
+const cfLook = () => clientLook() || 'prism';   // a form follows the client pages, not the CRM
 const fbTypeName = t => (CF_TYPES.find(x => x[0] === t) || [t, t])[1];
 
 /* ---------- list ---------- */
-VIEWS.forms = () => `<div class="page-head"><div><h1>Forms</h1><p>Build any form and call it what you like. It can bring new leads into your pipeline, or collect answers from people you already work with.</p></div><div class="row"><button class="btn primary" data-act="form.new" id="form-new">New form</button></div></div>
+VIEWS.forms = () => `<div class="page-head"><div><h1>Forms</h1><p>Build any form and call it what you like. It can bring new leads into your pipeline, or collect answers from people you already work with.</p></div><div class="row"><button class="btn" data-act="cfi.open" id="form-mine">Use the form on my website</button><button class="btn primary" data-act="form.new" id="form-new">New form</button></div></div>
   <div class="stack tight" style="max-width:860px">${S.forms.map(f => { const n = S.formSends.filter(x => x.formId === f.id && x.status === 'submitted').length, q = f.fields.filter(x => !CF_LAYOUT.includes(x.type) && x.type !== 'hidden').length, url = HOSTED && f.kind === 'lead' && f.token ? PORTAL_BASE + '/f/' + f.token : '';
     return `<div class="card frow" data-form-row="${f.id}"><div class="grow"><b>${esc(f.name)}</b><div class="small muted">${f.kind === 'lead' ? 'Adds new leads' : 'For people you already work with'} · ${q} question${q === 1 ? '' : 's'} · ${n} response${n === 1 ? '' : 's'}</div></div>${url ? `<button class="btn sm ghost" data-act="copy" data-text="${esc(url)}">Copy link</button><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">Open</a>` : f.kind === 'lead' ? `<button class="btn sm ghost" data-act="form.public" data-id="${f.id}">Test</button>` : ''}${f.kind === 'lead' && f.token && HOSTED ? `<button class="btn sm ghost" data-act="form.results" data-id="${f.id}">Results</button>` : ''}<button class="btn sm" data-act="form.edit" data-id="${f.id}">Edit</button></div>`; }).join('')}</div>
   ${HOSTED ? '' : '<div class="note" style="margin-top:14px">This preview runs inside Claude, so a form has no public link here. In the Cloudflare version every form that adds leads gets a share link and a code snippet to embed it on your website.</div>'}`;
@@ -163,7 +163,8 @@ ACT['bm.use'] = d => {
     Object.assign(FB.style, { pageBg: g.bg, formBg: g.surface, text: g.ink, label: g.ink, muted: bmMix(g.ink, g.surface, 0.35), fieldBg: g.surface, fieldBorder: bmMix(g.ink, g.surface, 0.72), fieldText: g.ink, accent: g.accent, btnBg: g.accent, btnText: bmLum(g.accent) > 0.4 ? '#111111' : '#ffffff' });
     if (hf) FB.style.headFont = hf; if (bf) FB.style.font = bf; if (g.logo && !FB.style.logo) FB.style.logo = g.logo; fbTouch(); toast('Applied to this form. Save the form to keep it.');
   } else {
-    const b = czGroup('brand'); Object.assign(b, { accent: g.accent, bg: g.bg, surface: g.surface, ink: g.ink }); if (hf) b.headFont = hf; if (bf) b.font = bf; if (g.logo && !b.logo) b.logo = g.logo; toast('Brand updated'); commit();
+    const b = czGroup('brand'); if (!b.accent && !b.bg && !b.ink) b.only = 'clients';   // a website's colors are for clients; the CRM keeps its own theme unless the owner ticks the box
+    Object.assign(b, { accent: g.accent, bg: g.bg, surface: g.surface, ink: g.ink }); if (hf) b.headFont = hf; if (bf) b.font = bf; if (g.logo && !b.logo) b.logo = g.logo; toast(b.only === 'clients' ? 'Your client pages now use these. Your CRM keeps its own theme.' : 'Brand updated'); commit();
   }
   BM.got = null; render();
 };
@@ -175,11 +176,15 @@ function fbText(title, k, fontKey, fonts, bold, lo, hi, note) {
     <div class="fbx-tgs">${tg(k + 'Bold', s[k + 'Bold'] ? s[k + 'Bold'] === 'on' : bold, 'B', 'Bold', 'font-weight:800')}${tg(k + 'Italic', s[k + 'Italic'] === 'on', 'I', 'Italic', 'font-style:italic')}${tg(k + 'Under', s[k + 'Under'] === 'on', 'U', 'Underline', 'text-decoration:underline')}</div></div></div>`;
 }
 ACT['fb.tg'] = d => { FB.style[d.k] = d.on ? 'off' : 'on'; fbTouch(); render(); };
+const fbPalStyle = x => ({ pageBg: x[2], formBg: x[3], text: x[4], label: x[4], muted: bmMix(x[4], x[3], 0.35), fieldBg: x[3], fieldBorder: bmMix(x[4], x[3], 0.72), fieldText: x[4], accent: x[5], btnBg: x[5], btnText: bmLum(x[5]) > 0.4 ? '#111111' : '#ffffff' });
+const fbPalNow = () => (PALETTES.find(x => { const s = fbPalStyle(x); return ['pageBg', 'formBg', 'text', 'btnBg'].every(k => FB.style[k] === s[k]); }) || [''])[0];
+ACT['fb.pal'] = d => { const x = PALETTES.find(y => y[0] === d.k), s = fbPalStyle(x); if (fbPalNow() === d.k) Object.keys(s).forEach(k => delete FB.style[k]); else Object.assign(FB.style, s); fbTouch(); render(); };
 function fbDesignSecs() {
   const st = cfStyle(FB, cfLook()), fonts = [['', 'Theme font'], ['system', 'System font']].concat(myFontOpts(), CF_FONTS.map(f => [f, f])), bm = bmBox('form', true);
   const own = Object.keys(FB.style || {}).filter(k => k !== 'btnLabel' && k !== 'titleOn' && k !== 'showIntro' && FB.style[k] !== '' && FB.style[k] != null).length > 0 || !!FB.css, lookName = typeof lookOf === 'function' ? lookOf(cfLook()).name : '';
-  return `<p class="small fb-look-now">${own ? 'This form has its own design changes.' : `This form matches your Elevate look${lookName ? ' (' + esc(lookName) + ')' : ''}. Change that look under Setup, Customize, and every form follows.`}</p>
+  return `<p class="small fb-look-now">${own ? 'This form has its own design changes.' : `This form matches your client pages${lookName ? ' (' + esc(lookName) + ')' : ''}. Your CRM can stay dark while your forms are light: pick colors here for this form, or change every form under Setup, Customize, What clients see.`}</p>
     ${own ? '<div class="row" style="margin-bottom:10px"><button type="button" class="btn sm" data-act="fb.resetStyle">Go back to my look</button></div>' : ''}
+    <div id="fb-pals"><b class="small">Pick colors for this form</b>${palTiles('fb.pal', fbPalNow())}</div>
     ${bm ? `<div class="fb-look-site">${bm}</div>` : ''}
     <p class="small muted fb-fine">Fine-tune the design (optional)</p>
     ${fbSec('Answer choices', fbOptBody(), false, { key: 'Answer choices' })}

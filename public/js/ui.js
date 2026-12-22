@@ -171,7 +171,8 @@ function go(to, opt) {
 }
 // Leaving an editor or a preview: back to the page it was opened from, and the editor does not stay in the Back history.
 function goBackOr(fallback, tab) { const f = V.cameFrom; V.cameFrom = null; if (f && f.to && !['form-edit', 'proposal-edit', 'client-view'].includes(f.to)) { V.tabNext = f.tab || null; go(f.to, { replace: true }); if (f.tab && V.route === 'project') { V.tab = tabKey(f.tab); render(); } return; } if (tab) V.tabNext = tab; go(fallback, { replace: true }); }
-ACT.go = d => { const t = d.tab && tabKey(d.tab); if (t) V.tabNext = t; go(d.to); if (t) { V.tab = t; render(); } };
+ACT.go = d => { if ($('#modal-root').classList.contains('open')) closeModal();   // a link inside a window goes to its page, so the window steps out of the way
+  const t = d.tab && tabKey(d.tab); if (t) V.tabNext = t; go(d.to); if (t) { V.tab = t; render(); } };
 ACT.tab = d => { V.tab = tabKey(d.tab); render(); };
 window.addEventListener('hashchange', () => { const r = parseHash(); if (roleStops(r.route)) return go('dashboard'); if (r.route !== V.route || r.id !== V.id) { V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio'; if (r.route === 'project') V.tab = (V.tabMem || {})[r.id] || 'overview'; render(); } });
 

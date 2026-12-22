@@ -871,7 +871,7 @@ function tick(force) {
       if (inv.autopay && dd <= 0 && typeof PORTAL_BASE !== 'string') { payPart(inv, part.id, { method: 'Autopay (test mode)' }); changed = true; continue; }
       if (!rem.on || p.noAuto || (p.autopay && p.autopay.on && dd >= 0)) continue;
       const kind = dd < -rem.after ? 'late' : (dd >= 0 && dd <= rem.before ? 'soon' : null);
-      if (kind && !(part.rem || {})[kind]) {
+      if (kind && !(part.rem || {})[kind] && !(part.said && dayDiff(td, ymd(new Date(part.said.at))) < 7)) {   // they say it is on its way: give it a week
         part.rem = Object.assign({}, part.rem, { [kind]: true });
         const tpl = S.emailTpls.find(t => t.key === (kind === 'late' ? 'overdue' : 'reminder'));
         const x = { 'payment.amount': money(part.amount), 'payment.due': fmtD(part.due), 'payment.label': part.label };
@@ -923,6 +923,17 @@ const typeNotice = t => (t && t.minNoticeHrs !== '' && t.minNoticeHrs != null &&
 const typeMaxDays = t => (t && Number(t.maxDays) > 0 ? Number(t.maxDays) : Number(S.settings.availability.maxDays) || 30);
 const typeWins = (t, hid, dow) => (t && t.ownHours && t.days ? t.days[dow] || [] : hostWins(hid, dow));
 // A booking that is not a sales call (a coaching call with a client, say) stays out of show rates, close rates and the pipeline.
+// Held online? Then the host's own meeting link stands in for "Video call". A session on location or a phone call keeps its place.
+/* Paid outside Elevate. A Wise Quick Pay link takes the amount, the currency and a reference in its address; the amount always comes from the invoice. */
+const wiseOk = l => /^https:\/\/(www\.)?wise\.com\/pay\/(business|me)\/[A-Za-z0-9._@%-]{1,80}$/i.test(l || '');
+const wiseUrl = (l, amount, cur, ref) => (wiseOk(l) && Number(amount) > 0 ? `${l}?amount=${Math.round(Number(amount) * 100) / 100}&currency=${encodeURIComponent(cur || 'USD')}&description=${encodeURIComponent(String(ref || '').slice(0, 60))}` : '');
+// A client says they sent it. Nothing is marked paid here: the studio gets a task, and reminders for that payment rest for a week.
+let saidPaid = (inv, partId, by) => {
+  const part = inv.schedule.find(x => x.id === partId), p = proj(inv.projectId); if (!part || part.paidAt || part.said || !p) return;
+  part.said = { at: nowISO(), by: by || '' }; log(p, 'payment', `${by || 'The client'} says ${money(part.amount)} is on its way (${part.label}, invoice ${inv.number})`);
+  addTask({ title: `Check that ${money(part.amount)} from ${coupleName(contactOf(p))} arrived, then record it on invoice ${inv.number}`, projectId: p.id, due: today(), auto: true }); emit('payment.said', p, { amount: part.amount, payment: part.label });
+};
+const onlineType = t => { const l = String((t && t.location) || ''); return !l.trim() || (/video|zoom|meet|online|virtual|web|call|teams|skype|facetime/i.test(l) && !/phone/i.test(l)); };
 const salesAppt = a => !!a && !a.plain;
 function slotsHost(type, dateStr, skipId, hid) {
   const av = S.settings.availability, off = dayDiff(dateStr, today()), mini = type.kind === 'mini', dur = Number(type.duration) || 30;
@@ -976,7 +987,8 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
   // meeting made for this booking, else the host's own meeting link, else what the event type says.
   const hid = type.kind && type.kind !== 'one' ? HOST_ME : (who.hostId && hostsOf(type).includes(who.hostId) ? who.hostId : pickHost(type, dateStr, mins) || hostsOf(type)[0]), hh = hostById(hid);
   if (hid !== HOST_ME || hostsOf(type).length > 1) { a.hostId = hid; a.host = hostName(hid); }
-  if (opt.zoom && /^https:\/\//i.test(opt.zoom.url || '')) { a.location = opt.zoom.url; a.zoomId = String(opt.zoom.id || ''); a.zoomAt = a.start; }
+  if (opt.zoom && /^https:\/\//i.test(opt.zoom.url || '')) { a.location = opt.zoom.url; if (opt.zoom.meet) a.meet = true; else { a.zoomId = String(opt.zoom.id || ''); a.zoomAt = a.start; } }
+  else if (!onlineType(type)) { /* in person: the place on the event type stands */ }
   else if (hh && /^https:\/\//i.test(hh.link || '')) a.location = hh.link;
   else if (hid === HOST_ME && /^https:\/\//i.test((S.settings.availability || {}).link || '')) a.location = S.settings.availability.link;
   if (opt.zoomNote) a.zoomNote = String(opt.zoomNote).slice(0, 160);

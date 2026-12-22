@@ -66,9 +66,22 @@ const myFontCss = list => (list || []).map(f => `@font-face{font-family:"${f.nam
 function myFontsOn() { if (typeof document === 'undefined') return; const css = myFontCss(myFonts()); let el = document.getElementById('my-fonts'); if (!css) { if (el) el.remove(); return; } if (!el) { el = document.createElement('style'); el.id = 'my-fonts'; document.head.appendChild(el); } if (el.textContent !== css) el.textContent = css; }
 /* A studio's own colors and fonts, laid over the theme. Text on buttons is picked for contrast, and the highlight
    color is only used for text where it stays readable. */
-function applyBrand() {
+/* What clients see can differ from what the owner works in: a dark CRM and a white client side, say.
+   studio.clientLook is the theme for client pages (empty: the same as the CRM). brand.only === 'clients' keeps the brand's colors and fonts off the CRM. */
+const clientLook = () => { const st = (S.settings && S.settings.studio) || {}; return st.clientLook || st.look || ''; };
+// The portal's design: the studio's own, with anything set for this one client laid over it.
+function portalCfg(p) {
+  const base = (S.settings.custom || {}).portal || (S.settings.studio || {}).portal || {}, o = p && p.portalLook; if (!o) return base; const out = Object.assign({}, base);
+  ['cover', 'src', 'kicker', 'title', 'note'].forEach(k => { if (o[k]) out[k] = o[k]; }); const st = {}; Object.keys(o.style || {}).forEach(k => { if (o.style[k] !== '' && o.style[k] != null) st[k] = o.style[k]; }); out.style = Object.assign({}, base.style, st); return out;
+}
+// Ready-made colors for client pages and forms: page, cards, text, buttons.
+const PALETTES = [['white', 'White', '#ffffff', '#ffffff', '#1c1c1c', '#1c1c1c'], ['cream', 'Warm beige', '#f5efe6', '#fffdf9', '#2e2823', '#8a6b4f'], ['sage', 'Sage', '#eef1ea', '#ffffff', '#27302a', '#5d7360'], ['blush', 'Blush', '#faf0ee', '#ffffff', '#3a2a2a', '#a5605c'], ['navy', 'Navy', '#f3f5f8', '#ffffff', '#15233b', '#1f3a68'], ['char', 'Charcoal', '#1a1a1a', '#262626', '#f4f1ea', '#e6d3b3']];
+const palTiles = (act, on) => `<div class="pals">${PALETTES.map(x => `<button type="button" class="pal${on === x[0] ? ' on' : ''}" data-act="${act}" data-k="${x[0]}" aria-pressed="${on === x[0]}"><span class="pal-sw" style="background:${x[2]}"><i style="background:${x[3]};color:${x[4]}">Aa</i><u style="background:${x[5]}"></u></span>${x[1]}</button>`).join('')}</div>`;
+const palOf = st => (PALETTES.find(x => st && st.bg === x[2] && st.card === x[3] && st.ink === x[4] && st.accent === x[5]) || [''])[0];
+const onClientPage = () => typeof document !== 'undefined' && !!document.body && document.body.classList.contains('public');
+function applyBrand(asClient) {
   if (typeof document === 'undefined') return; const st = document.documentElement.style; let has = null; try { has = S && S.settings; } catch (e) { has = null; }   // runs once before the data exists
-  const b = (has && ((S.settings.custom || {}).brand || (S.settings.studio || {}).brand)) || {}, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+  const b0 = (has && ((S.settings.custom || {}).brand || (S.settings.studio || {}).brand)) || {}, b = b0.only === 'clients' && !asClient && !onClientPage() ? {} : b0, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
   const lum = h => { const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]; };
   const con = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05), set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
   const bg = hex(b.bg), sf = hex(b.surface), ink = hex(b.ink), ac = hex(b.accent);
@@ -83,17 +96,33 @@ function applyBrand() {
   let link = document.getElementById('brand-fonts'); const href = web.length ? 'https://fonts.googleapis.com/css2?' + web.filter((f, i) => web.indexOf(f) === i).map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
   if (href) { if (!link) { link = document.createElement('link'); link.id = 'brand-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); } if (link.getAttribute('href') !== href) link.setAttribute('href', href); } else if (link) link.remove();
 }
+/* The client side's colors and fonts as one line of CSS, for previews drawn inside the CRM. Empty when client pages look the same as the CRM.
+   It dresses the page as a client sees it for an instant, reads every design value, and puts the page back; nothing is drawn in between. */
+const CV = { key: '', css: '' };
+function clientVars() {
+  if (typeof document === 'undefined' || onClientPage()) return ''; const st = S.settings.studio || {}, b = (S.settings.custom || {}).brand || {}, look = lookFix(clientLook()); if (lookFix(st.look) === look && b.only !== 'clients') return '';
+  const key = JSON.stringify([st.look, look, b]); if (CV.key === key) return CV.css; const root = document.documentElement, was = ['data-theme', 'data-mode', 'style'].map(k => [k, root.getAttribute(k)]), names = new Set();
+  for (const sh of document.styleSheets) { let rs = null; try { rs = sh.cssRules; } catch (e) { continue; } for (const x of rs || []) if (x.style && /^(:root|html)/.test(x.selectorText || '')) for (let i = 0; i < x.style.length; i++) if (x.style[i].startsWith('--')) names.add(x.style[i]); }
+  ['--accent-ink', '--accent-text', '--accent-soft'].forEach(n => names.add(n));
+  try { setLook(look); applyBrand(true); const cs = getComputedStyle(root); CV.css = Array.from(names).map(n => [n, cs.getPropertyValue(n).trim()]).filter(x => x[1]).map(x => x[0] + ':' + x[1]).join(';') + ';background:' + (cs.getPropertyValue('--bg').trim() || '#fff') + ';color:' + cs.getPropertyValue('--ink').trim() + ';color-scheme:' + (lookDark(look || 'prism') ? 'dark' : 'light'); }
+  finally { was.forEach(([k, v]) => (v == null ? root.removeAttribute(k) : root.setAttribute(k, v))); }
+  CV.key = key; if (lookOf(look).id !== lookOf(st.look).id) { let l = document.getElementById('client-look-fonts'); if (!l) { l = document.createElement('link'); l.id = 'client-look-fonts'; l.rel = 'stylesheet'; document.head.appendChild(l); } l.href = 'https://fonts.googleapis.com/css2?' + lookOf(look).fonts + '&display=swap'; }
+  return CV.css;
+}
 // Neon comes dark or light. The light one is saved as 'prism-light' so it travels everywhere a theme does (client pages too).
 // Every look comes on a light or a dark background. The saved name carries it: 'prism' is dark and 'prism-light' light;
 // 'editorial' and 'trail' are light and 'editorial-dark' and 'trail-dark' dark. Black Tie (the old 'noir') is now Cover Story, dark.
 const lookFix = id => (id === 'noir' ? 'editorial-dark' : String(id || '')), lookBase = id => lookFix(id).replace(/-(light|dark)$/, ''), lookDark = id => { id = lookFix(id); return id === 'prism' || /-dark$/.test(id); };
 const lookId = (base, dark) => (base === 'prism' ? (dark ? 'prism' : 'prism-light') : dark ? base + '-dark' : base);
 const lookOf = id => LOOKS.find(l => l.id === lookBase(id)) || LOOKS[0];
-function applyLook(id) {
-  if (typeof document === 'undefined') return;
+function setLook(id) {
   id = lookFix(id); const look = lookOf(id), root = document.documentElement, theme = id === 'prism-light' ? id : look.id === LOOKS[0].id ? '' : look.id;
   if (look.id !== 'prism' && lookDark(id)) root.setAttribute('data-mode', 'dark'); else root.removeAttribute('data-mode');
   if (!theme) root.removeAttribute('data-theme'); else if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme);
+  return [look, theme];
+}
+function applyLook(id) {
+  if (typeof document === 'undefined') return; const [look, theme] = setLook(id);
   const href = 'https://fonts.googleapis.com/css2?' + look.fonts + '&display=swap'; let link = document.getElementById('look-fonts');
   if (!link) { link = document.createElement('link'); link.id = 'look-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); }
   if (link.getAttribute('href') !== href) link.setAttribute('href', href);
