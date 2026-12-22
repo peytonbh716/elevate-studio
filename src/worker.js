@@ -110,7 +110,9 @@ const MIGRATIONS = [
   // 2.46.0: a comment on a film remembers the moment it was written at (seconds into the film; -1 for a note that has none).
   { v: 15, sql: ['select 1'], columns: [['gallery_notes', 't', 'integer not null default -1']] },
   // 2.75.0: how far people get through a public form. Counts only (opened, started, each question answered, sent), by day. Nothing about who.
-  { v: 16, sql: ['create table if not exists form_stats(studio_id text not null, token text not null, day text not null, k text not null, n integer not null default 0, primary key (studio_id, token, day, k))'] }
+  { v: 16, sql: ['create table if not exists form_stats(studio_id text not null, token text not null, day text not null, k text not null, n integer not null default 0, primary key (studio_id, token, day, k))'] },
+  // links for a forgotten password: only a fingerprint of each link is kept
+  { v: 17, sql: ['create table if not exists password_resets(id text primary key, user_id text not null, created_at text not null, expires_at text not null)', 'create index if not exists password_resets_user on password_resets(user_id)'] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -981,7 +983,38 @@ app.post('/api/login', sameSite, limit('login', 30, 9e5), wrap(async (req, res) 
   }
   await q('delete from attempts where key=$1', [keys[0]]); await signedIn(req, res, u.id); res.json({ ok: true });
 }));
-/* A forgotten password. The owner proves the CRM is theirs by adding a secret named RESET_CODE to this Worker in Cloudflare
+/* A forgotten password, the usual way: a link sent to the login's own email address, through the studio's connected email.
+   The answer is the same whether or not the address has a login here, and the work happens after it is given, so nobody can use this
+   to find out who has one. A link works once, for 30 minutes, and only its fingerprint is saved. It changes the password and signs
+   every device out. It does not sign anyone in and does not touch 2-step sign-in: that code is still asked for afterwards. */
+const RESET_MIN = 30, RESET_PER_HOUR = 3;
+const mailSomewhere = async () => !!VARS.RESEND_API_KEY || !!(await q("select 1 as x from secrets where key in ('gmail_pass','resend_key','outlook_acct') limit 1"))[0];
+async function sendResetLink(email, base) {
+  const [u] = await q('select id, studio_id from users where email=$1', [email]); if (!u) return;
+  const now = Date.now(), [c] = await q('select count(*) as n from password_resets where user_id=$1 and created_at > $2', [u.id, new Date(now - 36e5).toISOString()]); if (Number(c.n) >= RESET_PER_HOUR) return;
+  const studios = await q('select s.id, s.name from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by (s.id = $2) desc, s.created_at limit 5', [u.id, u.studio_id || '']);
+  for (const st of studios) {
+    const cfg = await studioCfg(st.id); if (!cfg.email) continue;
+    const token = rid(32); await q('insert into password_resets(id, user_id, created_at, expires_at) values($1,$2,$3,$4)', [sha(token), u.id, new Date(now).toISOString(), new Date(now + RESET_MIN * 6e4).toISOString()]);
+    const r = await sendOne(cfg, { name: st.name, email: '' }, { to: email, subject: 'Reset your Elevate password', body: `Someone asked to reset the password for this email address on Elevate.\n\nChoose a new password here:\n${base}/login#reset=${token}\n\nThe link works once, for ${RESET_MIN} minutes.\n\nIf this was not you, ignore this email. Your password has not changed.` });
+    if (r.status === 'sent') return; console.error('reset email', r.error); await q('delete from password_resets where id=$1', [sha(token)]);
+  }
+}
+app.post('/api/forgot', sameSite, limit('forgot', 8, 9e5), wrap(async (req, res) => {
+  const email = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 200); if (!isEmail(email)) throw new HttpError(400, 'Type the email you log in with.');
+  const mail = await mailSomewhere(); if (mail) bg(sendResetLink(email, baseUrl(req)).catch(e => console.error('reset email', e.message)));
+  res.json({ ok: true, mail });   // mail: whether this Elevate can send email at all. Nothing about the address.
+}));
+app.post('/api/forgot/set', sameSite, limit('forgotset', 20, 9e5), wrap(async (req, res) => {
+  const b = req.body || {}, pw = String(b.password || ''), id = sha(String(b.token || '').slice(0, 200)), now = new Date().toISOString(); if (pw.length < 10 || pw.length > 200) throw new HttpError(400, 'Choose a new password of at least 10 characters.');
+  const pass = await hashPass(pw), [r] = await q('delete from password_resets where id=$1 and expires_at > $2 returning user_id', [id, now]);   // taken out as it is used, so it can only be used once
+  const [u] = r ? await q('select id, email, totp_on from users where id=$1', [r.user_id]) : []; if (!u) throw new HttpError(400, 'This link has been used or is too old. Ask for a new one.');
+  await q('update users set pass=$1 where id=$2', [pass, u.id]);
+  for (const t of ['sessions', 'push_subs', 'oauth_tokens', 'password_resets', 'pending_login']) await q(`delete from ${t} where user_id=$1`, [u.id]);
+  await q('delete from attempts where key like $1 or key like $2', ['e:' + u.email + '%', 'p:' + u.email + '|%']);
+  res.json({ ok: true, twoStep: !!u.totp_on });
+}));
+/* The backup way, for when no email is connected or the owner lost their 2-step phone too. The owner proves the CRM is theirs by adding a secret named RESET_CODE to this Worker in Cloudflare
    (12 characters or more, made up on the spot), then types it on the login page with a new password. Until that secret exists
    this address does nothing. It does what scripts/reset-password.mjs does: new password, 2-step sign-in off, signed out
    everywhere. Each code works once, and wrong tries are counted like wrong passwords. */
@@ -995,7 +1028,7 @@ app.post('/api/reset', sameSite, limit('reset', 20, 9e5), wrap(async (req, res) 
   const given = Buffer.from(sha(String(b.code || ''))), good = crypto.timingSafeEqual(given, Buffer.from(sha(want))), [u] = await q('select id from users where email=$1', [email]);
   if (!good || !u) { await attStrike(keys); throw new HttpError(401, 'That email and reset code do not match.'); }
   await q("update users set pass=$1, totp='', totp_on=0, totp_step=0, recovery='' where id=$2", [await hashPass(pw), u.id]);
-  for (const t of ['sessions', 'push_subs', 'oauth_tokens']) await q(`delete from ${t} where user_id=$1`, [u.id]);
+  for (const t of ['sessions', 'push_subs', 'oauth_tokens', 'password_resets']) await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q('delete from attempts where key like $1 or key like $2', ['e:' + email + '%', 'p:' + email + '|%']);
   await q('insert into attempts(key, n, reset_at) values($1, 1, $2) on conflict (key) do nothing', [used, '9999-12-31T00:00:00.000Z']);
   res.json({ ok: true });
@@ -1473,7 +1506,7 @@ app.post('/api/password', auth, sameSite, limit('pw', 10, 9e5), wrap(async (req,
   const b = req.body || {}, next = String(b.next || ''), [u] = await q('select pass from users where id=$1', [req.user.id]);
   if (!(await checkPass(String(b.current || ''), u.pass))) throw new HttpError(400, 'Your current password is not right.');
   if (next.length < 10 || next.length > 200) throw new HttpError(400, 'Use a new password of at least 10 characters.');
-  await q('update users set pass=$1 where id=$2', [await hashPass(next), req.user.id]); await q('delete from oauth_tokens where user_id=$1', [req.user.id]); await q('delete from sessions where user_id=$1 and id <> $2', [req.user.id, req.user.session_id]); await q('delete from push_subs where user_id=$1 and session_id <> $2', [req.user.id, req.user.session_id]); res.json({ ok: true });
+  await q('update users set pass=$1 where id=$2', [await hashPass(next), req.user.id]); await q('delete from password_resets where user_id=$1', [req.user.id]); await q('delete from oauth_tokens where user_id=$1', [req.user.id]); await q('delete from sessions where user_id=$1 and id <> $2', [req.user.id, req.user.session_id]); await q('delete from push_subs where user_id=$1 and session_id <> $2', [req.user.id, req.user.session_id]); res.json({ ok: true });
 }));
 /* ---------- each person's own sign-in security ---------- */
 const deviceOf = a => { const b = /Edg\//.test(a) ? 'Edge' : /OPR\//.test(a) ? 'Opera' : /Firefox\//.test(a) ? 'Firefox' : /Chrome\//.test(a) ? 'Chrome' : /Safari\//.test(a) ? 'Safari' : 'A browser', o = /iPhone/.test(a) ? 'iPhone' : /iPad/.test(a) ? 'iPad' : /Android/.test(a) ? 'Android' : /Windows/.test(a) ? 'Windows' : /Mac OS X|Macintosh/.test(a) ? 'Mac' : /Linux/.test(a) ? 'Linux' : ''; return o ? `${b} on ${o}` : b; };
@@ -2158,7 +2191,7 @@ async function everyMinute(when) {
     await setMeta('daily', day);
     await checkUpdate().catch(e => console.error('update check', e.message));
     const t = new Date().toISOString();
-    await q('delete from attempts where reset_at < $1', [t]); await q('delete from pending_login where expires_at < $1', [t]);
+    await q('delete from attempts where reset_at < $1', [t]); await q('delete from pending_login where expires_at < $1', [t]); await q('delete from password_resets where expires_at < $1', [new Date(Date.now() - 36e5).toISOString()]);
     await q("delete from logins where at < now() - interval '90 days'"); await q("delete from sent where at < now() - interval '30 days'");
   }
   dailyDone = VARS.UPDATE_EVERY_RUN === '1' ? '' : day;
