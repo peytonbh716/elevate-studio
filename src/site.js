@@ -452,7 +452,7 @@ ${[].concat(FONTS[t]).map(f => `<link rel="stylesheet" href="https://fonts.googl
 <link rel="icon" href="/icon-192.png">
 ${pv ? '' : `<script type="application/ld+json">${ld}</script>`}
 </head>
-<body>
+<body${pv || !d.tags ? '' : ` data-count="${cx.embed}_count"`}>
 <a class="skip" href="#main">Skip to the content</a>
 ${hideNav ? '<!-- the studio made its own header -->' : `<header class="nav${opens ? '' : ' plain'}" id="nav"><a class="brand" href="${esc(href(pages[0]))}">${esc(name)}</a><nav aria-label="${menu.length > 1 ? 'Pages' : 'Sections'}">${links.map(l => `<a href="${esc(l[0])}"${l[2] ? ' aria-current="page"' : ''}>${esc(l[1])}</a>`).join('')}</nav><button class="menu" id="menu" aria-expanded="false" aria-controls="nav">Menu</button></header>`}
 <main id="main"${opens || hideNav ? '' : ' class="no-hero"'}>
@@ -492,6 +492,12 @@ export function mountSite(app, d) {
   // The owner's look at free code before it is published: the same locked box, behind a long random key that only the owner's CRM holds.
   const draftCode = async (req, res) => { const st = await studioBySlug(req.params.slug).catch(() => null), key = String(req.params.key || ''), dd = st && key.length >= 24 ? await data(st.id, baseUrl(req), true) : null, c = dd && dd.site && dd.site.code; if (!c || c.key !== key || !c.files || !sendCode(res, c.files, String(req.params.file || ''), { draft: true, base: '/s/' + st.slug + '/draft/' + key + '/' })) throw new HttpError(404, 'That page does not exist.'); };
   app.get('/s/:slug/draft/:key', limit('site', 600, 6e4), wrap(draftCode)); app.get('/s/:slug/draft/:key/:file', limit('site', 600, 6e4), wrap(draftCode));
+  // The visit counter: a hidden page in the locked box. It may load two pictures, one from Meta and one from Google, and nothing else.
+  app.get('/s/:slug/embed/_count', limit('scount', 600, 6e4), wrap(async (req, res) => { const st = await studioBySlug(req.params.slug).catch(() => null), dd = st ? await data(st.id, baseUrl(req)) : null, t = dd && dd.site && dd.site.on ? dd.tags : null; if (!t) throw new HttpError(404, 'Not found.');
+    const v = (k, n) => String(req.query[k] || '').slice(0, n), e = encodeURIComponent, now = Date.now(), pics = [];
+    if (t.meta) pics.push(`https://www.facebook.com/tr/?id=${e(t.meta)}&ev=PageView&dl=${e(v('u', 600))}&rl=${e(v('r', 600))}&if=false&ts=${now}${v('c', 300) ? '&fbc=' + e(`fb.1.${now}.${v('c', 300)}`) : ''}&noscript=1`);
+    if (t.ga) pics.push(`https://www.google-analytics.com/g/collect?v=2&tid=${e(t.ga)}&cid=${e(/^\d+\.\d+$/.test(v('id', 40)) ? v('id', 40) : '1.' + now)}&sid=${Math.floor(now / 18e5)}&sct=1&seg=1&_s=1&en=page_view&dl=${e(v('u', 600))}&dr=${e(v('r', 600))}&dt=${e(v('t', 200))}`);
+    res.set({ 'Content-Security-Policy': "default-src 'none'; img-src https://www.facebook.com https://www.google-analytics.com; sandbox; frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).type('html').send('<!DOCTYPE html><title></title>' + pics.map(u => `<img src="${esc(u)}" alt="" width="1" height="1">`).join('')); }));
   // Code the studio pasted into a Code piece on its published site. It is a page of its own in the same locked box as a code site:
   // scripts run, but with no cookies, no saved data and no way to reach the page around it.
   app.get('/s/:slug/embed/:id', limit('site', 600, 6e4), wrap(async (req, res) => { const st = await studioBySlug(req.params.slug).catch(() => null), dd = st ? await data(st.id, baseUrl(req)) : null, s = dd && dd.site && dd.site.on ? dd.site : null; let hit = null;

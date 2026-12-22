@@ -8,7 +8,7 @@ import { createApp, json, raw, HttpError } from './http.js';
 import { makeEngine, VERSION, BUILD, emailHtml, emailPlain } from './engine.gen.js';
 import { makeZonedDate, validZone } from './zdate.js';
 import { parseIcs } from './ics.js';
-import { brandFrom } from './brand.js';
+import { brandFrom, siteFacts, sitePages } from './brand.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5 } from './gallery.js';
 import { mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
@@ -45,7 +45,7 @@ const RESEND_URL = () => VARS.RESEND_API_URL || 'https://api.resend.com';
 const paypalUrl = sandbox => VARS.PAYPAL_API_URL || (sandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com');
 const squareUrl = sandbox => VARS.SQUARE_API_URL || (sandbox ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com');
 const defaultZone = () => (VARS.TZ && validZone(VARS.TZ) ? VARS.TZ : 'America/New_York');
-const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders'];   // keep the same as KEYS in public/js/core.js
+const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders', 'autolog'];   // keep the same as KEYS in public/js/core.js
 
 /* ---------- database (Cloudflare D1) ---------- */
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -306,6 +306,17 @@ async function peekStudio(by, val, base, keys, fn) {
   eng.load('{' + Object.keys(text).map(k => JSON.stringify(k) + ':' + text[k]).join(',') + '}', cfg.email);
   return { out: await fn({ cfg, studio, zone, call: (expr, args) => eng.run(expr, args) }), cfg, studio };
 }
+/* Where a lead's event is, for the workflow checks about distance. Both tables ship with Elevate, so no map service is asked.
+   A place that is not in them comes back as unknown, and the check then says no. */
+let zipTable = null, cityTable = '';
+async function findPlaces(list) {
+  const get = async p => { const r = await VARS.ASSETS.fetch(new Request(new URL(p, 'https://assets.invalid'))); if (r.status !== 200) throw new Error('missing ' + p); return r; };
+  if (!zipTable) zipTable = new DataView(await (await get('/data/zips.bin')).arrayBuffer()); if (!cityTable) cityTable = await (await get('/data/cities.txt')).text();
+  const zip = z => { const n = Number(z); let lo = 0, hi = zipTable.byteLength / 7 - 1; while (lo <= hi) { const mid = (lo + hi) >> 1, o = mid * 7, v = zipTable.getUint8(o) * 65536 + zipTable.getUint16(o + 1); if (v === n) return { lat: zipTable.getInt16(o + 3) / 100, lon: zipTable.getInt16(o + 5) / 100 }; if (v < n) lo = mid + 1; else hi = mid - 1; } return null; };
+  const row = i => { const p = cityTable.slice(i + 1, cityTable.indexOf('\n', i + 1)).split('|'); return { lat: Number(p[2]) / 100, lon: Number(p[3]) / 100 }; };
+  const city = k => { const at = cityTable.indexOf('\n' + k); if (at < 0) return null; return k.endsWith('|') && cityTable.indexOf('\n' + k, at + 1) >= 0 ? null : row(at); };   // a city name used in two states, with no state given, stays unknown
+  return list.map(x => Object.assign({ id: x.id, k: x.k }, /^\d{5}$/.test(x.k) ? zip(x.k) : /^[a-z0-9 ]+\|([A-Z]{2})?$/.test(x.k) ? city(x.k.endsWith('|') ? x.k : x.k + '|') : null));
+}
 async function runStudio(studioId, base, fn, incoming, opts) {
   const [[studio], docRows, secretRows] = await qAll([['select id, slug, name from studios where id=$1', [studioId]], ['select key, body, ver from docs where studio_id=$1', [studioId]], [SECRETS_SQL, [studioId]]]);
   if (!studio) throw new HttpError(404, 'Studio not found.');
@@ -326,6 +337,7 @@ async function runStudio(studioId, base, fn, incoming, opts) {
   if (incoming && incoming.patch) { const r = eng.patch(incoming.patch, same, (opts && opts.see) || null); Object.assign(has, r.holds); if (validZone(r.tz)) zone.tz = r.tz; }
   const api = { cfg, studio, zone, extraEvents: [], call: (expr, args) => eng.run(expr, args) };
   const out = await fn(api);
+  { const want = api.call('geoWanted()'); if (want.length) { const got = await findPlaces(want).catch(e => { console.error('places', e.message); return want; }); api.call('geoSave(a)', got); try { api.call('(ensureTokens(mkToken), tick(), true)'); } catch (e) { console.error('tick after places', e.message); } } }
   if (opts && opts.autopay) await runAutopay(api, studioId).catch(e => console.error('autopay', studioId, e.message));
   await eng.pending();
   await deliverMail(api);
@@ -454,28 +466,39 @@ async function pullOutlook(studioId, cfg) {
     let state = null; try { state = JSON.parse(cfg.outlookState); } catch (e) { state = null; }
     if (!state || !state.since) { await putSecret(studioId, 'outlook_state', JSON.stringify({ since: new Date().toISOString() })); }
     else {
-      const wanted = new Set(((await withStudio(studioId, null, api => api.call('contactEmails()'))).out || []).map(x => String(x).toLowerCase())), f = await outlookFields(cfg.composioKey, 'OUTLOOK_LIST_MESSAGES'), args = {};
+      const look = await mailLook(studioId, cfg.outlookAddr || cfg.fromEmail), wanted = new Set((look.wanted || []).map(x => String(x).toLowerCase())), own = look.own, f = await outlookFields(cfg.composioKey, 'OUTLOOK_LIST_MESSAGES'), args = {};
       if ('folder' in f) args.folder = 'inbox'; if ('top' in f || !Object.keys(f).length) args.top = 30; if ('received_date_time_ge' in f) args.received_date_time_ge = state.since; else if ('filter' in f) args.filter = `receivedDateTime ge ${state.since}`; if ('orderby' in f) args.orderby = (f.orderby || {}).type === 'array' ? ['receivedDateTime desc'] : 'receivedDateTime desc';
       const r = await outlookRun(cfg, studioId, 'OUTLOOK_LIST_MESSAGES', args); if (!r.successful) throw new Error(String(r.error || 'Outlook did not answer'));
-      let newest = state.since; const out = [];
+      let newest = state.since; const out = [], leads = [];
       for (const m of outlookList(r.data)) {
-        const at = String(m.receivedDateTime || m.received_date_time || ''), from = String((((m.from || m.sender || {}).emailAddress || {}).address) || '').toLowerCase(); if (!at || at <= state.since) continue; if (at > newest) newest = at; if (!wanted.has(from)) continue;
-        const b = m.body || {}, text = /html/i.test(b.contentType || '') ? htmlText(b.content) : String(b.content || m.bodyPreview || ''); out.push({ from, subject: String(m.subject || ''), text: text.slice(0, 8000), date: at, mid: String(m.internetMessageId || m.id || '').slice(0, 300) });
+        const at = String(m.receivedDateTime || m.received_date_time || ''), from = String((((m.from || m.sender || {}).emailAddress || {}).address) || '').toLowerCase(); if (!at || at <= state.since) continue; if (at > newest) newest = at;
+        const b = m.body || {}, text = /html/i.test(b.contentType || '') ? htmlText(b.content) : String(b.content || m.bodyPreview || '');
+        if (own.includes(from) && /\+lead@/i.test(JSON.stringify(m.toRecipients || m.to_recipients || []))) { leads.push({ from, subject: String(m.subject || ''), text: text.slice(0, 12000), date: at, mid: String(m.internetMessageId || m.id || '').slice(0, 300) }); continue; }
+        if (!wanted.has(from)) continue; out.push({ from, subject: String(m.subject || ''), text: text.slice(0, 8000), date: at, mid: String(m.internetMessageId || m.id || '').slice(0, 300) });
       }
       if (out.length) await withStudio(studioId, null, api => api.call('inboundEmail(a)', out.slice(0, 20)));
+      if (leads.length) await withStudio(studioId, null, api => api.call('inboundLeads(a)', leads.slice(0, 20)));
       await putSecret(studioId, 'outlook_state', JSON.stringify({ since: newest }));
     }
   } catch (e) { note = 'Could not check Outlook for replies: ' + String(e.message || e).slice(0, 120); }
   await putSecret(studioId, 'mail_at', new Date().toISOString()); await putSecret(studioId, 'mail_note', note);
 }
 // Looks in the connected Gmail inbox for new mail from known contacts and files it under the right client.
+/* Forward an inquiry and it becomes a lead: the owner sends it to their own address with +lead in it (sam+lead@gmail.com), which
+   lands in the inbox Elevate already reads. Only mail from the owner or someone who can sign in counts. */
+const leadAddress = a => String(a || '').toLowerCase().replace(/^([^@+]+)(\+[^@]*)?@/, '$1+lead@');
+async function mailLook(studioId, box) {
+  const us = await q("select u.email from memberships m join users u on u.id = m.user_id where m.studio_id=$1 and m.role <> 'crew'", [studioId]), r = (await withStudio(studioId, null, api => api.call('({ wanted: contactEmails(), own: S.settings.studio.email })'))).out;
+  return { wanted: r.wanted, own: [...new Set([box, r.own].concat(us.map(u => u.email)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))] };
+}
 async function pullMail(studioId) {
   const cfg = await studioCfg(studioId); if (cfg.outlook) return pullOutlook(studioId, cfg); if (!cfg.gmail) return;
   let note = '';
   try {
-    const wanted = (await withStudio(studioId, null, api => api.call('contactEmails()'))).out; let state = null; try { state = JSON.parse(cfg.mailState); } catch (e) { state = null; }
-    const r = await imapNew(imapHost(cfg), state, wanted);
+    const { wanted, own } = await mailLook(studioId, cfg.gmailUser); let state = null; try { state = JSON.parse(cfg.mailState); } catch (e) { state = null; }
+    const r = await imapNew(imapHost(cfg), state, wanted, { to: leadAddress(cfg.gmailUser), from: own });
     if (r.messages.length) await withStudio(studioId, null, api => api.call('inboundEmail(a)', r.messages));
+    if (r.leads && r.leads.length) await withStudio(studioId, null, api => api.call('inboundLeads(a)', r.leads));
     await putSecret(studioId, 'mail_state', JSON.stringify(r.state));
   } catch (e) { note = 'Could not check Gmail for replies: ' + String(e.message || e).slice(0, 120); }
   await putSecret(studioId, 'mail_at', new Date().toISOString()); await putSecret(studioId, 'mail_note', note);
@@ -684,7 +707,7 @@ async function runAutopay(api, studioId) {
     if (!row) { api.call('(p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))', d.projectId); continue; }
     try {
       const pi = await stripeReq(api.cfg.stripeKey, 'POST', '/v1/payment_intents', { amount: String(d.amount), currency: d.currency, customer: row.customer, payment_method: row.pm, off_session: 'true', confirm: 'true', description: d.label.slice(0, 240), 'metadata[studio_id]': studioId, 'metadata[invoice_id]': d.invoiceId, 'metadata[part_id]': d.partId, 'metadata[autopay]': '1' }, `autopay-${d.partId}-${d.attempt}`);
-      if (pi.status === 'succeeded') api.call('markPaid(a.d.invoiceId, a.d.partId, a.d.amount, "Autopay, " + a.d.card, a.ref)', { d, ref: pi.id });
+      if (pi.status === 'succeeded') { api.call('markPaid(a.d.invoiceId, a.d.partId, a.d.amount, "Autopay, " + a.d.card, a.ref)', { d, ref: pi.id }); api.call('autoLog(proj(a.projectId), "Charged " + money(a.amount / 100) + " to their saved card", "They turned on automatic payments and it was due", "money")', d); }
       else if (pi.status === 'processing') api.call('autopayResult(a, "unknown")', d);
       else api.call('autopayResult(a.d, "failed", a.why)', { d, why: 'the bank asked for extra verification' });
     } catch (e) { api.call('autopayResult(a.d, a.o, a.why)', { d, o: e.refused ? 'failed' : 'unknown', why: e.reason || '' }); }
@@ -858,7 +881,7 @@ async function accessOf(req) {
 }
 // A role limited to its own leads: who is asking, for the engine's seeFor.
 const seeOf = (req, acc) => (acc && acc.own ? { id: req.user.id, email: req.user.email, role: req.user.role } : null);
-const SEE_LISTS = ['projects', 'contacts', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'agreements'];
+const SEE_LISTS = ['projects', 'contacts', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'agreements', 'autolog'];
 // Stops a request about one lead when the login's role does not let it see that lead.
 async function seeGate(req, projectId, goneOk) {
   const acc = await accessOf(req); if (!acc || !acc.own) return; const pid = String(projectId || '').slice(0, 60);
@@ -866,7 +889,7 @@ async function seeGate(req, projectId, goneOk) {
 }
 // The leads such a login may see, as a set of ids; null for everyone else.
 async function seeSet(req) { const acc = await accessOf(req); if (!acc || !acc.own) return null; const r = await withStudio(req.user.studio_id, null, api => api.call('seeIds(a)', seeOf(req, acc))); return new Set((r.out && r.out.ids) || []); }
-const hidden = acc => (acc ? [].concat(acc.pages.includes('money') ? [] : MONEY_LISTS, acc.pages.includes('messages') ? [] : MAIL_LISTS, acc.pages.includes('hub') ? [] : ['hub']) : []);
+const hidden = acc => (acc ? [].concat(acc.pages.includes('money') ? [] : MONEY_LISTS, acc.pages.includes('messages') ? [] : MAIL_LISTS, acc.pages.includes('hub') ? [] : ['hub'], acc.pages.includes('money') && acc.pages.includes('messages') ? [] : ['autolog']) : []);   // the log names payments and emails, so it needs both
 const limitDocs = (docs, acc) => { for (const k of hidden(acc)) if (docs[k]) docs[k] = { j: '[]', ver: docs[k].ver }; return docs; };
 function limitPatch(patch, req, acc) {
   if (!patch) return patch; if (patch.settings && typeof patch.settings === 'object') { if (req.user.role === 'owner') delete patch.settings.lockRoles; else patch.settings.lockRoles = true; }   // only the owner changes roles
@@ -1284,6 +1307,14 @@ async function readPage(raw, max) {
   }
   throw new Error('too many redirects');
 }
+/* "Set up from my website": the same reader, a few more pages, and only facts written on them. Saves nothing: the owner ticks what to keep. */
+app.post('/api/brand/setup', auth, staff, sameSite, limit('brand', 20, 36e5), wrap(async (req, res) => {
+  const acc = await accessOf(req); if (acc && !acc.pages.includes('setup')) throw new HttpError(403, 'Your login cannot change packages or forms.');
+  let raw = String((req.body || {}).url || '').trim().slice(0, 300); if (!raw) throw new HttpError(400, 'Type your website address.'); if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+  let home; try { home = await readPage(raw, 4e5); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'That website could not be read. Check the address and try again.'); }
+  const more = await Promise.all(sitePages(home.text, home.url).map(u => readPage(u, 3e5).catch(() => null))), pages = [home].concat(more.filter(Boolean)), out = siteFacts(pages);
+  res.json(Object.assign(out, { read: pages.map(p => p.url), brand: brandFrom(home.text, '', home.url) }));
+}));
 app.post('/api/brand/match', auth, staff, sameSite, limit('brand', 20, 36e5), wrap(async (req, res) => {
   let raw = String((req.body || {}).url || '').trim().slice(0, 300); if (!raw) throw new HttpError(400, 'Type your website address.'); if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
   let page; try { page = await readPage(raw, 4e5); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'That website could not be read. Check the address and try again.'); }
@@ -1903,19 +1934,29 @@ app.get('/api/connect/calendly/links', auth, owner, limit('callinks', 30, 36e5),
   res.json({ main: ok(me.scheduling_url) ? me.scheduling_url : '', types: list.filter(t => ok(t.scheduling_url)).slice(0, 19).map(t => ({ name: String(t.name || 'Event').slice(0, 60), url: t.scheduling_url })) });
 }));
 app.delete('/api/connect/calendly', auth, owner, sameSite, wrap(async (req, res) => { const sid = req.user.studio_id, c = await studioCfg(sid); if (c.calendlyHook && c.calendlyToken) await calendlyReq(c.calendlyToken, 'DELETE', c.calendlyHook).catch(() => { }); for (const k of ['calendly_token', 'calendly_key', 'calendly_hook']) await putSecret(sid, k, ''); res.json(await mePayload(req)); }));
-const AI_SYSTEM = 'You help a wedding photographer or videographer write emails to their clients. Follow the instructions in the message. Reply with plain text only.';
-app.post('/api/ai/draft', auth, staff, sameSite, limit('ai', 40, 6e5), wrap(async (req, res) => {
-  const cfg = await studioCfg(req.user.studio_id), prompt = String((req.body || {}).prompt || '').slice(0, 12000); if (!cfg.ai) throw new HttpError(400, 'AI drafting is not set up yet. Setup, then Connections.'); if (prompt.length < 20) throw new HttpError(400, 'There was nothing to write from.');
+const AI_SYSTEM = 'You help the owner of a small business write emails to their clients. Follow the instructions in the message. Reply with plain text only.';
+// One question to the studio's own Claude or ChatGPT account, with the key they saved. Returns the text.
+async function aiWrite(cfg, prompt) {
   let r, text = '';
   if (cfg.aiProvider === 'anthropic') {
-    r = await fetch((VARS.ANTHROPIC_API_URL || 'https://api.anthropic.com') + '/v1/messages', { method: 'POST', headers: { 'x-api-key': cfg.aiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: cfg.aiModel || 'claude-haiku-5-5', max_tokens: 700, system: AI_SYSTEM, messages: [{ role: 'user', content: prompt }] }) });
+    r = await fetch((VARS.ANTHROPIC_API_URL || 'https://api.anthropic.com') + '/v1/messages', { method: 'POST', headers: { 'x-api-key': cfg.aiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: cfg.aiModel || 'claude-haiku-5-5', max_tokens: 700, system: AI_SYSTEM, messages: [{ role: 'user', content: prompt }] }), signal: AbortSignal.timeout(45000) });
     const j = await r.json().catch(() => ({})); text = r.ok ? ((j.content || []).find(x => x.type === 'text') || {}).text || '' : ''; if (!r.ok) throw new HttpError(400, aiError(r.status, (j.error || {}).message));
   } else {
-    r = await fetch((VARS.OPENAI_API_URL || 'https://api.openai.com') + '/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.aiKey, 'content-type': 'application/json' }, body: JSON.stringify({ model: cfg.aiModel || 'chat-latest', messages: [{ role: 'system', content: AI_SYSTEM }, { role: 'user', content: prompt }] }) });
+    r = await fetch((VARS.OPENAI_API_URL || 'https://api.openai.com') + '/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.aiKey, 'content-type': 'application/json' }, body: JSON.stringify({ model: cfg.aiModel || 'chat-latest', messages: [{ role: 'system', content: AI_SYSTEM }, { role: 'user', content: prompt }] }), signal: AbortSignal.timeout(45000) });
     const j = await r.json().catch(() => ({})); text = r.ok ? ((((j.choices || [])[0] || {}).message || {}).content || '') : ''; if (!r.ok) throw new HttpError(400, aiError(r.status, (j.error || {}).message));
   }
-  if (!String(text).trim()) throw new HttpError(400, 'The AI sent back nothing. Try again.'); res.json({ text: String(text).slice(0, 8000) });
+  if (!String(text).trim()) throw new HttpError(400, 'The AI sent back nothing. Try again.'); return String(text).slice(0, 8000);
+}
+app.post('/api/ai/draft', auth, staff, sameSite, limit('ai', 40, 6e5), wrap(async (req, res) => {
+  const cfg = await studioCfg(req.user.studio_id), prompt = String((req.body || {}).prompt || '').slice(0, 12000); if (!cfg.ai) throw new HttpError(400, 'AI drafting is not set up yet. Setup, then Connections.'); if (prompt.length < 20) throw new HttpError(400, 'There was nothing to write from.');
+  res.json({ text: await aiWrite(cfg, prompt) });
 }));
+/* First replies in the owner's voice, only when they ticked that box and saved their own AI key. The AI is asked outside the
+   studio's own save, so nothing waits for it. If it fails, the reply Elevate wrote stays as it is. */
+async function aiReplies(sid, asks) {
+  const cfg = await studioCfg(sid); for (const x of asks) { let text = ''; if (cfg.ai) try { text = await aiWrite(cfg, x.prompt); } catch (e) { console.error('reply in their voice', e.message); }
+    await withStudio(sid, null, api => api.call('replyPolish(a)', { id: x.id, base: x.base, text })); }
+}
 const aiError = (status, msg) => (status === 401 || status === 403 ? 'Your AI provider did not accept the key. Check it in Setup, then Connections.' : status === 404 ? 'Your AI provider does not know that model name. Change it in Setup, then Connections.' : status === 429 ? 'Your AI provider says you are out of credit or sending too fast. Check your account with them.' : 'The AI provider could not write that: ' + String(msg || status).slice(0, 140));
 
 /* ---------- photos used in proposal pages ----------
@@ -2065,7 +2106,7 @@ app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res
 // What a visitor needs to fill in a form, or null. Reads the settings and the forms only, never the leads.
 async function formOpen(token, base) {
   const see = api => api.call('publicFormView(a)', token), sid = studioOfToken(token);
-  const r = (await peekStudio('id', sid, base, ['settings', 'forms'], see).catch(() => null)) || (await withStudio(sid, base, see).catch(() => ({ out: null }))); if (!r.out) return null;
+  const r = (await peekStudio('id', sid, base, ['settings', 'forms', 'workflows'], see).catch(() => null)) || (await withStudio(sid, base, see).catch(() => ({ out: null }))); if (!r.out) return null;
   const ph = r.out.lookup && r.cfg.twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(token, ph); return r.out;
 }
 /* The form page in one piece: the page, its two scripts and the form itself, so a visitor waits for one answer instead of four.
@@ -2192,7 +2233,7 @@ async function everyMinute(when) {
   await nudgeCarts().catch(e => console.error('cart reminders failed', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today
-    await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); await deliverCampaigns(api); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message));
+    const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); await deliverCampaigns(api); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
     if (pull) await pullCalendar(s.id).catch(() => { });
     if (mail) await pullMail(s.id).catch(() => { });
   }

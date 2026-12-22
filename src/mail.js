@@ -74,16 +74,17 @@ function trimQuote(t) {
   let out = lines.slice(0, end); while (out.length && (/^\s*>/.test(out[out.length - 1]) || !out[out.length - 1].trim())) out.pop();
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-export function parseMail(raw) {
+export function parseMail(raw, whole) {
   const cut = raw.search(/\r?\n\r?\n/), h = headers(cut < 0 ? raw : raw.slice(0, cut)), part = partText(raw, 0);
   const from = (/<([^<>\s]+@[^<>\s]+)>/.exec(h.from || '') || /([^\s<>"]+@[^\s<>"]+)/.exec(h.from || '') || [])[1] || '';
-  const when = new Date(h.date || ''), text = part ? trimQuote(part.text) : '';
+  const when = new Date(h.date || ''), text = part ? (whole ? part.text : trimQuote(part.text)) : '';
   return { from: from.toLowerCase(), subject: words(h.subject).slice(0, 300), date: isNaN(when) ? '' : when.toISOString(), mid: (h['message-id'] || '').slice(0, 300), text: text.slice(0, 8000) };
 }
 
 // Looks for mail that arrived since last time. Only messages from an address in `wanted` are read; the rest are skipped.
 // state: { v, last } from the previous run (or null the first time, which just marks "start from now").
-export function imapNew(cfg, state, wanted) {
+// `lead`: { to, from }: mail the owner forwarded to their own +lead address becomes a lead. Only their own addresses count.
+export function imapNew(cfg, state, wanted, lead) {
   const c = open(cfg.host, cfg.port, cfg.tls); let tag = 0;
   return within(25000, c, (async () => {
     // Sends one command and collects everything the server says back, including attached blocks of raw data.
@@ -105,13 +106,15 @@ export function imapNew(cfg, state, wanted) {
     const found = (await cmd(`UID SEARCH UID ${state.last + 1}:*`)).map(i => (/^\* SEARCH(.*)$/i.exec(i.text) || [])[1] || '').join(' ');
     const uids = found.split(/\s+/).map(Number).filter(n => n > state.last).sort((a, b) => a - b).slice(0, 40);
     if (!uids.length) return done({ state, messages: [] });
-    const want = new Set(wanted), hits = [];
-    for (const it of await cmd(`UID FETCH ${uids.join(',')} (UID BODY.PEEK[HEADER.FIELDS (FROM)])`)) {
-      const uid = Number((/\bUID (\d+)/i.exec(it.text.replace(/\{\d+\}/g, '')) || [])[1]), from = (/<([^<>\s]+@[^<>\s]+)>/.exec(it.data[0] || '') || /([^\s<>":]+@[^\s<>"]+)/.exec(it.data[0] || '') || [])[1];
+    const want = new Set(wanted), hits = [], fwd = [], leads = [];
+    for (const it of await cmd(`UID FETCH ${uids.join(',')} (UID BODY.PEEK[HEADER.FIELDS (FROM TO CC DELIVERED-TO)])`)) {
+      const uid = Number((/\bUID (\d+)/i.exec(it.text.replace(/\{\d+\}/g, '')) || [])[1]), hd = headers(it.data[0] || ''), from = (/<([^<>\s]+@[^<>\s]+)>/.exec(hd.from || '') || /([^\s<>":]+@[^\s<>"]+)/.exec(hd.from || '') || [])[1];
+      if (uid && from && lead && lead.from.includes(from.toLowerCase()) && [hd.to, hd.cc, hd['delivered-to']].join(' ').toLowerCase().includes(lead.to)) { fwd.push(uid); continue; }
       if (uid && from && want.has(from.toLowerCase())) hits.push(uid);
     }
     const messages = [];
     for (const uid of hits.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) messages.push(parseMail(it.data[0])); }
-    return done({ state: { v, last: uids[uids.length - 1] }, messages });
+    for (const uid of fwd.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) leads.push(parseMail(it.data[0], true)); }
+    return done({ state: { v, last: uids[uids.length - 1] }, messages, leads });
   })());
 }
