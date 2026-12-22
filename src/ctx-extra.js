@@ -445,7 +445,7 @@ function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
   const svc = str(d.services, 40).toLowerCase(), services = /both|\+/.test(svc) ? 'both' : /video|film/.test(svc) ? 'video' : 'photo';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(str(d.wedding_date, 10)) ? str(d.wedding_date, 10) : '';
-  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
+  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
   return { id: p.id, name: p.name, portal_url: PORTAL_BASE + '/p/' + p.portalToken };
 }
 
@@ -546,7 +546,7 @@ function contactEmails() { return S.contacts.map(c => String(c.email || '').toLo
 function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
-    const from = String(m.from || '').toLowerCase(), c = S.contacts.find(x => String(x.email || '').toLowerCase() === from), mid = str(m.mid, 300);
+    const from = String(m.from || '').toLowerCase(), c = contactByEmail(from), mid = str(m.mid, 300);
     if (!c || !from || (mid && S.messages.some(x => x.mid === mid))) return;
     const mine = S.projects.filter(x => x.contactId === c.id), p = mine.filter(x => x.status === 'active').sort((a, b) => String(b.stageAt || '').localeCompare(String(a.stageAt || '')))[0] || mine[0];
     if (!p) return;
@@ -962,7 +962,7 @@ function crmCall(name, d, app) {
 }
 
 const mcpStage = v => { const k = str(v, 60).toLowerCase(); return stagesOn().find(s => s.id.toLowerCase() === k || s.name.toLowerCase() === k) || null; };
-const mcpRow = p => { const c = contactOf(p), m = projMoney(p); return { project_id: p.id, name: p.name, couple: coupleName(c), email: c.email || '', phone: c.phone || '', stage: stage(p.stage).name, status: p.status, wedding_date: p.eventDate || '', venue: p.venue || '', source: p.source || '', value: m.total, paid: m.paid, owed: m.balance, value_is_estimate: !!m.est, created: String(p.created || '').slice(0, 10) }; };
+const mcpRow = p => { const c = contactOf(p), m = projMoney(p); return { project_id: p.id, name: p.name, couple: coupleName(c), email: c.email || '', phone: c.phone || '', stage: stage(p.stage).name, status: p.status, wedding_date: p.eventDate || '', venue: p.venue || '', source: p.source || '', referred_by: p.referrer || '', value: m.total, paid: m.paid, owed: m.balance, value_is_estimate: !!m.est, created: String(p.created || '').slice(0, 10) }; };
 function mcpCall(a) {
   const name = str(a && a.name, 60), d = (a && a.args && typeof a.args === 'object' && !Array.isArray(a.args)) ? a.args : {}, td = today(), fail = t => ({ error: t });
   if (/^crm_/.test(name)) return crmCall(name, d, a && a.app);
@@ -971,7 +971,7 @@ function mcpCall(a) {
     const live = S.projects.filter(p => p.status === 'active');
     return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
       stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).total, 0) }; }),
-      owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
+      owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
   }
   if (name === 'search_projects') {

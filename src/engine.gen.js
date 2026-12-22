@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.89.1";
+export const VERSION = "2.90.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -353,6 +353,9 @@ function gcalLink(title, startLocal, endLocal, desc, loc) {
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
 
+// Pressing anywhere on a date or time opens its calendar, not only the small icon at the end.
+if (typeof document !== 'undefined') document.addEventListener('click', e => { const i = e.target; if (i && i.matches && i.matches('input[type=date],input[type=datetime-local],input[type=time],input[type=month]') && !i.readOnly && !i.disabled && i.showPicker) try { i.showPicker(); } catch (x) { /* the browser opens it its own way */ } });
+
 /* ===== public/js/engine.js ===== */
 'use strict';
 /* Domain logic: every function here changes state and records history. Views call these, then commit(). */
@@ -368,7 +371,7 @@ function log(p, type, text, ts) { p.activity = p.activity || []; p.activity.unsh
 /* A studio that books through Calendly: its Calendly link stands in for the Scheduler link everywhere. Only a calendly.com address is ever used. */
 const calLinkOk = u => /^https:\/\/calendly\.com\/[\w\-.\/?=&%]{1,200}$/.test(u || '');
 const calBooking = () => { const k = (S.settings || {}).calendly || {}; return k.on && calLinkOk(k.url) ? k.url : ''; };
-const SMART_FIELDS = ['client.firstName', 'client.lastName', 'client.name', 'partner.firstName', 'partner.lastName', 'partner.name', 'client.names', 'client.address', 'client.email', 'client.phone', 'event.date', 'event.venue', 'date.check', 'delivery.date', 'appt.name', 'appt.when', 'appt.where', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'sample.work', 'today'];
+const SMART_FIELDS = ['client.firstName', 'client.lastName', 'client.name', 'partner.firstName', 'partner.lastName', 'partner.name', 'client.names', 'client.address', 'client.email', 'client.phone', 'event.date', 'event.venue', 'lead.referrer', 'date.check', 'delivery.date', 'appt.name', 'appt.when', 'appt.where', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'sample.work', 'today'];
 // The studio's own fields (Customize, Your fields) can be written into emails, texts and contracts too, as {{field.ID}}. A date field can also set when a workflow step runs.
 const ownFields = () => ((S && S.settings && S.settings.custom) || {}).fields || [];
 const smartFields = () => SMART_FIELDS.concat(ownFields().map(f => 'field.' + f.id));
@@ -390,7 +393,7 @@ function fieldMap(p, extra) {
   return Object.assign(apptMap(apptFor(p)), Object.fromEntries(ownFields().map(f => ['field.' + f.id, ownVal(p, f)])), {
     'client.lastName': lastName(c.name), 'partner.lastName': lastName(c.partnerName), 'client.address': c.address || '', 'client.email': c.email || '', 'client.phone': c.phone || '', 'delivery.date': nextDelivery(p) ? fmtLong(nextDelivery(p)) : 'to be confirmed',
     'client.firstName': first(c.name), 'client.name': c.name, 'partner.firstName': first(c.partnerName), 'partner.name': c.partnerName || '', 'client.names': coupleName(c), 'couple': coupleName(c),
-    'event.date': fmtLong(p.eventDate), 'event.venue': p.venue || 'your venue', 'date.check': dateCheck(p),
+    'event.date': fmtLong(p.eventDate), 'event.venue': p.venue || 'your venue', 'lead.referrer': p.referrer || '', 'date.check': dateCheck(p),
     'studio.name': st.name, 'studio.owner': st.owner, 'studio.email': st.email, 'studio.phone': st.phone,
     'package.name': pk ? pk.name : 'your package', 'package.price': pk ? money(pk.price) : '', 'package.details': pk ? pk.desc : '',
     'invoice.total': money(tot.total), 'invoice.balance': money(tot.balance), 'invoice.nextDue': next ? fmtD(next.due) : 'no payments due', 'invoice.nextAmount': next ? money(next.amount) : money(0),
@@ -408,7 +411,7 @@ function fill(text, p, extra) { const m = fieldMap(p, extra); return String(text
 
 /* ---------- leads + stages ---------- */
 function upsertContact(d) {
-  let c = d.email && S.contacts.find(x => x.email && x.email.toLowerCase() === d.email.toLowerCase());
+  let c = d.email && contactByEmail(d.email);
   if (!c) { c = { id: uid('c'), name: d.name || 'New contact', partnerName: d.partnerName || '', email: d.email || '', phone: d.phone || '', tags: [], notes: '', created: nowISO() }; S.contacts.push(c); }
   else { if (d.phone && !c.phone) c.phone = d.phone; if (d.partnerName && !c.partnerName) c.partnerName = d.partnerName; }
   return c;
@@ -480,7 +483,7 @@ function createLead(d, opt = {}) {
   const c = upsertContact(d);
   const p = {
     id: uid('p'), contactId: c.id, name: d.projectName || `${coupleName(c)}${d.type && d.type !== 'Event' ? ' ' + d.type : ''}`, type: d.type || 'Event',
-    stage: 'inquiry', status: 'active', eventDate: d.eventDate || '', venue: d.venue || '', city: d.city || '', source: d.source || 'Other', services: d.services || 'photo',
+    stage: 'inquiry', status: 'active', eventDate: d.eventDate || '', venue: d.venue || '', city: d.city || '', source: d.source || 'Other', ...(d.referrer ? { referrer: String(d.referrer).trim().slice(0, 80) } : {}), services: d.services || 'photo',
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
@@ -623,6 +626,17 @@ function buildSchedule(total, plan, p, base = today()) {
   });
 }
 function nextInvNumber() { const n = (S.settings.invoiceSeq || 1000) + 1; S.settings.invoiceSeq = n; return 'INV-' + n; }
+/* Money and leads from an old CRM do not always say when. Those are kept, and left out of every "this month" and "this year" number:
+   guessing a date (above all today's) makes six years of income look like one good month. All time still counts them. */
+const payDated = (inv, x) => !x.undated && !(inv.imp && x.label === 'Paid before import' && !x.dated);
+let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
+function leadDated(p) {
+  if (p.books || p.undated) return false; if (!p.imp || p.dated) return true;
+  const m = S.settings.meta, l = m.imports || (m.lastImport ? [m.lastImport] : []); if (!IMPDAY || IMPDAY.l !== l || IMPDAY.n !== l.length) { IMPDAY = { l, n: l.length, by: {} }; l.forEach(x => { IMPDAY.by[x.id] = x.at ? dayOf(x.at) : ''; }); }
+  return !IMPDAY.by[p.imp] || dayOf(p.created) !== IMPDAY.by[p.imp];
+}
+// Someone by any email they use: their own, or one kept with them (a partner's, a second address).
+const contactByEmail = e => { e = String(e || '').trim().toLowerCase(); return e ? S.contacts.find(x => x.email && x.email.toLowerCase() === e) || S.contacts.find(x => (x.also || []).includes(e)) : undefined; };
 function newInvoice(p, d = {}) {
   const plan = S.planTpls.find(x => x.id === d.planTplId) || S.planTpls[0];
   const inv = { id: uid('i'), number: nextInvNumber(), projectId: p.id, title: d.title || 'Invoice', items: d.items || [], discount: d.discount || null, taxRate: d.taxRate != null ? d.taxRate : S.settings.taxRate, planTplId: plan.id, schedule: [], status: 'draft', autopay: false, notes: d.notes || '', created: d.ts || nowISO(), sentAt: null, viewedAt: null, payLink: '' };
@@ -780,6 +794,7 @@ function fillLead(p, d) {
   const c = S.contacts.find(x => x.id === p.contactId);
   if (c) { if (d.name && (!c.name || c.name === c.email || c.name === 'New contact')) c.name = d.name; ['partnerName', 'phone', 'address', 'email'].forEach(k => { if (d[k] && !c[k]) c[k] = d[k]; }); }
   ['eventDate', 'venue', 'budget', 'services'].forEach(k => { if (d[k]) p[k] = d[k]; });
+  if (d.referrer && !p.referrer) p.referrer = String(d.referrer).trim().slice(0, 80);
   if (d.notes && !String(p.notes || '').includes(d.notes)) p.notes = p.notes ? p.notes + '\n\n' + d.notes : d.notes;
 }
 function formExtras(p, form, answers, d) {
@@ -850,12 +865,12 @@ function leadLooksFake(form, answers) {
 function submitLeadForm(form, answers, opt = {}) {
   const d = formLeadData(form, answers); let p = null;
   if (opt.join && d.email) {
-    const c = S.contacts.find(x => x.email && x.email.toLowerCase() === String(d.email).toLowerCase());
+    const c = contactByEmail(d.email);
     p = (c && S.projects.find(x => x.contactId === c.id && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 6 * 36e5 && S.appts.some(a => a.projectId === x.id) && !S.formSends.some(s => s.projectId === x.id && s.formId === form.id))) || null;
   }
   // The same person sending the same form again within a day updates their lead; it does not make a second one.
   if (!p && d.email && (form.spam || {}).dup !== false) {
-    const c = S.contacts.find(x => x.email && x.email.toLowerCase() === String(d.email).toLowerCase()), old = c && S.projects.find(x => x.contactId === c.id && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 864e5 && S.formSends.some(s => s.projectId === x.id && s.formId === form.id && !s.part));
+    const c = contactByEmail(d.email), old = c && S.projects.find(x => x.contactId === c.id && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 864e5 && S.formSends.some(s => s.projectId === x.id && s.formId === form.id && !s.part));
     if (old) { const fs = S.formSends.filter(s => s.projectId === old.id && s.formId === form.id).pop(); fillLead(old, d); formExtras(old, form, answers, d); fs.answers = answers; fs.submittedAt = nowISO(); log(old, 'form', `Sent "${form.name}" again`); return old; }
   }
   if (p) { fillLead(p, d); log(p, 'form', `Answered "${form.name}"`); }
@@ -1416,7 +1431,7 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
   let p = who.projectId ? proj(who.projectId) : null;
   // Someone you already know is never made into a new lead: the booking goes on the lead they have. For an event that is not a
   // sales call, or one that adds no leads, that is any lead of theirs, the newest first; otherwise the one that is still open.
-  if (!p && who.email) { const c = S.contacts.find(x => x.email && x.email.toLowerCase() === who.email.toLowerCase()); if (c) { const theirs = S.projects.filter(x => x.contactId === c.id); p = theirs.find(x => x.status === 'active') || (type.plain || type.noLead ? theirs.slice().sort((x, y) => String(y.created || '').localeCompare(String(x.created || '')))[0] : null) || null; } }
+  if (!p && who.email) { const c = contactByEmail(who.email); if (c) { const theirs = S.projects.filter(x => x.contactId === c.id); p = theirs.find(x => x.status === 'active') || (type.plain || type.noLead ? theirs.slice().sort((x, y) => String(y.created || '').localeCompare(String(x.created || '')))[0] : null) || null; } }
   if (!p && who.name && !type.noLead) {
     const pt = type.projType || '';   // a session type (engagement, boudoir, mini session) starts its own kind of project, dated the day of the session
     p = createLead(Object.assign({ name: who.name, email: who.email, phone: who.phone || '', source: 'Booking page', notes: who.notes || '' }, pt ? { type: pt, projectName: `${who.name} ${pt}`, eventDate: dateStr, estValue: Number(type.price) || 0 } : {}), { via: 'Booking page' });
@@ -1481,7 +1496,7 @@ function externalBooking(d) {
   const start = isoLocal(d.start), src = d.source || 'Calendly'; if (!start) return { error: 'A start time is required.' };
   const had = d.key && S.appts.find(x => x.extKey === d.key); if (had) return { id: had.id, projectId: had.projectId, existing: true };   // the same booking sent twice is one booking
   const end = isoLocal(d.end) || isoLocal(new Date(new Date(d.start).getTime() + 30 * 6e4).toISOString()), email = String(d.email || '').trim(), name = String(d.name || '').trim() || email;
-  let p = null; if (email) { const c = S.contacts.find(x => x.email && x.email.toLowerCase() === email.toLowerCase()); if (c) p = S.projects.find(x => x.contactId === c.id && x.status === 'active'); }
+  let p = null; if (email) { const c = contactByEmail(email); if (c) p = S.projects.find(x => x.contactId === c.id && x.status === 'active'); }
   if (!p && name) { if (!S.settings.sources.includes(src)) S.settings.sources.push(src); p = createLead({ name, email, source: src }, { via: src }); if (d.tracking && Object.keys(d.tracking).length) p.tracking = d.tracking; }
   const a = { id: uid('a'), typeId: '', title: d.title || 'Call', projectId: p ? p.id : '', name, email, start, end, status: 'confirmed', notes: '', location: d.location || '', answers: (d.answers || []).slice(0, 8), token: '', created: nowISO(), ext: src, extKey: d.key || '', links: { cancel: d.cancelUrl || '', move: d.rescheduleUrl || '' }, reminded: true };   // the other tool sends its own confirmation and reminders
   S.appts.push(a);
@@ -2028,7 +2043,7 @@ function baseState() {
 function otherSetup(s) {
   const o = '\n\n{{studio.owner}}';
   s.settings.stages = [{ id: 'inquiry', name: 'Applied', kind: 'lead' }, { id: 'responded', name: 'Contacted', kind: 'lead' }, { id: 'consult', name: 'Call booked', kind: 'lead' }, { id: 'noshow', name: 'No-show or canceled', kind: 'lead', side: true }, { id: 'showed', name: 'Showed up', kind: 'lead' }, { id: 'proposal', name: 'Offer sent', kind: 'lead' }, { id: 'signed', name: 'Agreement signed', kind: 'lead' }, { id: 'booked', name: 'Closed', kind: 'booked' }, { id: 'editing', name: 'In progress', kind: 'booked' }, { id: 'delivered', name: 'Completed', kind: 'done' }];
-  s.settings.sources = ['Instagram', 'Meta ads', 'YouTube', 'Google', 'Referral', 'Email list', 'Website form', 'Booking page', 'Other'];
+  s.settings.sources = ['Instagram', 'Meta ads', 'YouTube', 'Google', 'Vendor referral', 'Referral', 'Email list', 'Website form', 'Booking page', 'Other'];
   s.settings.expenseCats = ['Advertising', 'Software', 'Contractors', 'Team', 'Travel', 'Education', 'Equipment', 'Insurance', 'Other'];
   s.settings.deliverables = [{ name: 'Kickoff call', days: 3, svc: 'any' }, { name: 'First check-in', days: 14, svc: 'any' }, { name: 'Ask for a review', days: 45, svc: 'any' }];
   s.settings.sessionTypes = [{ id: 'st1', slug: 'intro-call', kind: 'one', name: 'Intro call', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about where you are, where you want to be, and whether we can help.' }, { id: 'st2', slug: 'kickoff-call', kind: 'one', name: 'Kickoff call', duration: 45, buffer: 15, location: 'Video call', desc: 'We set the plan and the first steps together.' }];
@@ -2631,7 +2646,7 @@ function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
   const svc = str(d.services, 40).toLowerCase(), services = /both|\+/.test(svc) ? 'both' : /video|film/.test(svc) ? 'video' : 'photo';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(str(d.wedding_date, 10)) ? str(d.wedding_date, 10) : '';
-  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
+  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
   return { id: p.id, name: p.name, portal_url: PORTAL_BASE + '/p/' + p.portalToken };
 }
 
@@ -2732,7 +2747,7 @@ function contactEmails() { return S.contacts.map(c => String(c.email || '').toLo
 function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
-    const from = String(m.from || '').toLowerCase(), c = S.contacts.find(x => String(x.email || '').toLowerCase() === from), mid = str(m.mid, 300);
+    const from = String(m.from || '').toLowerCase(), c = contactByEmail(from), mid = str(m.mid, 300);
     if (!c || !from || (mid && S.messages.some(x => x.mid === mid))) return;
     const mine = S.projects.filter(x => x.contactId === c.id), p = mine.filter(x => x.status === 'active').sort((a, b) => String(b.stageAt || '').localeCompare(String(a.stageAt || '')))[0] || mine[0];
     if (!p) return;
@@ -3148,7 +3163,7 @@ function crmCall(name, d, app) {
 }
 
 const mcpStage = v => { const k = str(v, 60).toLowerCase(); return stagesOn().find(s => s.id.toLowerCase() === k || s.name.toLowerCase() === k) || null; };
-const mcpRow = p => { const c = contactOf(p), m = projMoney(p); return { project_id: p.id, name: p.name, couple: coupleName(c), email: c.email || '', phone: c.phone || '', stage: stage(p.stage).name, status: p.status, wedding_date: p.eventDate || '', venue: p.venue || '', source: p.source || '', value: m.total, paid: m.paid, owed: m.balance, value_is_estimate: !!m.est, created: String(p.created || '').slice(0, 10) }; };
+const mcpRow = p => { const c = contactOf(p), m = projMoney(p); return { project_id: p.id, name: p.name, couple: coupleName(c), email: c.email || '', phone: c.phone || '', stage: stage(p.stage).name, status: p.status, wedding_date: p.eventDate || '', venue: p.venue || '', source: p.source || '', referred_by: p.referrer || '', value: m.total, paid: m.paid, owed: m.balance, value_is_estimate: !!m.est, created: String(p.created || '').slice(0, 10) }; };
 function mcpCall(a) {
   const name = str(a && a.name, 60), d = (a && a.args && typeof a.args === 'object' && !Array.isArray(a.args)) ? a.args : {}, td = today(), fail = t => ({ error: t });
   if (/^crm_/.test(name)) return crmCall(name, d, a && a.app);
@@ -3157,7 +3172,7 @@ function mcpCall(a) {
     const live = S.projects.filter(p => p.status === 'active');
     return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
       stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).total, 0) }; }),
-      owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
+      owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
   }
   if (name === 'search_projects') {

@@ -753,7 +753,7 @@ async function pullHostCalendars(studioId, cfg, onlyId) {
   await withStudio(studioId, null, api => api.call('setHostExternal(a)', { id, list: list || [], keep: !list, on: true, note }));
 }
 async function pullCalendar(studioId) {
-  const cfg = await studioCfg(studioId); await pullHostCalendars(studioId, cfg).catch(() => { }); if (cfg.composio) { await zoomSync(studioId, cfg).catch(() => { }); await gcalSync(studioId, cfg, true).catch(() => { }); } if (!cfg.icsIn) return;
+  const cfg = await studioCfg(studioId); await pullHostCalendars(studioId, cfg).catch(() => { }); if (cfg.composio) { await zoomSync(studioId, cfg).catch(() => { }); await gcalSync(studioId, cfg, true, true).catch(() => { }); } if (!cfg.icsIn) return;
   let note = '';
   try {
     const url = await checkHookUrl(cfg.icsIn.replace(/^webcal:/i, 'https:')), r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'WeddingStudioCRM/1.0' } });
@@ -1213,7 +1213,7 @@ app.post('/api/secrets', auth, owner, sameSite, wrap(async (req, res) => {
   for (const k of ['paypal_sandbox', 'square_sandbox']) if (typeof b[k] === 'boolean') await put(k, b[k] ? '1' : '');
   if (typeof b.ics_in === 'string') {
     const v = b.ics_in.trim(); if (v) await checkHookUrl(v.replace(/^webcal:/i, 'https:'));
-    await put('ics_in', v); if (v) await pullCalendar(sid); else { await put('ics_at', ''); await put('ics_note', ''); await withStudio(sid, baseUrl(req), api => api.call('setExternal([])')); }
+    const was = await studioCfg(sid); await put('ics_in', v); if (v) { await pullCalendar(sid); const now = await studioCfg(sid); if (/^Could not/.test(now.icsNote)) { await put('ics_in', was.icsIn); await put('ics_at', was.icsAt); await put('ics_note', was.icsNote); throw new HttpError(400, /google\.com\/.*\/public\//i.test(v) ? 'That is the public address, and Google keeps it closed unless your whole calendar is open to everyone. Press Connect Google Calendar instead. You sign in, and there is no address to find.' : 'Elevate could not read that calendar, so it was not saved. Copy its private address again. For Google, press Connect Google Calendar instead.'); } } else { await put('ics_at', ''); await put('ics_note', ''); await withStudio(sid, baseUrl(req), api => api.call('setExternal([])')); }
   }
   res.json(await mePayload(req));
 }));
@@ -1391,8 +1391,9 @@ async function gcalCall(cfg, user, tool, args) {
   let d = r.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } } return d || {};
 }
 const gcalFind = (d, ok, n = 0) => { if (!d || typeof d !== 'object' || n > 5) return null; if (ok(d)) return d; for (const k of Object.keys(d)) { const x = gcalFind(d[k], ok, n + 1); if (x) return x; } return null; };
-async function gcalSync(sid, cfg, pull) {
+async function gcalSync(sid, cfg, pull, timer) {
   if (!cfg.composioKey) return; const todo = (await withStudio(sid, null, api => Object.assign({ tz: api.zone.tz }, api.call('gcalTodo()')))).out; if (!todo || !todo.hosts.length) return; const done = [], busy = [], fresh = [];
+  if (timer && todo.hosts.length > 3 && Math.floor(Date.now() / 6e5) % 2) pull = false;   // four hosts or more are read every 20 minutes, which keeps a studio inside the free plan of the sign-in service
   for (const t of todo.list) { const u = zoomUserFor(sid, t.host);
     if (t.gone) { try { await gcalCall(cfg, u, 'GOOGLECALENDAR_DELETE_EVENT', { calendar_id: 'primary', event_id: t.gone }); } catch (e) { if (!/not found|deleted|404|410/i.test(e.message)) continue; } done.push({ id: t.id, gone: true }); }   // a refused removal is tried again next time
     if (!t.start) continue;
