@@ -1481,3 +1481,6 @@ html:root .pv-client .card,html:root .pe-pv .portal .card{background:var(--surfa
 @media (prefers-reduced-motion:reduce){.gd-pic img{transition:none}.gd-card:hover .gd-pic img{transform:none}}
 .cv #gd-state{margin-left:auto;white-space:nowrap}
 #gcal-card .item{flex-direction:column;align-items:flex-start;gap:10px} #gcal-card .item .grow{width:100%} .gs-step .grow>b{display:block}
+.imp-oddrow{display:flex;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)} .imp-oddrow .inp{width:auto;max-width:230px} @media (max-width:600px){.imp-oddrow{flex-direction:column;align-items:stretch}.imp-oddrow .inp{max-width:none}}
+.due-chip{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap} .due-chip:empty{display:none} .full>.due-chip{margin-top:6px} .ref-box[hidden]{display:none}
+@media (max-width:560px){#undated .row{flex-direction:column;align-items:flex-start;gap:10px}}
