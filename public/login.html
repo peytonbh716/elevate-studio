@@ -23,13 +23,17 @@
       <button type="button" class="btn sm ghost pw-only" id="pw-show" style="align-self:flex-start;margin-top:-6px" aria-pressed="false">Show password</button>
       <label class="field code-only hide"><span>6-digit code from your authenticator app</span><input id="a-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456"><small>Lost your phone? Type one of your recovery codes instead.</small></label>
       <p id="auth-error" class="small" style="color:var(--bad)" role="alert"></p>
+      <p class="small muted hide" id="forgot-help">Type the email you log in with. We send you a link to choose a new password.</p>
       <div id="reset-box" class="stack hide">
-        <p class="small muted" id="reset-help">Your CRM runs in your own Cloudflare account, so that is where you prove it is yours.<br><br><b>1.</b> Open Cloudflare, then Workers &amp; Pages, then your CRM, then Settings, then Variables and Secrets.<br><b>2.</b> Add a <b>Secret</b> named <b>RESET_CODE</b>. For its value, make up any 12 or more characters. Save and deploy.<br><b>3.</b> Come back here and type that same code with a new password. A code works once.</p>
-        <label class="field"><span>Reset code</span><input id="a-reset" name="reset" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="12"></label>
+        <div id="reset-code-part" class="stack">
+          <p class="small muted" id="reset-help"><span id="reset-why"></span>Elevate runs in your own Cloudflare account, so you can prove it is yours there.<br><br><b>1.</b> Open <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener">Cloudflare, Workers &amp; Pages</a>. Choose your Elevate project, then Settings, then Variables and Secrets.<br><b>2.</b> Add a <b>Secret</b> named <b>RESET_CODE</b>. For its value, make up any 12 or more characters. Save and deploy.<br><b>3.</b> Come back here and type that same code with a new password. A code works once.<br><br>Not the owner? Ask the owner of your account to help you.</p>
+          <label class="field"><span>Reset code</span><input id="a-reset" name="reset" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="12"></label>
+        </div>
         <label class="field"><span>New password</span><input id="a-new" name="newpw" type="password" autocomplete="new-password" minlength="10"><small>At least 10 characters.</small></label>
       </div>
       <p class="small muted signup-only hide" id="auth-next" style="margin:0 0 10px">This makes you the owner. Next you choose your kind of business and get a short tour.</p>
       <button class="btn primary block" id="auth-submit">Log in</button>
+      <button type="button" class="btn sm ghost hide" id="forgot-other" style="align-self:center">No email? Reset it through Cloudflare</button>
       <button type="button" class="btn ghost block" id="auth-forgot">Forgot your password?</button>
     </form>
   </div>
