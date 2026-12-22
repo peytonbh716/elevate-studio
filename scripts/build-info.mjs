@@ -6,6 +6,22 @@ import path from 'node:path';
 // starts without it and the owner adds it with one button. Only the owner and repository names are kept, never the
 // address they came from (it can hold a sign-in token).
 const SOURCE_REPO = 'peytonbh716/elevate-studio';
+// Reads a settings file that may have comments and trailing commas.
+export function readJsonc(t) {
+  let out = '', i = 0, inStr = false;
+  while (i < t.length) { const c = t[i], n = t[i + 1]; if (inStr) { out += c; if (c === '\\') { out += n; i += 2; continue; } if (c === '"') inStr = false; i++; continue; } if (c === '"') { inStr = true; out += c; i++; continue; } if (c === '/' && n === '/') { while (i < t.length && t[i] !== '\n') i++; continue; } if (c === '/' && n === '*') { i = t.indexOf('*/', i + 2); i = i < 0 ? t.length : i + 2; continue; } out += c; i++; }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+/* Switching on photo storage for a copy that lives on GitHub: this copy's own settings file, word for word, with one line added.
+   The owner commits it as wrangler.json, which Cloudflare's tool reads before wrangler.jsonc. Nothing else in it may differ (the
+   database above all), so it is read back and compared, and left out if anything is not exactly as expected. */
+export function withStorage(text) {
+  try {
+    const was = readJsonc(text); if (was.r2_buckets) return ''; const end = text.lastIndexOf('}'); if (end < 0) return '';
+    const head = text.slice(0, end).replace(/\s*$/, ''), out = head + (/,$/.test(head) ? '' : ',') + '\n  // Galleries: the photos and films you deliver are kept here, in your own Cloudflare storage.\n  "r2_buckets": [{ "binding": "GALLERY", "bucket_name": "elevate-galleries" }]\n}\n', now = readJsonc(out);
+    if (!Array.isArray(now.r2_buckets) || now.r2_buckets.length !== 1) return ''; delete now.r2_buckets; return JSON.stringify(now) === JSON.stringify(was) && out.length < 7000 ? out : '';
+  } catch (e) { return ''; }
+}
 export function buildInfo(dir, env = {}) {
   const out = { ci: !!env.WORKERS_CI, repo: '', branch: 'main', auto: fs.existsSync(path.join(dir, '.github/workflows/update-elevate.yml')), flow: '' };
   try { out.flow = fs.readFileSync(path.join(dir, 'scripts/update-elevate.yml'), 'utf8'); } catch (e) { /* no spare copy: Status shows the steps without the button */ }
@@ -14,6 +30,7 @@ export function buildInfo(dir, env = {}) {
     const cfg = fs.readFileSync(path.join(dir, '.git/config'), 'utf8'), m = /\[remote "origin"\][^\[]*?url\s*=\s*\S*github\.com[:\/]([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\s*$/m.exec(cfg);
     if (m && (m[1] + '/' + m[2]).toLowerCase() !== SOURCE_REPO) out.repo = m[1] + '/' + m[2];
   } catch (e) { /* not a GitHub copy */ }
+  const own = ['wrangler.json', 'wrangler.jsonc'].find(f => fs.existsSync(path.join(dir, f))); if (own) { out.cfg = own; try { out.store = withStorage(fs.readFileSync(path.join(dir, own), 'utf8')); } catch (e) { out.store = ''; } }
   const b = String(env.WORKERS_CI_BRANCH || ''); if (/^[A-Za-z0-9._\/-]{1,80}$/.test(b) && !b.includes('..')) out.branch = b;
   return out;
 }

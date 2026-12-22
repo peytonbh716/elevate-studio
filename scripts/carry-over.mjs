@@ -22,7 +22,7 @@ function readJsonc(file) {
   }
   return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
 }
-const oldFile = ['wrangler.jsonc', 'wrangler.json'].map(f => path.join(old, f)).find(f => fs.existsSync(f));
+const oldFile = ['wrangler.json', 'wrangler.jsonc'].map(f => path.join(old, f)).find(f => fs.existsSync(f));
 if (!oldFile) stop('There is no wrangler.jsonc in ' + old + '. Is that the CRM folder?');
 let was; try { was = readJsonc(oldFile); } catch (e) { stop('The old wrangler.jsonc could not be read: ' + e.message); }
 const file = path.join(here, 'wrangler.jsonc'); let text = fs.readFileSync(file, 'utf8'); const now = readJsonc(file), did = [];
