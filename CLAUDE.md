@@ -16,10 +16,9 @@ not technical. Use plain words, do one step at a time, and tell them what you ar
 6. Run `npm run lock-keys`. It makes a long random key on this computer, stores it in Cloudflare as the secret
    `APP_SECRET`, and never shows it. From then on, the passwords and API keys the owner saves in the CRM are locked
    with a key that is not in the database. Run it once only; it refuses to run twice.
-7. Ask whether they will deliver photos or films to clients from the CRM (galleries). If yes, run `npm run galleries` now,
-   then `npm run check` and `npx wrangler deploy` again. Cloudflare asks them to add a card before its storage (R2) can
-   be used; the first 10 GB each month is free. They do that part themselves. If they are not sure, skip it: the Galleries
-   page says how to turn it on later.
+7. Galleries already work with no setup (200 MB of photos). Only if they will deliver films or many full galleries, offer more
+   space: `npm run galleries`, then `npm run check` and `npx wrangler deploy` again. Cloudflare asks them to add a card first; the
+   first 10 GB each month is free. They do that part themselves. If they are not sure, skip it.
 8. Walk them through the "Setup checklist" on the Dashboard. When they connect Gmail, check first that 2-Step Verification is
    on for their Google account (myaccount.google.com/security). Google will not show the app password page without it, and
    its message ("The setting you are looking for is not available for your account") does not say why. They type the app
@@ -100,6 +99,8 @@ that way.
 | Navigation and page frame | `public/js/ui.js` (`NAV`, `renderShell`, `render`) |
 | Dashboard, pipeline board, leads table, a project's page | `public/js/views-a.js` |
 | Galleries (photo and film delivery) | `src/gallery.js` (server), the "galleries" part of `public/js/extra.js` (studio screens), `public/js/gallery.js` and `public/css/gallery.css` (the client's page) |
+| Gallery designs (templates and the builder for galleries) | `public/js/galdesign.js` (templates `GDT`, picker, the parts only a gallery has). It runs the website builder (`canvas.js`, `extra.js`) with `SBG` set to a design's id, so a change to the builder reaches both. Drawn for clients by `siteHtml(..., { gallery })` in `src/site.js` |
+| The window that connects Google Calendar | `ACT['gcal.open']` in `public/js/scheduler.js`; `gcalSync` in `src/worker.js` |
 | Documents, invoices, calendar, messages, tasks | `public/js/views-b.js` |
 | Workflows, templates, reports, settings | `public/js/views-c.js` |
 | Scheduler: event types, weekly hours, and the booking screen clients see | `public/js/scheduler.js` (screens), `slotsFor` and `bookAppt` in `public/js/engine.js` (rules), the booking part of `public/js/public.js` (the public page) |
@@ -128,6 +129,9 @@ that way.
 | Texts, Email list and campaigns, Team hub, the day-of page card, bringing in a contract | `public/js/extra.js` (screens); `src/ctx-extra.js` and `src/worker.js` (rules and sending) |
 | The pages for a new team member, the list sign-up and a vendor | `public/join.html`, `public/subscribe.html`, `public/vendor.html` and their scripts in `public/js/` |
 | What Elevate does by itself: levels, pause, the log, timelines from answers, proposals from workflows, places and distance, first replies, leads from email | `public/js/auto.js` (rules, browser and server), `public/js/autoui.js` (screens), `findPlaces`, `aiReplies` and `pullMail` in `src/worker.js` |
+| The "What Elevate can do" page, and the one-line tip at the top of a page | `public/js/features.js`. When you add a feature, add a row to `FEATS` |
+| Google Calendar both ways | `gcalSync` in `src/worker.js`, `gcalTodo` and `gcalDone` in `src/ctx-extra.js`, `gcalCard` in `public/js/scheduler.js` |
+| The studio's brand and saved looks | `brandPal`, `pals` and `brandForm` in `public/js/core.js`, `brandCard` in `public/js/customize.js` |
 | Set up from my website, and Match my website | `src/brand.js` (reading), `/api/brand/setup` in `src/worker.js`, `sw.*` in `public/js/autoui.js` |
 | Google tag and Meta Pixel | `pubTags` in `src/ctx-extra.js`, `count` in `form-page.js` and `embed.js`, `embed/_count` in `src/site.js`. They are picture requests on purpose: never load Google's or Meta's own code on a page that shares an address with the CRM |
 | Status page, backups and restore, 2-step sign-in screens | `public/js/status.js` (screens); "updates, backups and status" and "signing in" in `src/worker.js` |
@@ -430,12 +434,18 @@ A project's Deliverables tab has a Galleries card. A gallery is a page at `/g/<l
 and films, marks favorites and downloads them. Server: `src/gallery.js`. Studio screens: the "galleries" part of
 `public/js/extra.js`. Client page: `public/gallery.html`, `public/js/gallery.js`, `public/css/gallery.css`.
 
-- The pictures are kept in the studio's own Cloudflare storage (an R2 bucket, bound as `GALLERY`). It is off until the
-  owner asks for it, because Cloudflare wants a card on file before storage can be used: the first 10 GB a month is
-  free, then about 1.5 cents per GB a month, and sending pictures to clients costs nothing. To switch it on:
-  `npm run galleries` (it makes the bucket and adds one line to `wrangler.jsonc`), then check and deploy. If Cloudflare
-  says R2 is not enabled, the owner switches R2 on in their Cloudflare dashboard themselves, then run it again. Without
-  the storage, the card explains this and the rest of the CRM is unaffected. `carry-over.mjs` keeps the setting on update.
+- Galleries are on for everyone. Without R2, `smallStore` in `src/gallery.js` keeps one 2048 px copy and a thumbnail of each photo in
+  the studio's own database (`gallery_blobs`, 200 MB at most, because a free database holds 500 MB and the CRM needs room too).
+- For films, originals and more room, the owner adds R2 (bound as `GALLERY`): Cloudflare wants a card on file, the first 10 GB a month
+  is free, then about 1.5 cents per GB a month. In a folder: `npm run galleries`, then check and deploy. New files then go to R2, and
+  photos already in the database keep working (`bothStores`). `carry-over.mjs` keeps the setting on update.
+- Designs live in `settings.galDesigns` as `{ id, name, site, live, only }`. `site` is the working copy, `live` is what clients see and
+  only "Save for clients" changes it. A gallery points at one with `design.page`; with none, or a deleted one, it shows the simple page.
+  A picture with `auto: 'cover'` or `auto: '3'` and the words `{name}`, `{first}`, `{second}`, `{date}`, `{studio}`, `{count}` fill in per gallery.
+- Nothing in Elevate may need Claude or any other assistant. If a screen tells the owner how to do something, it must be steps they
+  can do themselves; an assistant is only ever offered as an extra.
+- An owner who installed from a folder can also add R2 in the Cloudflare dashboard (the steps are on the Galleries page). A later
+  `npx wrangler deploy` from the folder drops that setting, because it is not in `wrangler.jsonc`: run `npm run galleries` first.
 - A copy installed with the one-click button has no folder for Claude, so the Galleries page shows the owner three steps instead:
   switch on R2 in Cloudflare, then commit a ready-filled `wrangler.json` on GitHub (their own `wrangler.jsonc` plus the
   `r2_buckets` line, made by `withStorage` in `scripts/build-info.mjs`), then wait for the build. `wrangler.json` is read before
