@@ -228,7 +228,9 @@ const SECRETS_SQL = 'select key, val from secrets where studio_id=$1';
 async function studioCfg(studioId, have) {
   const rows = have || await q(SECRETS_SQL, [studioId]), s = {}; rows.forEach(r => s[r.key] = unseal(r.val));
   const resendKey = s.resend_key || VARS.RESEND_API_KEY || '', gmail = !!(s.gmail_user && s.gmail_pass), outlook = !gmail && s.mail_via === 'outlook' && !!s.composio_key && !!s.outlook_acct, fromEmail = gmail ? s.gmail_user : outlook ? s.outlook_addr || '' : s.from_email || VARS.EMAIL_FROM || '';
-  return { vapid: s.vapid || '', push: s.push_on === '1', composioKey: s.composio_key || '', composio: !!s.composio_key, composioWh: s.composio_wh || '', composioWhId: s.composio_whid || '', composioZoom: s.composio_zoom || '', metaPixel: s.meta_pixel || '', metaToken: s.meta_token || '', meta: !!(s.meta_pixel && s.meta_token), stripeKey: s.stripe_key || '', stripeWh: s.stripe_wh || '', resendKey, fromEmail, stripe: !!s.stripe_key, email: gmail || outlook || !!(resendKey && isEmail(fromEmail)), outlook, outlookAcct: s.outlook_acct || '', outlookAddr: s.outlook_addr || '', outlookState: s.outlook_state || '', gmail, gmailUser: s.gmail_user || '', gmailPass: s.gmail_pass || '', mailState: s.mail_state || '', mailNote: s.mail_note || '', mailAt: s.mail_at || '', test: s.test_pay === '1',   /* off unless the owner turns it on: a real client must never be offered a pretend payment */
+  // Big sends to the email list go through Resend when it is set up, whatever the everyday email is connected to.
+  const bulkFrom = s.from_email || VARS.EMAIL_FROM || '', bulk = resendKey && isEmail(bulkFrom) ? { resendKey, fromEmail: bulkFrom } : null;
+  return { bulk, vapid: s.vapid || '', push: s.push_on === '1', composioKey: s.composio_key || '', composio: !!s.composio_key, composioWh: s.composio_wh || '', composioWhId: s.composio_whid || '', composioZoom: s.composio_zoom || '', metaPixel: s.meta_pixel || '', metaToken: s.meta_token || '', meta: !!(s.meta_pixel && s.meta_token), stripeKey: s.stripe_key || '', stripeWh: s.stripe_wh || '', resendKey, fromEmail, stripe: !!s.stripe_key, email: gmail || outlook || !!(resendKey && isEmail(fromEmail)), outlook, outlookAcct: s.outlook_acct || '', outlookAddr: s.outlook_addr || '', outlookState: s.outlook_state || '', gmail, gmailUser: s.gmail_user || '', gmailPass: s.gmail_pass || '', mailState: s.mail_state || '', mailNote: s.mail_note || '', mailAt: s.mail_at || '', test: s.test_pay === '1',   /* off unless the owner turns it on: a real client must never be offered a pretend payment */
     paypalId: s.paypal_id || '', paypalSecret: s.paypal_secret || '', paypalSandbox: s.paypal_sandbox === '1', paypal: !!(s.paypal_id && s.paypal_secret),
     squareToken: s.square_token || '', squareLocation: s.square_location || '', squareSandbox: s.square_sandbox === '1', square: !!(s.square_token && s.square_location),
     icsIn: s.ics_in || '', feedToken: s.feed_token || '', icsAt: s.ics_at || '', icsNote: s.ics_note || '',
@@ -241,7 +243,7 @@ async function studioCfg(studioId, have) {
     hostIcs: Object.keys(s).filter(k => k.startsWith('hics_') && s[k]).reduce((o, k) => (o[k.slice(5)] = s[k], o), {}),
     ai: !!(s.ai_key && s.ai_provider), aiProvider: s.ai_provider || '', aiKey: s.ai_key || '', aiModel: s.ai_model || '' };
 }
-const pubCfg = cfg => ({ stripe: cfg.stripe, paypal: cfg.paypal, square: cfg.square, test: cfg.test, email: cfg.email });
+const pubCfg = cfg => ({ stripe: cfg.stripe, paypal: cfg.paypal, square: cfg.square, test: cfg.test, email: cfg.email, bulk: cfg.bulk ? cfg.bulk.fromEmail : '' });
 const putSecret = (sid, k, v) => (v === '' ? q('delete from secrets where studio_id=$1 and key=$2', [sid, k]) : q('insert into secrets(studio_id, key, val) values($1,$2,$3) on conflict (studio_id, key) do update set val = excluded.val', [sid, k, seal(v)]));
 
 /* ---------- reading and saving a studio's data ----------
@@ -566,13 +568,17 @@ async function deliverTexts(api) {
 }
 /* ---------- campaigns: a few emails a minute, each claimed first so none goes twice ---------- */
 async function deliverCampaigns(api) {
-  if (!api.cfg.email) return; const list = api.call('campaignBatch(a)', 10); if (!list.length) return;
-  const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), sid = api.studio.id;
-  for (const m of list) {
-    const key = m.key, [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, key]); if (!mine) continue;
-    let ok = false; try { const r = await sendOne(api.cfg, st, m); ok = !!r && r.status === 'sent'; } catch (e) { console.error('campaign send', e.message); }
-    await q('update sent set status=$1 where studio_id=$2 and id=$3', [ok ? 'sent' : 'failed', sid, key]); api.call('campaignMark(a)', { cid: m.cid, step: m.step, ok });
-  }
+  const bulk = api.cfg.bulk; if (!api.cfg.email && !bulk) return; const list = api.call('campaignBatch(a)', { n: bulk ? 100 : 10, bulk: !!bulk }); if (!list.length) return;
+  const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), sid = api.studio.id, keys = JSON.stringify(list.map(m => m.key)), got = new Set((await q("insert into sent(studio_id, id, status) select $1, value, 'claimed' from json_each($2) where true on conflict do nothing returning id", [sid, keys])).map(r => r.id)), go = list.filter(m => got.has(m.key)); if (!go.length) return;
+  const mark = async (l, ok) => { if (!l.length) return; await q('update sent set status=$1 where studio_id=$2 and id in (select value from json_each($3))', [ok ? 'sent' : 'failed', sid, JSON.stringify(l.map(m => m.key))]); l.forEach(m => api.call('campaignMark(a)', { cid: m.cid, step: m.step, ok })); };
+  if (bulk) { const r = await resendBatch(bulk, st, go); if (r === 'later') { await q('delete from sent where studio_id=$1 and id in (select value from json_each($2))', [sid, JSON.stringify(go.map(m => m.key))]); api.call('campaignAgain(a)', { list: go.map(m => ({ cid: m.cid, sid: m.sid, step: m.step })) }); } else await mark(go, r === 'sent'); return; }
+  for (const m of go) { let ok = false; try { const r = await sendOne(api.cfg, st, m); ok = !!r && r.status === 'sent'; } catch (e) { console.error('campaign send', e.message); } await mark([m], ok); }
+}
+// Up to 100 list emails in one request to Resend. "later" means its limit was reached or it was unreachable, so nothing went out and they wait an hour.
+async function resendBatch(b, st, list) {
+  const name = String(st.name).replace(/[<>"\r\n]/g, ''), body = list.map(m => ({ from: `${name} <${b.fromEmail}>`, to: [m.to], subject: String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: emailPlain(m.body), html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>`, ...(isEmail(st.email) ? { reply_to: st.email } : {}), ...(m.unsub ? { headers: { 'List-Unsubscribe': `<${m.unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }));
+  try { const r = await fetch(RESEND_URL() + '/emails/batch', { method: 'POST', headers: { Authorization: 'Bearer ' + b.resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': sha(list.map(m => m.key).join('|')).slice(0, 64) }, signal: AbortSignal.timeout(20000), body: JSON.stringify(body) }); if (r.ok) return 'sent'; const j = await r.json().catch(() => ({})); console.error('resend batch', r.status, String(j.message || '').slice(0, 160)); return r.status === 429 || r.status >= 500 ? 'later' : 'failed'; }
+  catch (e) { console.error('resend batch', e.message); return 'later'; }
 }
 
 /* ---------- outgoing webhooks ---------- */
@@ -1455,9 +1461,9 @@ app.post('/api/hub/logins', auth, staff, sameSite, wrap(async (req, res) => {
 // One copy of a campaign or sequence email, to whoever is logged in, to see how it looks.
 app.post('/api/list/test', auth, staff, sameSite, limit('testmail', 20, 36e5), wrap(async (req, res) => {
   const acc = await accessOf(req); if (acc && !acc.pages.includes('messages')) throw new HttpError(403, 'Your login cannot send email.');
-  const b = req.body || {}, cfg = await studioCfg(req.user.studio_id), subject = String(b.subject || '').trim().slice(0, 300), text = String(b.body || '').slice(0, 20000); if (!cfg.email) throw new HttpError(400, 'Connect your email first, under Setup, Settings.'); if (!subject || !text.trim()) throw new HttpError(400, 'Write a subject and a message first.');
+  const b = req.body || {}, cfg = await studioCfg(req.user.studio_id), subject = String(b.subject || '').trim().slice(0, 300), text = String(b.body || '').slice(0, 20000); if (!cfg.email && !cfg.bulk) throw new HttpError(400, 'Connect your email first, under Setup, Settings.'); if (!subject || !text.trim()) throw new HttpError(400, 'Write a subject and a message first.');
   const [s] = await q('select name from studios where id=$1', [req.user.studio_id]), first = String(req.user.name || '').trim().split(/\s+/)[0] || 'there', put = t => t.replace(/\{\{\s*first\s*\}\}/g, first).replace(/\{\{\s*name\s*\}\}/g, req.user.name || 'there');
-  const r = await sendOne(cfg, { name: s.name, email: '' }, { to: req.user.email, subject: '[Test] ' + put(subject), body: put(text) + '\n\n(Your business name, mailing address and an unsubscribe link go here.)' }); if (r.status !== 'sent') throw new HttpError(400, r.error || 'It could not be sent.'); res.json({ to: req.user.email });
+  const r = await sendOne(cfg.bulk || cfg, { name: s.name, email: '' }, { to: req.user.email, subject: '[Test] ' + put(subject), body: put(text) + '\n\n(Your business name, mailing address and an unsubscribe link go here.)' }); if (r.status !== 'sent') throw new HttpError(400, r.error || 'It could not be sent.'); res.json({ to: req.user.email });
 }));
 /* ---------- the email list's sign-up page and the unsubscribe link ---------- */
 app.get('/subscribe/:slug', page('subscribe.html')); app.get('/unsubscribe/:token', page('subscribe.html'));
