@@ -127,6 +127,9 @@ that way.
 | Hosted-only settings (payments, email, team, brands) | `public/js/hosted.js` |
 | Texts, Email list and campaigns, Team hub, the day-of page card, bringing in a contract | `public/js/extra.js` (screens); `src/ctx-extra.js` and `src/worker.js` (rules and sending) |
 | The pages for a new team member, the list sign-up and a vendor | `public/join.html`, `public/subscribe.html`, `public/vendor.html` and their scripts in `public/js/` |
+| What Elevate does by itself: levels, pause, the log, timelines from answers, proposals from workflows, places and distance, first replies, leads from email | `public/js/auto.js` (rules, browser and server), `public/js/autoui.js` (screens), `findPlaces`, `aiReplies` and `pullMail` in `src/worker.js` |
+| Set up from my website, and Match my website | `src/brand.js` (reading), `/api/brand/setup` in `src/worker.js`, `sw.*` in `public/js/autoui.js` |
+| Google tag and Meta Pixel | `pubTags` in `src/ctx-extra.js`, `count` in `form-page.js` and `embed.js`, `embed/_count` in `src/site.js`. They are picture requests on purpose: never load Google's or Meta's own code on a page that shares an address with the CRM |
 | Status page, backups and restore, 2-step sign-in screens | `public/js/status.js` (screens); "updates, backups and status" and "signing in" in `src/worker.js` |
 | Proposal builder (blocks, design, templates) and how a designed proposal is drawn | `public/js/proposalbuilder.js`; the client's steps are `proposalFlow` in `public/js/portal.js`; uploaded photos are the `assets` table in `src/worker.js` |
 | Integrations page; Claude, Composio (apps, ready-made connections), Gmail shortcut, Meta, Calendly, calendar, texting | `public/js/connections.js` (the page, one closed row each), `hostedConnect` in `public/js/hosted.js` (the forms), "connections" and "workflow steps that reach outside" in `src/worker.js`, `externalBooking` and `addRecording` in `public/js/engine.js` |
@@ -168,6 +171,8 @@ that way.
   so a change made at the same moment by a client, an automation or another person is kept too. All the lists
   changed by one request are saved together or not at all (`commitDocs`); if something else got there first, the
   request simply runs again on fresh data. Keep it that way: never write to `docs` outside `commitDocs`.
+- Anything Elevate does by itself calls `autoLog(project, what, why)`, checks `autoPaused()` first, and, when it reaches a client,
+  goes through `stepAsks` or `sendEmail` with `hold` or `ask`, so the owner's level and the pause switch always count.
 - An email is claimed in the `sent` table before it goes out (`sendOnce`), so a request that runs again never sends
   it twice. Send client email only through the message queue, not by calling `sendOne` yourself.
 - Database changes in a new version go at the end of `MIGRATIONS` in `src/worker.js`. Never edit an old entry.
