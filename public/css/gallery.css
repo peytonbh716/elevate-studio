@@ -87,3 +87,36 @@ button{font:inherit;color:inherit;cursor:pointer}a{color:inherit}
 .gf-notes{list-style:none;margin:18px 0 0;padding:0}.gf-notes li{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:baseline;padding:11px 0;border-top:1px solid var(--line);font-size:15.5px;line-height:1.45}
 .gf-t{all:unset;cursor:pointer;justify-self:start;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card)}.gf-t:hover{border-color:var(--ink)}.gf-t:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.gf-t.none{visibility:hidden}.gf-notes b{font-weight:600;margin-right:4px}
 @media (max-width:520px){.g-bar{gap:6px}.g-bar .g-pill{padding:8px 11px;font-size:14px}}
+
+/* ---------- a gallery with a design of its own (the gallery builder) ----------
+   The site's own stylesheet dresses the page; these place the client's photos inside it. */
+html[data-t] body{font:400 17px/1.6 var(--text);background:var(--bg);color:var(--ink)}
+:root[data-designed]{--muted:color-mix(in srgb,var(--ink) 62%,var(--bg));--line:color-mix(in srgb,var(--ink) 18%,transparent);--card:color-mix(in srgb,var(--ink) 7%,transparent)}
+.gphotos{--muted:color-mix(in srgb,var(--ink) 62%,var(--secbg,var(--bg)));--line:color-mix(in srgb,var(--ink) 18%,transparent);--card:color-mix(in srgb,var(--ink) 7%,transparent);position:relative;margin:0;padding:var(--pt) 0 var(--pb)!important;max-width:none!important}
+#g-photos{width:min(100%,var(--pw));margin:0 auto;padding:0 var(--ps)}
+#g-photos .g-bar{padding:12px 0;background:color-mix(in srgb,var(--secbg,var(--bg)) 88%,transparent)}
+#g-photos .g-pill{font-family:var(--text);color:inherit;text-decoration:none;line-height:1.4}#g-photos .g-pill.go{color:var(--on-accent)}#g-photos .g-pill.on{color:var(--secbg,var(--bg))}
+#g-photos[data-tabs=words] .g-pill,#g-photos[data-tabs=line] .g-pill{border-color:transparent;padding:8px 10px;border-radius:0}#g-photos[data-tabs=words] .g-pill.on{background:none;color:var(--ink);text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:1px}
+#g-photos[data-tabs=line] .g-pill.on{background:none;color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}#g-photos[data-tabs=words] .g-pill.go,#g-photos[data-tabs=line] .g-pill.go{padding:8px 18px;border-radius:var(--pr,0)}#g-photos[data-tabs=words] .g-bar{border-bottom:0}
+#g-photos[data-center] .g-bar{justify-content:center}#g-photos[data-center] .g-bar .sp{flex:0 0 14px}#g-photos[data-center] .g-sec h2{text-align:center}
+#g-photos .g-sec{padding:22px 0 10px}#g-photos .g-sec h2{font-family:var(--phf,var(--display)),Georgia,serif;font-size:clamp(28px,3.2vw,48px);line-height:1.1;font-weight:500;letter-spacing:0;margin:30px 0 22px}
+#g-photos .g-grid{gap:var(--pg)}#g-photos .g-it{border-radius:var(--pr)}#g-photos .g-empty{padding:80px 20px}
+#g-photos[data-layout=rows] .g-it{height:var(--ph);width:calc(var(--ph)*var(--ar))!important}
+#g-photos[data-layout=columns] .g-grid{display:block;columns:var(--pc);column-gap:var(--pg)}#g-photos[data-layout=columns] .g-grid::after,#g-photos:is([data-layout=grid],[data-layout=story],[data-layout=big]) .g-grid::after{display:none}
+#g-photos[data-layout=columns] .g-it{width:100%!important;height:auto;aspect-ratio:var(--ar);margin-bottom:var(--pg);break-inside:avoid}
+#g-photos[data-layout=grid] .g-grid{display:grid;grid-template-columns:repeat(var(--pc),minmax(0,1fr))}#g-photos[data-layout=grid] .g-it{width:auto!important;height:auto;aspect-ratio:1;min-width:0}
+/* Story: big and small, like a magazine. An upright photo takes a third and a wide one two thirds, so a row always comes out even. */
+#g-photos[data-layout=story] .g-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-flow:dense}#g-photos[data-layout=story] .g-it{width:auto!important;height:auto;min-width:0;align-self:stretch}
+#g-photos[data-layout=story] .g-it.pt{grid-column:span 4;aspect-ratio:3/4}#g-photos[data-layout=story] .g-it.ls{grid-column:span 8;aspect-ratio:3/2}#g-photos[data-layout=story] .g-it.ls:nth-child(5n+1){grid-column:span 12;aspect-ratio:2/1}
+#g-photos[data-layout=big] .g-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:dense}#g-photos[data-layout=big] .g-it{width:auto!important;height:auto;aspect-ratio:var(--ar)}#g-photos[data-layout=big] .g-it.ls{grid-column:span 2}
+#g-photos[data-frame=mat] .g-it{background:#fff;padding:clamp(8px,1vw,16px);box-shadow:0 1px 2px rgba(0,0,0,.10),0 10px 28px rgba(0,0,0,.09);overflow:visible}
+#g-photos[data-frame=print] .g-it{background:#fffdf8;padding:10px 10px clamp(30px,3.4vw,50px);box-shadow:0 1px 2px rgba(0,0,0,.16),0 12px 26px rgba(0,0,0,.14);overflow:visible;transition:rotate .3s ease,translate .3s ease}#g-photos[data-frame=print] .g-it:nth-child(3n+1){rotate:-1.3deg}#g-photos[data-frame=print] .g-it:nth-child(3n){rotate:1.1deg}#g-photos[data-frame=print] .g-it:hover{rotate:0deg;translate:0 -4px;z-index:2}#g-photos[data-frame=print] .heart{bottom:6px}
+.fe-gal.g-grid{display:block}.fe-gal.g-grid::after{display:none}
+@media (max-width:700px){#g-photos{padding:0 min(var(--ps),16px)}#g-photos[data-layout=rows] .g-it{height:calc(var(--ph)*.56);width:calc(var(--ph)*.56*var(--ar))!important}#g-photos[data-layout=columns] .g-grid{columns:var(--pcm)}#g-photos[data-layout=grid] .g-grid{grid-template-columns:repeat(var(--pcm),minmax(0,1fr))}
+#g-photos[data-layout=story] .g-it.pt{grid-column:span 6}#g-photos[data-layout=story] .g-it.ls,#g-photos[data-layout=story] .g-it.ls:nth-child(5n+1){grid-column:span 12;aspect-ratio:3/2}#g-photos[data-center] .g-bar{justify-content:flex-start}.gphotos{padding-top:calc(var(--pt)*.6)!important}}
+@media (prefers-reduced-motion:reduce){#g-photos .g-it{transition:none}}
+/* on the design screen the photos are only a picture of themselves */
+[data-preview] #g-photos{pointer-events:none}[data-preview] .gphotos{min-height:200px}
+.fe.shot:not(.fe-bw) img{filter:none!important}
+/* Names come in every length: words that hold one are made smaller until they fit the box they were given. */
+.fe[data-fit]{font-size:calc(var(--fs)*1cqw*var(--fk,1))}@media (max-width:700px){.fe[data-fit]{font-size:calc(var(--mfs)*1cqw*var(--fk,1))}}

@@ -1156,7 +1156,7 @@ html:root[data-theme="prism-light"] .wl-kind{background:#fff;border-color:#8f97a
 .cn-h{font:650 15px/1.3 var(--font-body);color:var(--muted);margin:18px 0 2px}.cn-list>.cn-h:first-child{margin-top:0}
 /* A settings window in parts: only the chosen part shows. */
 #site-form>section{display:none}#site-form[data-tab=page]>section[data-t=page],#site-form[data-tab=look]>section[data-t=look],#site-form[data-tab=domain]>section[data-t=domain]{display:flex}
-#gal-win[data-tab]>[data-gt]{display:none}#gal-win[data-tab=photos]>[data-gt=photos],#gal-win[data-tab=settings]>[data-gt=settings],#gal-win[data-tab=people]>[data-gt=people]{display:flex}
+#gal-win[data-tab]>[data-gt]{display:none}#gal-win[data-tab=photos]>[data-gt=photos],#gal-win[data-tab=settings]>[data-gt=settings],#gal-win[data-tab=people]>[data-gt=people],#gal-win[data-tab=design]>[data-gt=design]{display:flex}
 .gal-set>summary{display:none}
 .kpi.kpi-wide{grid-column:1/-1;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}.kpi.kpi-wide b{font-size:22px}.kpi.kpi-wide::before{display:none}
 .nf-h{font:650 24px/1.25 var(--font-display);letter-spacing:-.02em;margin:0 0 8px}
@@ -1471,3 +1471,13 @@ a.reach{color:inherit;text-decoration:underline;text-decoration-color:var(--line
 
 /* a client page previewed inside the CRM: plain cards in the client's own colors, not the CRM's glass */
 html:root .pv-client .card,html:root .pe-pv .portal .card{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+
+.gal-space{display:flex;gap:14px;align-items:center;flex-wrap:wrap} .gal-space .grow{min-width:220px} .bar-thin{height:6px;border-radius:4px;background:var(--surface-2);border:1px solid var(--line);overflow:hidden;margin:6px 0;max-width:320px} .bar-thin i{display:block;height:100%;background:var(--accent-text,var(--ink))}
+.bl-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap} .bl-row .pal-sw{width:74px;flex:0 0 74px} .bl-row .inp{min-width:120px;flex:1}
+.tipline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13.5px;padding:8px 8px 8px 14px;margin:0 0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)} .tipline>span{flex:1;min-width:200px} .tip-x{border:0;background:none;color:var(--muted);font-size:20px;line-height:1;width:32px;height:32px;cursor:pointer;border-radius:8px} .feat-g{margin-bottom:14px} .feat-g h2{margin-bottom:6px}
+@media(max-width:700px){.tipline [data-to=features]{display:none}}
+.gd-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;margin-bottom:22px} .gd-card{display:flex;flex-direction:column;gap:10px} .gd-card-t{display:grid;gap:3px;flex:1;align-content:start} .gd-pic{height:300px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--surface-2)} .gd-pic img{display:block;width:100%;height:auto;transition:transform 5s linear} .gd-card:hover .gd-pic img{transform:translateY(calc(-100% + 298px))} .gd-card.on .gd-pic{outline:3px solid var(--accent-text,var(--ink));outline-offset:2px} .gd-sw{display:grid;place-items:center;font-size:64px} .gd-blank{color:var(--muted)}
+.gd-now{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:6px 0} .gd-now-p{width:150px;height:190px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--surface-2);display:grid;place-items:center;font-size:34px;color:var(--muted)} .gd-now-p img{width:100%;height:100%;object-fit:cover;object-position:top} .gd-now .grow{min-width:240px;display:grid;gap:8px} .gd-words .btn{font-weight:500}
+@media (prefers-reduced-motion:reduce){.gd-pic img{transition:none}.gd-card:hover .gd-pic img{transform:none}}
+.cv #gd-state{margin-left:auto;white-space:nowrap}
+#gcal-card .item{flex-direction:column;align-items:flex-start;gap:10px} #gcal-card .item .grow{width:100%} .gs-step .grow>b{display:block}
