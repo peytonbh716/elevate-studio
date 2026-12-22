@@ -122,7 +122,7 @@ const csvCell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' 
 const toCSV = rows => rows.map(r => r.map(csvCell).join(',')).join('\n');
 
 /* ---------- state ---------- */
-const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders'];
+const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders', 'autolog'];
 let S = {};
 /* True when this code runs in the hosted app (a real server keeps the data and runs automations). */
 const HOSTED = typeof window !== 'undefined' && !!window.__HOSTED__;

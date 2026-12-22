@@ -2,6 +2,10 @@
 /* Motion for a studio's website: sections rise in as they are reached, the opening photo drifts with the scroll, the menu
    tucks away on the way down, and a photo opens large. Nothing here reads a login, and nothing a studio typed runs here. */
 (function () {
+  /* Counts the visit in the studio's own Google Analytics and Meta Pixel, when they typed an ID. This page may not ask outside
+     addresses for anything, so a small hidden frame in the same locked box as pasted code does it (embed/_count in src/site.js). */
+  { var box = document.body.dataset.count; if (box && !document.documentElement.hasAttribute('data-preview') && !navigator.globalPrivacyControl) { var id = '', now = Date.now(); try { id = localStorage.getItem('v_id') || ''; if (!id) { id = Math.floor(Math.random() * 2e9) + '.' + Math.floor(now / 1000); localStorage.setItem('v_id', id); } } catch (x) { id = Math.floor(Math.random() * 2e9) + '.' + Math.floor(now / 1000); }
+    var fr = document.createElement('iframe'), qp = new URLSearchParams({ u: location.href.split('#')[0], r: document.referrer, t: document.title, id: id, c: new URLSearchParams(location.search).get('fbclid') || '' }); fr.src = box + '?' + qp.toString(); fr.title = ''; fr.setAttribute('aria-hidden', 'true'); fr.tabIndex = -1; fr.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden'; document.body.appendChild(fr); } }
   var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, doc = document.documentElement, nav = document.getElementById('nav'), menu = document.getElementById('menu');
   doc.classList.add('js'); requestAnimationFrame(function () { doc.classList.add('ready'); });
   var els = [].slice.call(document.querySelectorAll('[data-in],[data-an]'));

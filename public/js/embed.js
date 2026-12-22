@@ -85,6 +85,14 @@
       if (d.crmBooked) setTimeout(function () { answer(true); }, 900);
     }
   });
+  /* Counts a visit or a lead in the studio's own Google Analytics and Meta Pixel, by asking for a tiny picture. Their code never runs here.
+     On a website that already has the Google tag or Meta Pixel, the lead is given to those instead. */
+  function count(t, what, page, ref, click) {
+    if (!t || navigator.globalPrivacyControl) return; var e = encodeURIComponent, now = Date.now(), id = '', pic = function (u) { (new Image()).src = u; };
+    try { id = localStorage.getItem('v_id') || ''; if (!id) { id = Math.floor(Math.random() * 2e9) + '.' + Math.floor(now / 1000); localStorage.setItem('v_id', id); } } catch (x) { id = Math.floor(Math.random() * 2e9) + '.' + Math.floor(now / 1000); }
+    if (t.meta && (what === 'visit' || t.metaLead)) pic('https://www.facebook.com/tr/?id=' + e(t.meta) + '&ev=' + (what === 'visit' ? 'PageView' : 'Lead') + '&dl=' + e(page) + '&rl=' + e(ref || '') + '&if=false&ts=' + now + (click ? '&fbc=' + e('fb.1.' + now + '.' + click) : '') + '&noscript=1');
+    if (t.ga) pic('https://www.google-analytics.com/g/collect?v=2&tid=' + e(t.ga) + '&cid=' + e(id) + '&sid=' + Math.floor(now / 18e5) + '&sct=1&seg=1&_s=1&en=' + (what === 'visit' ? 'page_view' : 'generate_lead') + '&dl=' + e(page) + '&dr=' + e(ref || '') + '&dt=' + e(document.title));
+  }
   // Messages are trusted only when they come from this exact frame.
   window.addEventListener('message', function (e) {
     if (e.source !== f.contentWindow || !e.data) return; var d = e.data;
@@ -95,6 +103,10 @@
       if (calCfg) return showCal(calCfg, who);
       fetch(base + '/api/public/form/' + encodeURIComponent(token)).then(function (r) { return r.json(); }).then(function (j) { calCfg = (j.form && j.form.booking) || {}; showCal(calCfg, who); }).catch(function () { answer(true); });
     }
+    if (d.crmFormSeen && full) count(d.crmFormSeen, 'visit', location.href.split('#')[0], document.referrer, here.get('fbclid'));
+    if (d.crmFormSubmitted && d.crmFormTags) { var t = { ga: d.crmFormTags.ga, meta: d.crmFormTags.meta, metaLead: d.crmFormTags.metaLead };
+      try { if (typeof window.fbq === 'function') { if (t.metaLead) window.fbq('track', 'Lead'); t.meta = ''; } if (typeof window.gtag === 'function') { window.gtag('event', 'generate_lead', { form: token }); t.ga = ''; } if (Array.isArray(window.dataLayer)) window.dataLayer.push({ event: 'elevate_form_sent', form: token }); } catch (x) { /* their tag failed; the lead is saved */ }
+      count(t, 'lead', location.href.split('#')[0], document.referrer, here.get('fbclid') || saved.fbclid); }
     if (d.crmFormSubmitted) { try { window.dispatchEvent(new CustomEvent('crmform:submitted', { detail: { form: token } })); } catch (x) { /* older browsers */ } }
     if (typeof d.crmFormRedirect === 'string' && /^https?:\/\//i.test(d.crmFormRedirect)) location.href = d.crmFormRedirect;
   });

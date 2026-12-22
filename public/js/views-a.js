@@ -87,7 +87,7 @@ function attention() {
 function okCard() {
   const list = okItems(); if (!list.length) return '';
   const mails = list.filter(x => x.mail).length;
-  const row = x => `<div class="item ok-row"><div class="grow"><b>${esc(x.who)}</b><div class="small muted">${esc(x.what)}</div></div>${x.k === 'sign' ? `<button class="btn sm" data-act="go" data-to="project-${x.pid}" data-tab="files">Read it</button><button class="btn sm primary" data-act="ok.yes" data-k="sign" data-id="${x.id}">Sign</button>` : `<button class="btn sm ghost" data-act="ok.see" data-k="${x.k}" data-id="${x.id}">Read it</button><button class="btn sm" data-act="ok.no" data-k="${x.k}" data-id="${x.id}">Skip</button><button class="btn sm primary" data-act="ok.yes" data-k="${x.k}" data-id="${x.id}">Send</button>`}</div>`;
+  const row = x => `<div class="item ok-row"><div class="grow"><b>${esc(x.who)}</b><div class="small muted">${esc(x.what)}</div></div>${typeof AU_OK === 'object' && AU_OK[x.k] ? AU_OK[x.k](x) : x.k === 'sign' ? `<button class="btn sm" data-act="go" data-to="project-${x.pid}" data-tab="files">Read it</button><button class="btn sm primary" data-act="ok.yes" data-k="sign" data-id="${x.id}">Sign</button>` : `<button class="btn sm ghost" data-act="ok.see" data-k="${x.k}" data-id="${x.id}">Read it</button><button class="btn sm" data-act="ok.no" data-k="${x.k}" data-id="${x.id}">Skip</button><button class="btn sm primary" data-act="ok.yes" data-k="${x.k}" data-id="${x.id}">Send</button>`}</div>`;
   return `<div class="card home-ok" data-dash="ok"><div class="card-head"><div><h2>Ready for your OK</h2><p class="small muted">Elevate got ${list.length === 1 ? 'this' : 'these'} ready. Nothing goes out until you say so.</p></div>${mails > 1 ? `<button class="btn sm primary" data-act="ok.all">Send all ${mails}</button>` : ''}</div><div class="list">${list.map(row).join('')}</div></div>`;
 }
 // What an email will say once it is sent, with the client's own details filled in.
@@ -100,14 +100,15 @@ function okText(d) {
 }
 async function okSend(d, el) {
   if (d.k === 'sign') { const c = S.contracts.find(x => x.id === d.id); if (!c || c.status !== 'signed') return; countersign(c); log(proj(c.projectId), 'contract', 'Contract countersigned'); return; }
+  if (d.k === 'quote') return okQuote(d.id);
   if (d.k === 'run') { const r = S.runs.find(x => x.id === d.id), i = r ? r.steps.findIndex(x => x.status === 'approval') : -1; if (i >= 0) approveStep(r.id, i, false); return; }
   const m = S.messages.find(x => x.id === d.id); if (!m) return;
   if (S.settings.email.mode !== 'log') { if (S.settings.email.mode === 'live') m.status = 'sending'; await deliverGmail(m); if (m.status !== 'sent') toast(m.error || 'The email did not send.', 'bad'); } else { m.status = 'logged'; m.error = ''; }
 }
 ACT['home.rest'] = () => { V.homeAll = !V.homeAll; };
-ACT['ok.yes'] = async (d, el) => { if (el) { el.disabled = true; } await okSend(d, el); try { closeModal(); } catch (e) { } toast(d.k === 'sign' ? 'Contract fully signed' : 'Sent'); commit(); };
-ACT['ok.no'] = d => { if (d.k === 'run') { const r = S.runs.find(x => x.id === d.id), i = r ? r.steps.findIndex(x => x.status === 'approval') : -1; if (i >= 0) approveStep(r.id, i, true); } else S.messages = S.messages.filter(x => x.id !== d.id); try { closeModal(); } catch (e) { } toast('Skipped. It will not be sent.'); commit(); };
-ACT['ok.see'] = d => { const t = okText(d); if (!t) return; openModal(t.subject || 'Text message', `<p class="small muted" style="margin-bottom:10px">To ${esc(t.to || 'no address on file')}</p><div class="ok-body">${esc(t.body).replace(/\n/g, '<br>')}</div><div class="modal-foot"><button type="button" class="btn" data-act="ok.no" data-k="${d.k}" data-id="${d.id}">Skip it</button><button type="button" class="btn primary" data-act="ok.yes" data-k="${d.k}" data-id="${d.id}">Send</button></div>`); };
+ACT['ok.yes'] = async (d, el) => { if (el) { el.disabled = true; } if (await okSend(d, el) === false) { if (el) el.disabled = false; return; } try { closeModal(); } catch (e) { } toast(d.k === 'sign' ? 'Contract fully signed' : 'Sent'); commit(); };
+ACT['ok.no'] = d => { if (d.k === 'run' || d.k === 'quote') { const r = S.runs.find(x => x.id === d.id), i = r ? r.steps.findIndex(x => x.status === 'approval') : -1; if (i >= 0) approveStep(r.id, i, true); } else S.messages = S.messages.filter(x => x.id !== d.id); try { closeModal(); } catch (e) { } toast('Skipped. It will not be sent.'); commit(); };
+ACT['ok.see'] = d => okEdit(d);
 ACT['ok.all'] = async (d, el) => { const list = okItems().filter(x => x.mail); if (el) { el.disabled = true; el.innerHTML = '<span class="spin"></span> Sending'; } for (const x of list) await okSend(x); toast(list.length + ' sent'); commit(); };
 function monthSeries(n, fn) {
   const out = [], d = new Date(); d.setDate(1);
@@ -132,7 +133,7 @@ function startSteps() {
   // Short on purpose: only what a studio needs before clients can use it. No time estimates. A step is ticked when the thing is
   // really done, never just because its page was opened.
   return [
-    { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg' },
+    { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg', alt: HOSTED ? ['Read them from my website', 'sw.open'] : null },
     { text: 'Connect your email', note: 'So Elevate can email your clients, and email you if you forget your password.', done: HOSTED ? !!cfg.email : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
     { text: 'Set up card payments', note: 'Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
     { text: 'Put a form on your website', note: 'New leads then land in your pipeline by themselves.', done: !!s.meta.formShared || S.projects.some(p => !p.sample && !p.imp && /form/i.test(p.source || '')), btn: 'Open', act: 'start.form' },
@@ -177,7 +178,7 @@ VIEWS.dashboard = () => {
   const mine = !HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner';
   const start = mine && !S.settings.meta.startHide && left ? `<div class="card start" data-dash="setup" data-more><div class="card-head"><div class="row" style="gap:10px"><svg class="ring" viewBox="0 0 36 36" width="34" height="34" role="img" aria-label="${steps.length - left} of ${steps.length} done"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line-2)" stroke-width="4"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${Math.round((steps.length - left) / steps.length * 94.2)} 94.2" transform="rotate(-90 18 18)"/></svg><h2>Setup checklist</h2></div><button class="btn sm ghost" data-act="start.hide">Hide</button></div>
     <p class="small muted" style="margin-bottom:8px">${left} step${left === 1 ? '' : 's'} left. Any order.</p>
-    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `${x.skip ? `<button class="btn sm ghost" data-act="start.skip" data-k="${x.skip}">Skip</button>` : ''}<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button>
+    <div class="list">${steps.map((x, n) => `<div class="item ${x.done ? 'done' : ''}"><span class="stepdot">${x.done ? '✓' : n + 1}</span><div class="grow">${esc(x.text)}${x.note && !x.done ? `<span class="small muted" style="display:block">${esc(x.note)}</span>` : ''}</div>${x.done ? '<span class="small muted">Done</span>' : `${x.skip ? `<button class="btn sm ghost" data-act="start.skip" data-k="${x.skip}">Skip</button>` : ''}${x.alt ? `<button class="btn sm" data-act="${x.alt[1]}">${esc(x.alt[0])}</button>` : ''}<button class="btn sm" data-act="${x.act}" ${x.s ? `data-s="${x.s}"` : ''}>${x.btn}</button>`}</div>`).join('')}</div><button class="btn sm ghost phone-only" data-act="ui.more" data-label="Show all steps">Show all steps</button>
     <p class="small muted start-foot">${HOSTED && !S.projects.length ? 'Want to look around first? <button class="linkish" data-act="data.loadSample">Load sample clients</button>. You can remove them at any time. ' : ''}Stuck on a step? Your Claude or ChatGPT can do most of these with you. <a href="#connections" data-act="go" data-to="connections">Connect one</a>.</p></div>` : '';
   // The top of Home: a greeting with one plain line about today, the last six months of bookings, and four numbers.
   const enter = V.homeIn !== false && typeof document !== 'undefined'; V.homeIn = false; if (enter) setTimeout(homeCount, 0); if (V.dashEdit && mine && typeof document !== 'undefined') setTimeout(dashEditWire, 0);
@@ -874,7 +875,7 @@ FORM['proj.save'] = v => {
 };
 CHG['proj.team'] = (on, d) => { const p = proj(d.id); p.team = on ? [...new Set([...p.team, d.tm])] : p.team.filter(x => x !== d.tm); commit(); };
 ACT['run.now'] = d => { runNow(d.id); toast('Step completed'); commit(); };
-ACT['run.approve'] = d => { const r = S.runs.find(x => x.id === d.id); approveStep(r.id, r.steps.findIndex(s => s.status === 'approval'), false); commit(); };
+ACT['run.approve'] = d => { const r = S.runs.find(x => x.id === d.id), st = r && r.steps.find(x => x.status === 'approval'); if (st && st.type === 'quote') { if (okQuote(d.id) !== false) { toast('Sent'); commit(); } return; } approveStep(r.id, r.steps.findIndex(s => s.status === 'approval'), false); commit(); };
 ACT['run.skip'] = d => { const r = S.runs.find(x => x.id === d.id); approveStep(r.id, r.steps.findIndex(s => s.status === 'approval'), true); commit(); };
 ACT['run.stop'] = d => { S.runs.find(x => x.id === d.id).status = 'stopped'; commit(); };
 

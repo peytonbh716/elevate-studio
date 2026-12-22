@@ -24,8 +24,8 @@ const NAV = [
   ['setup', 'Setup', [['setup-home', 'All setup'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
-const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit']);
-const sectionOf = r => r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog']);
+const sectionOf = r => r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
 const tabKey = t => TAB_ALIAS[t] || t;
 
@@ -249,7 +249,7 @@ function render() {
   const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
     : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
   $('#rail-foot').innerHTML = (CAP.storage === 'server' ? '' : `<span>${esc(storageLabel())}</span>`) + (CREDIT.text ? (/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : `<span>${esc(CREDIT.text)}</span>`) : '');
-  $('#banners').innerHTML = (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
+  $('#banners').innerHTML = (typeof auBanner === 'function' ? auBanner() : '') + (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
     + (CAP.storage === 'memory' ? `<div class="banner info">This view cannot store data, so changes disappear when you close it.</div>` : '')
     + (typeof hostedBanners === 'function' ? hostedBanners() : '')
     + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
@@ -303,6 +303,11 @@ const DO_LIST = [
   ['Send a contract', 'do.pick', 'data-kind="contract"', 'contract contracts agreement sign signature signed', 'Pick the client, then the contract opens'],
   ['Add a note', 'do.pick', 'data-kind="note"', 'note notes jot write remember', 'Pick the lead, then type the note'],
   ['Log a call', 'do.pick', 'data-kind="call"', 'call calls phone log logged spoke talked rang', 'Pick the lead, then say how it went'],
+  ['Pause everything', 'au.pause', '', 'pause stop halt everything automation automations workflows sequences reminders autopay', 'Stops everything Elevate does by itself'],
+  ['See what Elevate did by itself', 'go', 'data-to="autolog"', 'log history automation automations automatic did why activity', 'Opens the list'],
+  ['Add a lead from an email', 'lead.email', '', 'forward forwarded paste email inquiry lead', 'Paste it and Elevate reads it'],
+  ['Set up from my website', 'sw.open', '', 'website import packages prices faq faqs questionnaire set up setup scan read', 'Reads your packages, prices and questions'],
+  ['Google tag and Meta Pixel', 'tags.open', '', 'google analytics tag ga4 meta facebook pixel tracking', 'Opens Integrations'],
   ['Clear or delete tasks', 'task.clearAll', '', 'delete clear remove tasks task done finished tidy', 'Opens Clear tasks'],
   ['Write an email', 'go', 'data-to="inbox"', 'email emails message write reply inbox mail', 'Opens Emails'],
   ['Set my hours and booking link', 'go', 'data-to="scheduler"', 'hours availability available booking bookings book call calls schedule scheduler scheduling calendly meeting link', 'Opens the Scheduler'],

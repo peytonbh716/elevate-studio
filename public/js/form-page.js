@@ -21,6 +21,13 @@
     if (framed) { say({ crmFormRedirect: to }); setTimeout(function () { try { window.top.location.href = to; } catch (e) { location.href = to; } }, 700); }
     else location.href = to;
   }
+  /* Counts a visit or a lead in the studio's own Google Analytics and Meta Pixel, by asking for a tiny picture. Their code never runs here. */
+  function count(t, what, page, ref, click) {
+    if (!t || navigator.globalPrivacyControl) return; var e = encodeURIComponent, now = Date.now(), id = '', pic = function (u) { (new Image()).src = u; };
+    try { id = localStorage.getItem('v_id') || ''; if (!id) { id = Math.floor(Math.random() * 2e9) + '.' + Math.floor(now / 1000); localStorage.setItem('v_id', id); } } catch (x) { id = Math.floor(Math.random() * 2e9) + '.' + Math.floor(now / 1000); }
+    if (t.meta && (what === 'visit' || t.metaLead)) pic('https://www.facebook.com/tr/?id=' + e(t.meta) + '&ev=' + (what === 'visit' ? 'PageView' : 'Lead') + '&dl=' + e(page) + '&rl=' + e(ref || '') + '&if=false&ts=' + now + (click ? '&fbc=' + e('fb.1.' + now + '.' + click) : '') + '&noscript=1');
+    if (t.ga) pic('https://www.google-analytics.com/g/collect?v=2&tid=' + e(t.ga) + '&cid=' + e(id) + '&sid=' + Math.floor(now / 18e5) + '&sct=1&seg=1&_s=1&en=' + (what === 'visit' ? 'page_view' : 'generate_lead') + '&dl=' + e(page) + '&dr=' + e(ref || '') + '&dt=' + e(document.title));
+  }
   // A calendar step is drawn by the page around this one (embed.js), because a calendar cannot run inside the locked box.
   var hosted = false, waiting = null;
   window.addEventListener('message', function (e) {
@@ -43,7 +50,7 @@
     if (bk && !framed) { location.replace('/q/' + encodeURIComponent(KEY) + location.search); return; }
     if (bk) say({ crmFormHello: 1 });
     // On a website the form loads before it is needed (below the fold, or in a popup that is still closed). It counts as opened once it can be seen.
-    var shown = function () { mark('view'); setTimeout(tell, 0); };
+    var shown = function () { mark('view'); if (r.tags) { if (framed) say({ crmFormSeen: r.tags }); else count(r.tags, 'visit', location.href.split('#')[0], document.referrer, qs.get('fbclid')); } setTimeout(tell, 0); };
     if (framed && window.IntersectionObserver) { var eye = new IntersectionObserver(function (es) { if (es.some(function (x) { return x.isIntersecting; })) { eye.disconnect(); shown(); } }); eye.observe(root); } else shown();
     if (embed) document.documentElement.style.background = 'transparent';
     cfMount(root, form, {
@@ -55,7 +62,7 @@
         return new Promise(function (done) { waiting = done; say({ crmFormCalendar: { name: String(answers[bk.nameId] || '').slice(0, 120), email: String(answers[bk.emailId] || '').slice(0, 200), back: !!(opt && opt.back) } }); });
       },
       onSaved: function (answers) {
-        say({ crmFormSubmitted: KEY });
+        say({ crmFormSubmitted: KEY, crmFormTags: r.tags || null }); if (r.tags && !framed) count(r.tags, 'lead', location.href.split('#')[0], document.referrer, qs.get('fbclid'));
         try { document.dispatchEvent(new CustomEvent('crm:form-submitted', { detail: { form: form.name, answers: answers } })); } catch (e) { /* the studio's own code failed; the lead is already saved */ }
       },
       // A rule's own message stays up for 4 seconds, long enough to read, before they are sent on.

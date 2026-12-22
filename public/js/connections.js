@@ -69,6 +69,7 @@ VIEWS.connections = () => {
     ${cnRow('calendly', 'Calendly', 'Bookings show up here', tone(c.calendly), on(c.calendly), `<p>Bookings and cancellations in Calendly show up here, and the lead moves to "Call booked".</p>${form('calendly')}${cnCal(h && c.calendly)}`)}
     <h2 class="cn-h">Ads</h2>
     ${cnRow('meta', 'Meta ads', 'Send Lead, Schedule and Purchase events', tone(c.meta), on(c.meta), `<p>Workflows send these events to Meta, so your ads learn from real bookings.</p>${form('meta')}`)}
+    ${cnRow('tags', 'Google tag and Meta Pixel', 'Count visits and leads from your forms and website', tone(tagsOn()), on(tagsOn()), tagsForm())}
     <h2 class="cn-h">Assistants and other apps</h2>
     ${cnRow('claude', 'Claude', 'Your CRM manager. Ask for anything in plain words', tone(cl.on), h ? (cl.loading ? '' : on(cl.on)) : '', cnClaude(h, cl))}
     ${cnRow('ai', 'Other assistants', 'ChatGPT, Grok and others, through the same connection', tone((cl.list || []).some(x => x.app !== 'Claude')), h && (cl.list || []).some(x => x.app !== 'Claude') ? on(true) : '', cnOthers(h, cl))}
