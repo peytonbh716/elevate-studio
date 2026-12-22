@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.87.0";
+export const VERSION = "2.88.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -102,9 +102,22 @@ const myFontCss = list => (list || []).map(f => `@font-face{font-family:"${f.nam
 function myFontsOn() { if (typeof document === 'undefined') return; const css = myFontCss(myFonts()); let el = document.getElementById('my-fonts'); if (!css) { if (el) el.remove(); return; } if (!el) { el = document.createElement('style'); el.id = 'my-fonts'; document.head.appendChild(el); } if (el.textContent !== css) el.textContent = css; }
 /* A studio's own colors and fonts, laid over the theme. Text on buttons is picked for contrast, and the highlight
    color is only used for text where it stays readable. */
-function applyBrand() {
+/* What clients see can differ from what the owner works in: a dark CRM and a white client side, say.
+   studio.clientLook is the theme for client pages (empty: the same as the CRM). brand.only === 'clients' keeps the brand's colors and fonts off the CRM. */
+const clientLook = () => { const st = (S.settings && S.settings.studio) || {}; return st.clientLook || st.look || ''; };
+// The portal's design: the studio's own, with anything set for this one client laid over it.
+function portalCfg(p) {
+  const base = (S.settings.custom || {}).portal || (S.settings.studio || {}).portal || {}, o = p && p.portalLook; if (!o) return base; const out = Object.assign({}, base);
+  ['cover', 'src', 'kicker', 'title', 'note'].forEach(k => { if (o[k]) out[k] = o[k]; }); const st = {}; Object.keys(o.style || {}).forEach(k => { if (o.style[k] !== '' && o.style[k] != null) st[k] = o.style[k]; }); out.style = Object.assign({}, base.style, st); return out;
+}
+// Ready-made colors for client pages and forms: page, cards, text, buttons.
+const PALETTES = [['white', 'White', '#ffffff', '#ffffff', '#1c1c1c', '#1c1c1c'], ['cream', 'Warm beige', '#f5efe6', '#fffdf9', '#2e2823', '#8a6b4f'], ['sage', 'Sage', '#eef1ea', '#ffffff', '#27302a', '#5d7360'], ['blush', 'Blush', '#faf0ee', '#ffffff', '#3a2a2a', '#a5605c'], ['navy', 'Navy', '#f3f5f8', '#ffffff', '#15233b', '#1f3a68'], ['char', 'Charcoal', '#1a1a1a', '#262626', '#f4f1ea', '#e6d3b3']];
+const palTiles = (act, on) => `<div class="pals">${PALETTES.map(x => `<button type="button" class="pal${on === x[0] ? ' on' : ''}" data-act="${act}" data-k="${x[0]}" aria-pressed="${on === x[0]}"><span class="pal-sw" style="background:${x[2]}"><i style="background:${x[3]};color:${x[4]}">Aa</i><u style="background:${x[5]}"></u></span>${x[1]}</button>`).join('')}</div>`;
+const palOf = st => (PALETTES.find(x => st && st.bg === x[2] && st.card === x[3] && st.ink === x[4] && st.accent === x[5]) || [''])[0];
+const onClientPage = () => typeof document !== 'undefined' && !!document.body && document.body.classList.contains('public');
+function applyBrand(asClient) {
   if (typeof document === 'undefined') return; const st = document.documentElement.style; let has = null; try { has = S && S.settings; } catch (e) { has = null; }   // runs once before the data exists
-  const b = (has && ((S.settings.custom || {}).brand || (S.settings.studio || {}).brand)) || {}, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+  const b0 = (has && ((S.settings.custom || {}).brand || (S.settings.studio || {}).brand)) || {}, b = b0.only === 'clients' && !asClient && !onClientPage() ? {} : b0, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
   const lum = h => { const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]; };
   const con = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05), set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
   const bg = hex(b.bg), sf = hex(b.surface), ink = hex(b.ink), ac = hex(b.accent);
@@ -119,17 +132,33 @@ function applyBrand() {
   let link = document.getElementById('brand-fonts'); const href = web.length ? 'https://fonts.googleapis.com/css2?' + web.filter((f, i) => web.indexOf(f) === i).map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap' : '';
   if (href) { if (!link) { link = document.createElement('link'); link.id = 'brand-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); } if (link.getAttribute('href') !== href) link.setAttribute('href', href); } else if (link) link.remove();
 }
+/* The client side's colors and fonts as one line of CSS, for previews drawn inside the CRM. Empty when client pages look the same as the CRM.
+   It dresses the page as a client sees it for an instant, reads every design value, and puts the page back; nothing is drawn in between. */
+const CV = { key: '', css: '' };
+function clientVars() {
+  if (typeof document === 'undefined' || onClientPage()) return ''; const st = S.settings.studio || {}, b = (S.settings.custom || {}).brand || {}, look = lookFix(clientLook()); if (lookFix(st.look) === look && b.only !== 'clients') return '';
+  const key = JSON.stringify([st.look, look, b]); if (CV.key === key) return CV.css; const root = document.documentElement, was = ['data-theme', 'data-mode', 'style'].map(k => [k, root.getAttribute(k)]), names = new Set();
+  for (const sh of document.styleSheets) { let rs = null; try { rs = sh.cssRules; } catch (e) { continue; } for (const x of rs || []) if (x.style && /^(:root|html)/.test(x.selectorText || '')) for (let i = 0; i < x.style.length; i++) if (x.style[i].startsWith('--')) names.add(x.style[i]); }
+  ['--accent-ink', '--accent-text', '--accent-soft'].forEach(n => names.add(n));
+  try { setLook(look); applyBrand(true); const cs = getComputedStyle(root); CV.css = Array.from(names).map(n => [n, cs.getPropertyValue(n).trim()]).filter(x => x[1]).map(x => x[0] + ':' + x[1]).join(';') + ';background:' + (cs.getPropertyValue('--bg').trim() || '#fff') + ';color:' + cs.getPropertyValue('--ink').trim() + ';color-scheme:' + (lookDark(look || 'prism') ? 'dark' : 'light'); }
+  finally { was.forEach(([k, v]) => (v == null ? root.removeAttribute(k) : root.setAttribute(k, v))); }
+  CV.key = key; if (lookOf(look).id !== lookOf(st.look).id) { let l = document.getElementById('client-look-fonts'); if (!l) { l = document.createElement('link'); l.id = 'client-look-fonts'; l.rel = 'stylesheet'; document.head.appendChild(l); } l.href = 'https://fonts.googleapis.com/css2?' + lookOf(look).fonts + '&display=swap'; }
+  return CV.css;
+}
 // Neon comes dark or light. The light one is saved as 'prism-light' so it travels everywhere a theme does (client pages too).
 // Every look comes on a light or a dark background. The saved name carries it: 'prism' is dark and 'prism-light' light;
 // 'editorial' and 'trail' are light and 'editorial-dark' and 'trail-dark' dark. Black Tie (the old 'noir') is now Cover Story, dark.
 const lookFix = id => (id === 'noir' ? 'editorial-dark' : String(id || '')), lookBase = id => lookFix(id).replace(/-(light|dark)$/, ''), lookDark = id => { id = lookFix(id); return id === 'prism' || /-dark$/.test(id); };
 const lookId = (base, dark) => (base === 'prism' ? (dark ? 'prism' : 'prism-light') : dark ? base + '-dark' : base);
 const lookOf = id => LOOKS.find(l => l.id === lookBase(id)) || LOOKS[0];
-function applyLook(id) {
-  if (typeof document === 'undefined') return;
+function setLook(id) {
   id = lookFix(id); const look = lookOf(id), root = document.documentElement, theme = id === 'prism-light' ? id : look.id === LOOKS[0].id ? '' : look.id;
   if (look.id !== 'prism' && lookDark(id)) root.setAttribute('data-mode', 'dark'); else root.removeAttribute('data-mode');
   if (!theme) root.removeAttribute('data-theme'); else if (root.getAttribute('data-theme') !== theme) root.setAttribute('data-theme', theme);
+  return [look, theme];
+}
+function applyLook(id) {
+  if (typeof document === 'undefined') return; const [look, theme] = setLook(id);
   const href = 'https://fonts.googleapis.com/css2?' + look.fonts + '&display=swap'; let link = document.getElementById('look-fonts');
   if (!link) { link = document.createElement('link'); link.id = 'look-fonts'; link.rel = 'stylesheet'; document.head.appendChild(link); }
   if (link.getAttribute('href') !== href) link.setAttribute('href', href);
@@ -1183,7 +1212,7 @@ function tick(force) {
       if (inv.autopay && dd <= 0 && typeof PORTAL_BASE !== 'string') { payPart(inv, part.id, { method: 'Autopay (test mode)' }); changed = true; continue; }
       if (!rem.on || p.noAuto || (p.autopay && p.autopay.on && dd >= 0)) continue;
       const kind = dd < -rem.after ? 'late' : (dd >= 0 && dd <= rem.before ? 'soon' : null);
-      if (kind && !(part.rem || {})[kind]) {
+      if (kind && !(part.rem || {})[kind] && !(part.said && dayDiff(td, ymd(new Date(part.said.at))) < 7)) {   // they say it is on its way: give it a week
         part.rem = Object.assign({}, part.rem, { [kind]: true });
         const tpl = S.emailTpls.find(t => t.key === (kind === 'late' ? 'overdue' : 'reminder'));
         const x = { 'payment.amount': money(part.amount), 'payment.due': fmtD(part.due), 'payment.label': part.label };
@@ -1235,6 +1264,17 @@ const typeNotice = t => (t && t.minNoticeHrs !== '' && t.minNoticeHrs != null &&
 const typeMaxDays = t => (t && Number(t.maxDays) > 0 ? Number(t.maxDays) : Number(S.settings.availability.maxDays) || 30);
 const typeWins = (t, hid, dow) => (t && t.ownHours && t.days ? t.days[dow] || [] : hostWins(hid, dow));
 // A booking that is not a sales call (a coaching call with a client, say) stays out of show rates, close rates and the pipeline.
+// Held online? Then the host's own meeting link stands in for "Video call". A session on location or a phone call keeps its place.
+/* Paid outside Elevate. A Wise Quick Pay link takes the amount, the currency and a reference in its address; the amount always comes from the invoice. */
+const wiseOk = l => /^https:\/\/(www\.)?wise\.com\/pay\/(business|me)\/[A-Za-z0-9._@%-]{1,80}$/i.test(l || '');
+const wiseUrl = (l, amount, cur, ref) => (wiseOk(l) && Number(amount) > 0 ? `${l}?amount=${Math.round(Number(amount) * 100) / 100}&currency=${encodeURIComponent(cur || 'USD')}&description=${encodeURIComponent(String(ref || '').slice(0, 60))}` : '');
+// A client says they sent it. Nothing is marked paid here: the studio gets a task, and reminders for that payment rest for a week.
+let saidPaid = (inv, partId, by) => {
+  const part = inv.schedule.find(x => x.id === partId), p = proj(inv.projectId); if (!part || part.paidAt || part.said || !p) return;
+  part.said = { at: nowISO(), by: by || '' }; log(p, 'payment', `${by || 'The client'} says ${money(part.amount)} is on its way (${part.label}, invoice ${inv.number})`);
+  addTask({ title: `Check that ${money(part.amount)} from ${coupleName(contactOf(p))} arrived, then record it on invoice ${inv.number}`, projectId: p.id, due: today(), auto: true }); emit('payment.said', p, { amount: part.amount, payment: part.label });
+};
+const onlineType = t => { const l = String((t && t.location) || ''); return !l.trim() || (/video|zoom|meet|online|virtual|web|call|teams|skype|facetime/i.test(l) && !/phone/i.test(l)); };
 const salesAppt = a => !!a && !a.plain;
 function slotsHost(type, dateStr, skipId, hid) {
   const av = S.settings.availability, off = dayDiff(dateStr, today()), mini = type.kind === 'mini', dur = Number(type.duration) || 30;
@@ -1288,7 +1328,8 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
   // meeting made for this booking, else the host's own meeting link, else what the event type says.
   const hid = type.kind && type.kind !== 'one' ? HOST_ME : (who.hostId && hostsOf(type).includes(who.hostId) ? who.hostId : pickHost(type, dateStr, mins) || hostsOf(type)[0]), hh = hostById(hid);
   if (hid !== HOST_ME || hostsOf(type).length > 1) { a.hostId = hid; a.host = hostName(hid); }
-  if (opt.zoom && /^https:\/\//i.test(opt.zoom.url || '')) { a.location = opt.zoom.url; a.zoomId = String(opt.zoom.id || ''); a.zoomAt = a.start; }
+  if (opt.zoom && /^https:\/\//i.test(opt.zoom.url || '')) { a.location = opt.zoom.url; if (opt.zoom.meet) a.meet = true; else { a.zoomId = String(opt.zoom.id || ''); a.zoomAt = a.start; } }
+  else if (!onlineType(type)) { /* in person: the place on the event type stands */ }
   else if (hh && /^https:\/\//i.test(hh.link || '')) a.location = hh.link;
   else if (hid === HOST_ME && /^https:\/\//i.test((S.settings.availability || {}).link || '')) a.location = S.settings.availability.link;
   if (opt.zoomNote) a.zoomNote = String(opt.zoomNote).slice(0, 160);
@@ -1700,20 +1741,36 @@ function readInquiry(m) {
   if (!out.subject) out.subject = String(m.subject || '').replace(/^\s*((fwd?|re):\s*)+/i, '').trim(); if (NOT_PERSON.test(out.email)) { out.email = ''; out.name = ''; }
   // "Label: value", or a label on one line and the value on the next.
   const lines = body.split('\n').map(l => l.replace(/\*/g, '').trim()), lab = re => { for (let i = 0; i < lines.length; i++) { const x = new RegExp('^(?:' + re + ')\\s*[:?]\\s*(.*)$', 'i').exec(lines[i]); if (x) { const v = x[1] || lines.slice(i + 1).find(Boolean) || ''; if (v && !/^[\w' ]{2,30}[:?]\s*$/.test(v)) return v.trim(); } } return ''; };
-  const nm = lab("(?:your |full |first |contact |client )?name(?:s)?(?: \\(.*?\\))?") || [lab('first name'), lab('last name')].filter(Boolean).join(' '); if (nm) out.name = nm.slice(0, 120); const em = lab('(?:your )?e-?mail(?: address)?'), e2 = /([^\s<>"(\[]+@[^\s<>")\]]+\.[a-z]{2,})/i.exec(em || ''); if (e2) out.email = e2[1].toLowerCase();
-  const ph = lab('(?:your )?(?:phone|mobile|cell|telephone)(?: number)?'); if (ph && ph.replace(/\D/g, '').length >= 7) out.phone = ph.slice(0, 40); else { const x = /(?:^|\s)(\+?1?[\s.-]?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})\b/.exec(body); if (x) out.phone = x[1].trim(); }
+  const nm = (lab("(?:your |full |contact |client |couple'?s? |both )?(?:full )?names?(?: \\(.*?\\))?") || [lab('first name'), lab('last name')].filter(Boolean).join(' ') || lab("(?:first name|what(?:'s| is| are) your (?:full |first )?names?)")) || [lab('first name'), lab('last name')].filter(Boolean).join(' '); if (nm) out.name = nm.slice(0, 120); const em = lab("(?:your |contact |best |what(?:'s| is) your )?e-?mail(?: address)?"), e2 = /([^\s<>"(\[]+@[^\s<>")\]]+\.[a-z]{2,})/i.exec(em || ''); if (e2) out.email = e2[1].toLowerCase();
+  const ph = lab("(?:your |contact |best |what(?:'s| is) your )?(?:phone|mobile|cell|telephone)(?: number)?"); if (ph && ph.replace(/\D/g, '').length >= 7) out.phone = ph.slice(0, 40); else { const x = /(?:^|\s)(\+?1?[\s.-]?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})\b/.exec(body); if (x) out.phone = x[1].trim(); }
   out.partnerName = lab("(?:partner|fianc[eé]+|spouse)(?:'?s)?(?: name)?").slice(0, 120); out.eventDate = readDate(lab('(?:event |wedding |session |preferred )?date(?: of (?:event|wedding))?')) || readDate(body); out.venue = lab('(?:event |wedding |ceremony )?(?:venue|location|place)(?: name)?(?: and location)?').slice(0, 200);
   if (!out.email) { const x = /([^\s<>"(\[]+@[^\s<>")\]]+\.[a-z]{2,})/i.exec(body); if (x && !NOT_PERSON.test(x[1])) out.email = x[1].toLowerCase(); }
   out.message = body.trim().slice(0, 6000); return out;
 }
+/* The form an owner already has on their website, sent here by whatever built it. Every tool packs its answers differently, so this
+   looks for "question and answer" pairs anywhere in what arrived, and falls back to the plain field names. Returns "Question: answer" lines. */
+function formLines(j) {
+  const val = v => { if (v == null) return ''; if (Array.isArray(v)) return v.map(val).filter(Boolean).join(', '); if (typeof v === 'object') { if (v.first || v.last) return [v.first, v.last].filter(Boolean).join(' '); if (v.year && v.month && v.day) return `${v.year}-${String(v.month).padStart(2, '0')}-${String(v.day).padStart(2, '0')}`; return val(v.label || v.labels || v.value || v.text || v.name || ''); } return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v).trim(); };
+  const pairs = [], add = (k, v) => { k = String(k || '').replace(/<[^>]+>/g, ' ').replace(/[\s*:?]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 160); v = val(v).slice(0, 4000); if (k && v && pairs.length < 60 && !pairs.some(x => x[0].toLowerCase() === k.toLowerCase())) pairs.push([k, v]); };
+  // Typeform keeps the questions and the answers in two lists.
+  const tf = j && (j.form_response || (j.definition && j.answers ? j : null)); if (tf && Array.isArray(tf.answers)) { const qs = {}; (((tf.definition || {}).fields) || []).forEach(f => { qs[f.id || f.ref] = f.title; }); tf.answers.forEach(a => { const f = a.field || {}; add(qs[f.id] || qs[f.ref] || f.ref || a.type, a[a.type]); }); }
+  const LAB = ['label', 'question', 'title', 'field_label', 'fieldLabel', 'fieldName', 'name', 'key'], VAL = ['value', 'answer', 'response', 'fieldValue', 'text'];
+  const walk = (o, d) => { if (!o || typeof o !== 'object' || d > 6) return; if (Array.isArray(o)) { o.slice(0, 80).forEach(x => { if (x && typeof x === 'object' && !Array.isArray(x)) { const l = LAB.find(k => typeof x[k] === 'string' && x[k].trim()), v = VAL.find(k => x[k] != null && k !== l); if (l && v) { let y = x[v]; if (Array.isArray(y) && Array.isArray(x.options)) y = y.map(id => { const op = x.options.find(q => q && q.id === id); return op ? op.text || op.label : id; }); return add(x[l], y); } } walk(x, d + 1); }); return; }
+    Object.keys(o).slice(0, 80).forEach(k => { const x = o[k]; if (x && typeof x === 'object' && !Array.isArray(x)) { const l = LAB.slice(0, 5).find(q => typeof x[q] === 'string'), v = VAL.find(q => x[q] != null); if (l && v) return add(x[l], x[v]); } walk(x, d + 1); }); };
+  if (!pairs.length) walk(j, 0);
+  const SKIP = /(^|\s)(ids?|uuid|token|nonce|hash|ip|agent|referr?er|re ?captcha|captcha|honeypot|consent|utm|gclid|fbclid)(\s|$)|^(locale|language|created( at| date)?|updated( at)?|submitted( at)?|timestamp|time|url|link|slug|status|type|event|event type|version|form|form name|page( url| title)?|action|post|source|site|metasite|instance|revision|signature|subscription|domain|ok)$/i;
+  const flat = (o, d, name) => { if (!o || typeof o !== 'object' || d > 5) return; Object.keys(o).slice(0, 80).forEach(k => { const x = o[k], n = k.replace(/^(field|fields|form_fields|form|data|your)[:._\-\[]+/i, '').replace(/[\]\[]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.:]+/g, ' ').replace(/\s[0-9a-f]{4,8}$/i, '').trim(); if (x && typeof x === 'object' && !Array.isArray(x)) { if (x.first || x.last) add(n || 'name', x); else flat(x, d + 1, n); return; } if (/^\d+$/.test(n) || !n || SKIP.test(n)) return; const v = val(x); if (v && !/^https?:\/\/\S+$/.test(v) && !/^[0-9a-f-]{24,}$/i.test(v)) add(n === 'value' ? name : n, v); }); };
+  if (!pairs.some(x => /mail|phone/i.test(x[0]) || /@/.test(x[1]))) flat(j, 0, '');
+  return pairs.map(x => x[0] + ': ' + x[1]).join('\n');
+}
 /* Makes the lead, or adds the email to the lead that person already has. Returns { id, was } or { error }. */
-function leadFromEmail(m, via) {
+function leadFromEmail(m, via, from) {
   const d = readInquiry(m), mid = String(m.mid || '').slice(0, 300); if (mid && S.messages.some(x => x.mid === mid)) return { error: 'This email is already here.' };
   if (!d.email && !d.name && !d.phone) { return { error: 'No name, email or phone number was found in it.' }; }
   const c = d.email && S.contacts.find(x => String(x.email || '').toLowerCase() === d.email), old = c && S.projects.filter(x => x.contactId === c.id && x.status === 'active').pop();
-  const p = old || createLead({ name: d.name || d.email || d.phone, email: d.email, phone: d.phone, partnerName: d.partnerName, eventDate: d.eventDate, venue: d.venue, source: 'Email', notes: '' }, { via: via || 'a forwarded email' });
+  const p = old || createLead({ name: d.name || d.email || d.phone, email: d.email, phone: d.phone, partnerName: d.partnerName, eventDate: d.eventDate, venue: d.venue, source: from || 'Email', notes: '' }, { via: via || 'a forwarded email' });
   S.messages.push({ id: uid('m'), projectId: p.id, dir: 'in', to: S.settings.studio.email, from: d.email, subject: (d.subject || '(no subject)').slice(0, 300), body: d.message || '(This email had no text.)', ts: nowISO(), status: 'received', read: false, via: 'email', mid });
-  if (!old) { p.notes = d.message.slice(0, 2000); autoLog(p, 'Made a lead from an email', 'You forwarded it to Elevate'); } log(p, 'email', 'Inquiry email added'); return { id: p.id, was: !!old };
+  if (!old) { p.notes = d.message.slice(0, 2000); autoLog(p, from ? 'Made a lead from your website form' : 'Made a lead from an email', from ? 'Your form is connected to Elevate' : 'You forwarded it to Elevate'); } log(p, 'email', from ? 'Website form answers added' : 'Inquiry email added'); return { id: p.id, was: !!old };
 }
 
 /* ===== public/js/sun.js ===== */
@@ -2046,10 +2103,10 @@ function payerSlice(x, cfg) {
 const publicType = t => ({ id: t.id, slug: t.slug || '', kind: t.kind || 'one', name: t.name, duration: t.duration, buffer: t.buffer, step: t.step, location: t.location, desc: t.desc, capacity: t.capacity, price: t.price, dates: t.dates || [], questions: t.questions || [], redirect: t.redirect || '', secret: !!t.secret, hosts: hostsOf(t) });
 function publicSettings(cfg, types) {
   const s = S.settings;
-  return { meta: { setup: true, sample: false }, studio: { name: s.studio.name, owner: s.studio.owner, email: s.studio.email, phone: s.studio.phone, website: s.studio.website, tz: s.studio.tz || '', look: s.studio.look || '', credit: s.studio.credit !== false, brand: (s.custom || {}).brand || null, portal: (s.custom || {}).portal || null },
-    currency: s.currency, taxRate: 0, stages: s.stages, sources: [], expenseCats: [], deliverables: [], team: [], sessionTypes: (types || typesListed()).map(publicType), availability: Object.assign({}, s.availability, { link: '', zoomOn: false, own: (s.availability.own || []).filter(e => e.busy !== false).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })) }), hosts: (s.hosts || []).map(h => ({ id: h.id, name: '', own: !!h.own, days: h.days || {}, external: (h.external || []).map(e => ({ start: e.start, end: e.end })) })),   // a host's hours and busy times only: no name, email or links
+  return { meta: { setup: true, sample: false }, studio: { name: s.studio.name, owner: s.studio.owner, email: s.studio.email, phone: s.studio.phone, website: s.studio.website, tz: s.studio.tz || '', look: clientLook(), credit: s.studio.credit !== false, brand: (s.custom || {}).brand || null, portal: (s.custom || {}).portal || null },
+    currency: s.currency, taxRate: 0, stages: s.stages, sources: [], expenseCats: [], deliverables: [], team: [], sessionTypes: (types || typesListed()).map(publicType), availability: Object.assign({}, s.availability, { link: '', zoomOn: false, meetOn: false, own: (s.availability.own || []).filter(e => e.busy !== false).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })) }), hosts: (s.hosts || []).map(h => ({ id: h.id, name: '', own: !!h.own, days: h.days || {}, external: (h.external || []).map(e => ({ start: e.start, end: e.end })) })),   // a host's hours and busy times only: no name, email or links
    
-    email: { mode: 'log' }, reminders: { on: false, before: 0, after: 0 }, payments: { link: s.payments.link || '', later: !!cfg.stripe && !!s.payments.later, tips: !!cfg.stripe && !!s.payments.tips, stripe: !!cfg.stripe, paypal: !!cfg.paypal, square: !!cfg.square, test: !cfg.stripe && !cfg.paypal && !cfg.square && !!cfg.test } };
+    email: { mode: 'log' }, reminders: { on: false, before: 0, after: 0 }, payments: { link: s.payments.link || '', wise: s.payments.wise || '', bank: s.payments.bank || '', later: !!cfg.stripe && !!s.payments.later, tips: !!cfg.stripe && !!s.payments.tips, stripe: !!cfg.stripe, paypal: !!cfg.paypal, square: !!cfg.square, test: !cfg.stripe && !cfg.paypal && !cfg.square && !!cfg.test } };
 }
 function busyAppts(ownProjectId) {
   // The event type stays on a hidden booking so a group time can show how many spots are left. No names or details leave.
@@ -2064,7 +2121,7 @@ function portalSlice(token, cfg) {
   const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft');
   const pk = new Set(proposals.flatMap(x => x.packageIds).concat(p.packageId || [])), ad = new Set(proposals.flatMap(x => x.addonIds));
   const sends = S.formSends.filter(x => x.projectId === pid), fids = new Set(sends.map(x => x.formId));
-  out.settings = publicSettings(cfg);
+  out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p);
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
     team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null,
@@ -2149,7 +2206,7 @@ function cleanAnswers(form, raw) {
 }
 function missingRequired(form, a) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); }
 /* Galleries. The gallery page gets the studio's name and colors and nothing else. */
-function galleryFace() { return { currency: S.settings.currency || 'USD', name: S.settings.studio.name, look: S.settings.studio.look || '', brand: (S.settings.custom || {}).brand || null, store: storeFace() }; }
+function galleryFace() { return { currency: S.settings.currency || 'USD', name: S.settings.studio.name, look: clientLook(), brand: (S.settings.custom || {}).brand || null, store: storeFace() }; }
 // "Your gallery is ready", sent through the same queue as every other client email. Also listed under the project's deliverables, so it shows in the client portal.
 function galleryEmail(d) {
   const p = proj(d.projectId); if (!p) return 'That project was not found.'; const c = contactOf(p); if (!c || !c.email) return 'This client has no email address yet.';
@@ -2183,7 +2240,7 @@ function agreementSend(d) {
 const agByToken = tok => (S.agreements || []).find(x => x.token && x.token === tok && x.status !== 'draft');
 function agreementSlice(tok) {
   const a = agByToken(tok); if (!a) return null; const st = S.settings.studio;
-  return { studio: st.name, look: st.look || '', title: str(a.title, 200), name: str(a.name, 120), body: String(a.bodyFinal || ''), sig: a.sig ? { name: a.sig.name, mode: a.sig.mode, strokes: a.sig.strokes || null, ts: a.sig.ts } : null, studioSig: a.studioSig ? { name: a.studioSig.name, ts: a.studioSig.ts } : null };
+  return { studio: st.name, look: clientLook(), title: str(a.title, 200), name: str(a.name, 120), body: String(a.bodyFinal || ''), sig: a.sig ? { name: a.sig.name, mode: a.sig.mode, strokes: a.sig.strokes || null, ts: a.sig.ts } : null, studioSig: a.studioSig ? { name: a.studioSig.name, ts: a.studioSig.ts } : null };
 }
 function agreementSign(d) {
   const a = agByToken(d.t); if (!a) return { error: 'This link is not valid.' }; if (a.sig) return { error: 'This agreement is already signed.' };
@@ -2283,7 +2340,7 @@ function pubTags() {
 }
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null;
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: S.settings.studio.look || '', form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: f.style || {}, fonts: myFonts().filter(m => Object.keys(f.style || {}).some(k => /font$/i.test(k) && f.style[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: f.style || {}, fonts: myFonts().filter(m => Object.keys(f.style || {}).some(k => /font$/i.test(k) && f.style[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
     fields: f.fields.map(fl => ({ id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', text: fl.text || '', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
@@ -2293,7 +2350,7 @@ function publicFormView(token) {
 function portalOp(token, op, meta, cfg) {
   let p = projectByToken(token), payer = null;
   // A payer's link may open and sign their own agreement and pay an invoice. Everything else on a project is the couple's.
-  if (!p) { const x = payerByToken(token); if (!x) return 'This link is no longer active.'; p = x.p; payer = x.py; if (!['viewed', 'sign', 'payTest'].includes(op.op) || (op.op === 'viewed' && op.kind === 'proposal')) return 'That is not available on this link.'; }
+  if (!p) { const x = payerByToken(token); if (!x) return 'This link is no longer active.'; p = x.p; payer = x.py; if (!['viewed', 'sign', 'payTest', 'saidPaid'].includes(op.op) || (op.op === 'viewed' && op.kind === 'proposal')) return 'That is not available on this link.'; }
   const mine = (list, id) => list.find(x => x.id === id && x.projectId === p.id && (list !== S.contracts || (payer ? x.payerId === payer.id : !x.payerId)));
   if (op.op === 'viewed') {
     const now = nowISO();
@@ -2328,6 +2385,11 @@ function portalOp(token, op, meta, cfg) {
     const part = inv.schedule.find(x => x.id === op.partId); if (!part) return 'That payment is not on this invoice.';
     payPart(inv, part.id, { method: 'Card (test mode)', paidBy: payer ? payer.name : '' }); return '';
   }
+  // "I have sent it" (Wise or a bank transfer). It never marks anything paid: it tells the studio to look, and the studio records the payment.
+  if (op.op === 'saidPaid') {
+    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (!S.settings.payments.wise && !S.settings.payments.bank) return 'That is not available here.';
+    if (!inv.schedule.some(x => x.id === op.partId)) return 'That payment is not on this invoice.'; saidPaid(inv, op.partId, payer ? payer.name : ''); return '';
+  }
   if (op.op === 'form') {
     const fs = mine(S.formSends, op.id); if (!fs) return 'This questionnaire is not available.'; if (fs.status !== 'sent') return '';
     const f = S.forms.find(x => x.id === fs.formId); if (!f) return 'This questionnaire is not available.';
@@ -2347,7 +2409,7 @@ function bookPlan(d) {
   const type = typesOpen().find(t => t.id === d.typeId); if (!type) return { error: 'That is not open for booking right now.' };
   const date = str(d.date, 10), slot = Number(d.slot); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !slotsFor(type, date).includes(slot)) return { error: 'That time was just taken. Please pick another.' };
   const kind = type.kind || 'one', host = kind === 'one' ? pickHost(type, date, slot) : HOST_ME, start = new Date(`${date}T${hmStr(slot)}`);
-  return { host, zoom: !!type.zoom && kind === 'one', zoomOn: hostZoomOn(host), topic: `${type.name}: ${str(d.name, 120)}`, start: start.toISOString().slice(0, 19) + 'Z', duration: Number(type.duration) || 30 };
+  return { host, zoom: !!(type.zoom || type.meet) && kind === 'one', meet: !!type.meet, zoomOn: type.meet ? hostMeetOn(host) : hostZoomOn(host), topic: `${type.name}: ${str(d.name, 120)}`, start: start.toISOString().slice(0, 19) + 'Z', duration: Number(type.duration) || 30 };
 }
 function bookOp(d) {
   const type = typesOpen().find(t => t.id === d.typeId); if (!type) return 'That is not open for booking right now.';
@@ -2357,28 +2419,29 @@ function bookOp(d) {
   const name = str(d.name, 120), email = str(d.email, 200); if (!d.projectId && (name.length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) return 'Enter your name and a valid email.';
   const answers = Array.isArray(d.answers) ? d.answers.slice(0, 8).map(x => str(x, 1000)) : [], tracking = {};
   if (d.tracking && typeof d.tracking === 'object') Object.keys(d.tracking).slice(0, 30).forEach(k => { if (TRACK_KEYS.test(k) && d.tracking[k]) tracking[k] = str(d.tracking[k], 300); });
-  const zoom = d.zoom && /^https:\/\/[\w.-]*zoom\.(us|com)\//i.test(d.zoom.url || '') ? { url: str(d.zoom.url, 600), id: str(d.zoom.id, 40) } : null;
+  const zoom = d.zoom && (d.zoom.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(d.zoom.url || '') ? { url: str(d.zoom.url, 600), id: str(d.zoom.id, 40), meet: !!d.zoom.meet } : null;
   bookAppt(type, date, slot, { name, email, notes: str(d.notes, 2000), projectId: d.projectId || '', answers, tracking, hostId }, { zoom, zoomNote: zoom ? '' : str(d.zoomNote, 160) }); return '';
 }
 /* Zoom meetings that no longer match their booking: the booking was cancelled (delete the meeting) or moved (change its time). */
+const MEET_URL = /^https:\/\/meet\.google\.com\/[a-z0-9-]+$/i, hostMeetOn = id => (id === HOST_ME ? !!S.settings.availability.meetOn : !!(hostById(id) || {}).meetOn);
 const hostZoomOn = id => (id === HOST_ME ? !!S.settings.availability.zoomOn : !!(hostById(id) || {}).zoomOn);
 // What the server learned from Composio about each host's Zoom sign-in. null means it could not ask: leave that one as it was.
-function setHostZoom(on) { const av = S.settings.availability; Object.keys(on || {}).forEach(id => { if (on[id] == null) return; if (id === HOST_ME) { if (!!av.zoomOn !== !!on[id]) av.zoomOn = !!on[id]; } else { const h = (S.settings.hosts || []).find(x => x.id === id); if (h && !!h.zoomOn !== !!on[id]) h.zoomOn = !!on[id]; } }); return true; }
+function setHostZoom(on, meet) { const av = S.settings.availability; Object.keys(meet || {}).forEach(id => { const o = id === HOST_ME ? av : (S.settings.hosts || []).find(x => x.id === id); if (o && meet[id] != null && !!o.meetOn !== !!meet[id]) o.meetOn = !!meet[id]; }); Object.keys(on || {}).forEach(id => { if (on[id] == null) return; if (id === HOST_ME) { if (!!av.zoomOn !== !!on[id]) av.zoomOn = !!on[id]; } else { const h = (S.settings.hosts || []).find(x => x.id === id); if (h && !!h.zoomOn !== !!on[id]) h.zoomOn = !!on[id]; } }); return true; }
 function zoomTodo() {
   const utc = x => new Date(x).toISOString().slice(0, 19) + 'Z', mins = a => Math.max(5, Math.round((new Date(a.end) - new Date(a.start)) / 6e4)), out = [];
   S.appts.forEach(a => {
     if (out.length >= 5) return;
     if (a.zoomId) { if ((a.status === 'cancelled' && !a.zoomGone) || (a.status === 'confirmed' && a.zoomAt !== a.start)) out.push({ id: a.id, zoomId: a.zoomId, host: apptHost(a), gone: a.status === 'cancelled', topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) }); return; }
     // Booked from the client portal or inside the CRM, where no meeting was made at the time: make one now.
-    const t = a.status === 'confirmed' && !a.ext && !a.zoomNote && a.end.slice(0, 10) >= today() && S.settings.sessionTypes.find(x => x.id === a.typeId);
-    if (t && t.zoom && (t.kind || 'one') === 'one') out.push({ id: a.id, make: true, host: apptHost(a), on: hostZoomOn(apptHost(a)), topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) });
+    const t = a.status === 'confirmed' && !a.ext && !a.zoomNote && !a.meet && a.end.slice(0, 10) >= today() && S.settings.sessionTypes.find(x => x.id === a.typeId);
+    if (t && (t.zoom || t.meet) && (t.kind || 'one') === 'one') out.push({ id: a.id, make: true, meet: !!t.meet, host: apptHost(a), on: t.meet ? hostMeetOn(apptHost(a)) : hostZoomOn(apptHost(a)), topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) });
   });
   return out;
 }
 function zoomDone(list) {
   (list || []).forEach(x => { const a = S.appts.find(y => y.id === x.id); if (!a) return;
     if (x.note) { a.zoomNote = str(x.note, 160); return; }
-    if (x.made) { if (!/^https:\/\/[\w.-]*zoom\.(us|com)\//i.test(x.url || '')) return; a.location = str(x.url, 600); a.zoomId = str(x.zoomId, 40); a.zoomAt = a.start; const p = a.projectId && proj(a.projectId); if (p) apptEmail(p, a, 'appt'); return; }   // the client gets the confirmation again, now with the link
+    if (x.made) { if (!(x.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(x.url || '')) return; a.location = str(x.url, 600); if (x.meet) a.meet = true; else { a.zoomId = str(x.zoomId, 40); a.zoomAt = a.start; } const p = a.projectId && proj(a.projectId); if (p) apptEmail(p, a, 'appt'); return; }   // the client gets the confirmation again, now with the link
     if (x.gone) a.zoomGone = true; else a.zoomAt = a.start; });
   return true;
 }
@@ -2502,7 +2565,7 @@ function autopayResult(d, outcome, why) {
 function crewSlice(email) {
   const m = S.settings.team.find(t => t.email && t.email.toLowerCase() === String(email).toLowerCase()), td = addDays(today(), -2);
   const list = m ? S.projects.filter(p => p.status === 'active' && p.bookedAt && p.eventDate && p.eventDate >= td && (p.team || []).includes(m.id)).sort((a, b) => a.eventDate.localeCompare(b.eventDate)) : [];
-  return { studio: S.settings.studio.name, look: S.settings.studio.look || '', member: m ? m.name : '', role: m ? m.role : '', projects: list.map(p => { const c = contactOf(p); return { id: p.id, couple: coupleName(c), phone: c.phone || '', eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, timeline: (p.timeline || []).slice().sort((a, b) => a.time.localeCompare(b.time)), shots: p.shots || [], vendors: p.vendors || [], crew: S.settings.team.filter(t => (p.team || []).includes(t.id)).map(t => `${t.name} (${t.role})`) }; }) };
+  return { studio: S.settings.studio.name, look: clientLook(), member: m ? m.name : '', role: m ? m.role : '', projects: list.map(p => { const c = contactOf(p); return { id: p.id, couple: coupleName(c), phone: c.phone || '', eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, timeline: (p.timeline || []).slice().sort((a, b) => a.time.localeCompare(b.time)), shots: p.shots || [], vendors: p.vendors || [], crew: S.settings.team.filter(t => (p.team || []).includes(t.id)).map(t => `${t.name} (${t.role})`) }; }) };
 }
 
 /* Calendar feed other calendars can subscribe to: weddings, calls and sessions, and delivery deadlines. */
@@ -2554,7 +2617,13 @@ function inboundEmail(list) {
   return n;
 }
 // Inquiries the owner forwarded to their +lead address.
-function inboundLeads(list) { (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => { if (m.mid && S.messages.some(x => x.mid === str(m.mid, 300))) return; const r = leadFromEmail({ subject: str(m.subject, 300), text: str(m.text, 12000), mid: str(m.mid, 300) }); if (r.error) addTask({ title: 'A forwarded email could not be read as a lead: ' + (str(m.subject, 100) || 'no subject'), due: today(), auto: true, notes: r.error }); }); }
+// Answers from the owner's own website form. The same person writing twice lands on the lead they already have.
+function formIn(d) {
+  const text = str(formLines(d.j), 12000), m = S.settings.meta, r = text ? leadFromEmail({ subject: 'Website form', text, mid: d.mid ? 'form:' + str(d.mid, 200) : '' }, 'your website form', 'Website') : { error: 'No answers were found in it.' };
+  m.formIn = { at: nowISO(), n: ((m.formIn || {}).n || 0) + (r.error ? 0 : 1), err: r.error || '' }; return r;
+}
+const formSenders = () => (S.settings.leadFrom || []).map(x => String(x).toLowerCase()).filter(Boolean);
+function inboundLeads(list) { (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => { if (m.mid && S.messages.some(x => x.mid === str(m.mid, 300))) return; const r = leadFromEmail({ subject: str(m.subject, 300), text: str(m.text, 12000), mid: str(m.mid, 300) }, m.form ? 'your website form' : '', m.form ? 'Website' : ''); if (m.form && !r.error) S.settings.meta.formMailAt = nowISO(); if (r.error) addTask({ title: 'A forwarded email could not be read as a lead: ' + (str(m.subject, 100) || 'no subject'), due: today(), auto: true, notes: r.error }); }); }
 /* First replies waiting to be rewritten in the owner's own voice, with what an AI needs to do it. */
 function replyFacts(m) { const p = proj(m.projectId), c = contactOf(p); return { client: c.name, event: [p.type, p.eventDate ? fmtLong(p.eventDate) : 'no date given', p.venue].filter(Boolean).join(', '), what_they_said: leadSaid(p).map(x => x[0] + ': ' + x[1].slice(0, 600)).slice(0, 14), draft_subject: m.subject, draft: m.body }; }
 function replyAsks(n) { return S.messages.filter(m => m.aiAsk && m.status === 'queued' && proj(m.projectId)).slice(0, n || 2).map(m => { const f = replyFacts(m), ex = styleSamples(6);
@@ -2582,6 +2651,7 @@ function ownerAlerts() {
     else if (e.type === 'appointment.rescheduled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking moved: ${who}`, body: `${who} moved their ${d.session || 'booking'} to ${d.start ? fmtLong(d.start.slice(0, 10)) + ' at ' + hm12(hm(d.start.slice(11))) : 'a new time'}.${link}` });
     else if (e.type === 'contract.signed' && a.signed !== false) out.push({ to, subject: `Contract signed: ${who}`, body: `${who} signed their contract.${link}` });
     else if (e.type === 'payment.received' && a.paid !== false) out.push({ to, subject: `Payment received: ${who}`, body: `${who} paid${d.amount ? ' ' + money(d.amount) : ''}${d.payment ? ' (' + d.payment + ')' : ''}.${link}` });
+    else if (e.type === 'payment.said' && a.paid !== false) out.push({ to, subject: `Payment on its way: ${who}`, body: `${who} says they sent ${money(d.amount)} for ${d.payment}. Check your account, then record the payment on the invoice.${link}` });
     else if (e.type === 'tip.received' && a.paid !== false) out.push({ to, subject: `Tip received: ${who}`, body: `${who} left you a tip of ${money(d.amount)}.${link}` });
     else if (e.type === 'message.received' && a.message !== false) out.push({ to, subject: `New message: ${who}`, body: `${who} wrote to you.${link}` });
     for (let i = n0; i < out.length; i++) out[i].url = '/app#project-' + p.id;
@@ -2686,7 +2756,7 @@ function campaignAgain(a) { const L = S.settings.list; L.n = Math.max(0, (L.n ||
 function campaignMark(a) { const c = (S.campaigns || []).find(x => x.id === a.cid); if (!c) return; const k = a.ok ? 'sent' : 'failed'; c[k] = (c[k] || 0) + 1; if (a.step && a.ok) c.stats = Object.assign({}, c.stats, { [a.step]: ((c.stats || {})[a.step] || 0) + 1 }); }
 /* ---------- the vendor page: one project, for a planner or another vendor. No prices, payments, contracts or client contact details. ---------- */
 // The studio's theme, for the small public pages that draw themselves (day-of page, list sign-up).
-function lookInfo() { const id = lookFix(S.settings.studio.look || ''), l = lookOf(id); return { theme: id === 'prism-light' ? id : l.id === 'prism' ? '' : l.id, dark: l.id !== 'prism' && lookDark(id), fonts: l.fonts }; }
+function lookInfo() { const id = lookFix(clientLook()), l = lookOf(id); return { theme: id === 'prism-light' ? id : l.id === 'prism' ? '' : l.id, dark: l.id !== 'prism' && lookDark(id), fonts: l.fonts }; }
 const vendorProject = tok => S.projects.find(x => x.vendorOn && x.vendorToken && x.vendorToken === tok);
 /* Where the day happens, for sunset and the forecast: the middle of the venue's ZIP code area, never a street address. */
 const placeOf = p => { const x = p && p.place; return x && isFinite(Number(x.lat)) && isFinite(Number(x.lon)) && Math.abs(Number(x.lat)) <= 90 && Math.abs(Number(x.lon)) <= 180 ? { lat: Number(x.lat), lon: Number(x.lon), tz: str(x.tz, 60) || (S.settings.studio && S.settings.studio.tz) || '' } : null; };
@@ -3098,7 +3168,7 @@ function composioEvent(a) {
     "(p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))": function (a) { return ((p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))); },
     "({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })": function (a) { return (({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })); },
     "({ name: S.settings.studio.name, email: S.settings.studio.email })": function (a) { return (({ name: S.settings.studio.name, email: S.settings.studio.email })); },
-    "({ wanted: contactEmails(), own: S.settings.studio.email })": function (a) { return (({ wanted: contactEmails(), own: S.settings.studio.email })); },
+    "({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })": function (a) { return (({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })); },
     "S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))": function (a) { return (S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))); },
     "agreementSend(a)": function (a) { return (agreementSend(a)); },
     "agreementSign(a)": function (a) { return (agreementSign(a)); },
@@ -3128,6 +3198,7 @@ function composioEvent(a) {
     "externalCancel({ key: str(a.key, 300), rescheduled: !!a.rescheduled })": function (a) { return (externalCancel({ key: str(a.key, 300), rescheduled: !!a.rescheduled })); },
     "filmOrder(a)": function (a) { return (filmOrder(a)); },
     "filmsPaid(a)": function (a) { return (filmsPaid(a)); },
+    "formIn(a)": function (a) { return (formIn(a)); },
     "galleryEmail(a)": function (a) { return (galleryEmail(a)); },
     "galleryFace()": function (a) { return (galleryFace()); },
     "galleryProof(a)": function (a) { return (galleryProof(a)); },
@@ -3166,7 +3237,7 @@ function composioEvent(a) {
     "setExternal([])": function (a) { return (setExternal([])); },
     "setExternal(a)": function (a) { return (setExternal(a)); },
     "setHostExternal(a)": function (a) { return (setHostExternal(a)); },
-    "setHostZoom(a)": function (a) { return (setHostZoom(a)); },
+    "setHostZoom(a.on, a.meet)": function (a) { return (setHostZoom(a.on, a.meet)); },
     "siteData()": function (a) { return (siteData()); },
     "siteData(true)": function (a) { return (siteData(true)); },
     "subscribeOp(a)": function (a) { return (subscribeOp(a)); },

@@ -110,11 +110,12 @@ export function imapNew(cfg, state, wanted, lead) {
     for (const it of await cmd(`UID FETCH ${uids.join(',')} (UID BODY.PEEK[HEADER.FIELDS (FROM TO CC DELIVERED-TO)])`)) {
       const uid = Number((/\bUID (\d+)/i.exec(it.text.replace(/\{\d+\}/g, '')) || [])[1]), hd = headers(it.data[0] || ''), from = (/<([^<>\s]+@[^<>\s]+)>/.exec(hd.from || '') || /([^\s<>":]+@[^\s<>"]+)/.exec(hd.from || '') || [])[1];
       if (uid && from && lead && lead.from.includes(from.toLowerCase()) && [hd.to, hd.cc, hd['delivered-to']].join(' ').toLowerCase().includes(lead.to)) { fwd.push(uid); continue; }
+      if (uid && from && lead && (lead.forms || []).includes(from.toLowerCase())) { fwd.push(uid); continue; }   // the address the owner's website form writes from
       if (uid && from && want.has(from.toLowerCase())) hits.push(uid);
     }
     const messages = [];
     for (const uid of hits.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) messages.push(parseMail(it.data[0])); }
-    for (const uid of fwd.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) leads.push(parseMail(it.data[0], true)); }
+    for (const uid of fwd.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) { const x = parseMail(it.data[0], true); if (lead && (lead.forms || []).includes(x.from)) x.form = true; leads.push(x); } }
     return done({ state: { v, last: uids[uids.length - 1] }, messages, leads });
   })());
 }

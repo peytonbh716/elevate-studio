@@ -8,7 +8,7 @@ import { createApp, json, raw, HttpError } from './http.js';
 import { makeEngine, VERSION, BUILD, emailHtml, emailPlain } from './engine.gen.js';
 import { makeZonedDate, validZone } from './zdate.js';
 import { parseIcs } from './ics.js';
-import { brandFrom, siteFacts, sitePages } from './brand.js';
+import { brandFrom, siteFacts, sitePages, slimPage, textLines, cleanLines } from './brand.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5 } from './gallery.js';
 import { mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
@@ -237,6 +237,7 @@ async function studioCfg(studioId, have) {
     calendly: !!s.calendly_key, calendlyKey: s.calendly_key || '', calendlyToken: s.calendly_token || '', calendlyHook: s.calendly_hook || '',
     twilioSid: s.twilio_sid || '', twilioToken: s.twilio_token || '', twilioFrom: s.twilio_from || '', twilioWa: s.twilio_wa || '', twilio: !!(s.twilio_sid && s.twilio_token && s.twilio_from), hubLogins: s.hub_logins || '',
     metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '',
+    formHook: s.form_hook || '',
     manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook),
     cfToken: s.cf_token || '', cfAccount: s.cf_account || '', registrar: !!(s.cf_token && s.cf_account),
     sendblueKey: s.sendblue_key || '', sendblueSecret: s.sendblue_secret || '', sendblueFrom: s.sendblue_from || '', sendblueHook: s.sendblue_hook || '', sendblue: !!(s.sendblue_key && s.sendblue_secret && s.sendblue_from),
@@ -474,6 +475,7 @@ async function pullOutlook(studioId, cfg) {
         const at = String(m.receivedDateTime || m.received_date_time || ''), from = String((((m.from || m.sender || {}).emailAddress || {}).address) || '').toLowerCase(); if (!at || at <= state.since) continue; if (at > newest) newest = at;
         const b = m.body || {}, text = /html/i.test(b.contentType || '') ? htmlText(b.content) : String(b.content || m.bodyPreview || '');
         if (own.includes(from) && /\+lead@/i.test(JSON.stringify(m.toRecipients || m.to_recipients || []))) { leads.push({ from, subject: String(m.subject || ''), text: text.slice(0, 12000), date: at, mid: String(m.internetMessageId || m.id || '').slice(0, 300) }); continue; }
+        if (look.forms.includes(from) && !own.includes(from)) { leads.push({ from, form: true, subject: String(m.subject || ''), text: text.slice(0, 12000), date: at, mid: String(m.internetMessageId || m.id || '').slice(0, 300) }); continue; }
         if (!wanted.has(from)) continue; out.push({ from, subject: String(m.subject || ''), text: text.slice(0, 8000), date: at, mid: String(m.internetMessageId || m.id || '').slice(0, 300) });
       }
       if (out.length) await withStudio(studioId, null, api => api.call('inboundEmail(a)', out.slice(0, 20)));
@@ -488,15 +490,15 @@ async function pullOutlook(studioId, cfg) {
    lands in the inbox Elevate already reads. Only mail from the owner or someone who can sign in counts. */
 const leadAddress = a => String(a || '').toLowerCase().replace(/^([^@+]+)(\+[^@]*)?@/, '$1+lead@');
 async function mailLook(studioId, box) {
-  const us = await q("select u.email from memberships m join users u on u.id = m.user_id where m.studio_id=$1 and m.role <> 'crew'", [studioId]), r = (await withStudio(studioId, null, api => api.call('({ wanted: contactEmails(), own: S.settings.studio.email })'))).out;
-  return { wanted: r.wanted, own: [...new Set([box, r.own].concat(us.map(u => u.email)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))] };
+  const us = await q("select u.email from memberships m join users u on u.id = m.user_id where m.studio_id=$1 and m.role <> 'crew'", [studioId]), r = (await withStudio(studioId, null, api => api.call('({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })'))).out;
+  return { wanted: r.wanted, forms: r.forms || [], own: [...new Set([box, r.own].concat(us.map(u => u.email)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))] };
 }
 async function pullMail(studioId) {
   const cfg = await studioCfg(studioId); if (cfg.outlook) return pullOutlook(studioId, cfg); if (!cfg.gmail) return;
   let note = '';
   try {
-    const { wanted, own } = await mailLook(studioId, cfg.gmailUser); let state = null; try { state = JSON.parse(cfg.mailState); } catch (e) { state = null; }
-    const r = await imapNew(imapHost(cfg), state, wanted, { to: leadAddress(cfg.gmailUser), from: own });
+    const { wanted, own, forms } = await mailLook(studioId, cfg.gmailUser); let state = null; try { state = JSON.parse(cfg.mailState); } catch (e) { state = null; }
+    const r = await imapNew(imapHost(cfg), state, wanted, { to: leadAddress(cfg.gmailUser), from: own, forms: forms.filter(x => !own.includes(x)) });
     if (r.messages.length) await withStudio(studioId, null, api => api.call('inboundEmail(a)', r.messages));
     if (r.leads && r.leads.length) await withStudio(studioId, null, api => api.call('inboundLeads(a)', r.leads));
     await putSecret(studioId, 'mail_state', JSON.stringify(r.state));
@@ -832,6 +834,19 @@ app.post('/api/in/sendblue/:studio/:key', limit('sbin', 240, 6e4), raw({ limit: 
   await withStudio(sid, baseUrl(req), api => api.call('inboundText(a)', { from: String(j.number || j.from_number || ''), body: String(j.content || ''), sid: String(j.message_handle || ''), media, sb: true }));
   res.json({ ok: true });
 }));
+/* A form the owner already has on their website (Wix, WordPress, Typeform and so on), sent on by the tool that built it. The address carries a
+   long secret, made when the owner asks for it. What arrives is read as text and never run, and it can only add a lead. */
+app.post('/api/in/form/:studio/:key', limit('formin', 60, 6e4), raw({ limit: 2e5 }), wrap(async (req, res) => {
+  const sid = String(req.params.studio || ''), cfg = /^s[a-f0-9]{14}$/.test(sid) ? await studioCfg(sid).catch(() => null) : null; if (!cfg || !cfg.formHook) throw new HttpError(404, 'Not connected.');
+  const given = Buffer.from(String(req.params.key || '')), want = Buffer.from(cfg.formHook); if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) throw new HttpError(403, 'Wrong address.');
+  const type = String(req.get('content-type') || ''), text = req.body.toString('utf8'); let j = null;
+  if (/multipart\/form-data/i.test(type)) { try { const f = await new Response(req.body, { headers: { 'content-type': type } }).formData(); j = {}; for (const [k, v] of f.entries()) if (typeof v === 'string') j[k] = v; } catch (e) { j = null; } }
+  else if (/^\s*[\[{]/.test(text)) { try { j = JSON.parse(text); } catch (e) { j = null; } } else { j = {}; for (const [k, v] of new URLSearchParams(text)) j[k] = j[k] ? j[k] + ', ' + v : v; }
+  if (!j || typeof j !== 'object' || !Object.keys(j).length) throw new HttpError(400, 'That request could not be read.');
+  if (typeof j.rawRequest === 'string') { try { j = Object.assign({}, JSON.parse(j.rawRequest)); } catch (e) { /* use the plain fields */ } }   // Jotform puts its answers in one field
+  const mid = ['event_id', 'eventId', 'submissionID', 'submissionId', 'submission_id', 'entry_id'].map(k => j[k]).find(x => typeof x === 'string' || typeof x === 'number') || '';
+  const r = (await withStudio(sid, baseUrl(req), api => api.call('formIn(a)', { j, mid: String(mid) }))).out || {}; res.json({ ok: true, saved: !r.error });
+}));
 // An Instagram message passed on by the studio's ManyChat ("External Request" step). The address itself carries a long secret made when ManyChat was connected.
 app.post('/api/in/manychat/:studio/:key', limit('mcin', 240, 6e4), raw({ limit: 6e4 }), wrap(async (req, res) => {
   const sid = String(req.params.studio || ''), cfg = /^s[a-f0-9]{14}$/.test(sid) ? await studioCfg(sid).catch(() => null) : null; if (!cfg || !cfg.manychat) throw new HttpError(404, 'Not connected.');
@@ -1085,12 +1100,12 @@ async function mePayload(req, cfgHave, have) {
   const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]];
   if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]]);
   const [[studio], brands, secretRows, team, hooks, keys, hookLog] = have || await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
-  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
+  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
   // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
   me.people = (team || []).map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], owner: u.role === 'owner' }));
   if (!isOwner) return me;
-  me.update = await updateFor(); me.git = { copy: GIT.copy, on: GIT.on };
+  me.update = await updateFor(); me.git = { copy: GIT.copy, on: GIT.on, ci: GIT.ci };
   if (!cfg.feedToken) { cfg.feedToken = rid(24); await putSecret(sid, 'feed_token', cfg.feedToken); }
   me.calendar = { feedUrl: `${me.base}/cal/${sid}/${cfg.feedToken}.ics`, connected: !!cfg.icsIn, lastSync: cfg.icsAt, note: cfg.icsNote };
   me.hooks = hooks; me.keys = keys.map(k => ({ id: k.hash.slice(0, 16), label: k.label, hint: k.hint, created_at: k.created_at })); me.hookLog = hookLog; me.team = team;
@@ -1308,12 +1323,17 @@ async function readPage(raw, max) {
   throw new Error('too many redirects');
 }
 /* "Set up from my website": the same reader, a few more pages, and only facts written on them. Saves nothing: the owner ticks what to keep. */
-app.post('/api/brand/setup', auth, staff, sameSite, limit('brand', 20, 36e5), wrap(async (req, res) => {
-  const acc = await accessOf(req); if (acc && !acc.pages.includes('setup')) throw new HttpError(403, 'Your login cannot change packages or forms.');
-  let raw = String((req.body || {}).url || '').trim().slice(0, 300); if (!raw) throw new HttpError(400, 'Type your website address.'); if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
-  let home; try { home = await readPage(raw, 4e5); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'That website could not be read. Check the address and try again.'); }
-  const more = await Promise.all(sitePages(home.text, home.url).map(u => readPage(u, 3e5).catch(() => null))), pages = [home].concat(more.filter(Boolean)), out = siteFacts(pages);
-  res.json(Object.assign(out, { read: pages.map(p => p.url), brand: brandFrom(home.text, '', home.url) }));
+app.post('/api/brand/setup', auth, staff, sameSite, limit('brandsetup', 90, 36e5), wrap(async (req, res) => {
+  const acc = await accessOf(req), b = req.body || {}; if (acc && !acc.pages.includes('setup')) throw new HttpError(403, 'Your login cannot change packages or forms.');
+  // A price list the owner pasted, or the words of a PDF read in their browser. The file itself never comes here.
+  if (b.text || b.lines) { const lines = b.lines ? cleanLines(b.lines) : textLines(b.text); if (!lines.length) throw new HttpError(400, 'There were no words to read.'); return res.json(Object.assign(siteFacts([{ url: 'Your price list', text: '', lines }]), { read: ['Your price list'], more: [], brand: null })); }
+  let raw = String(b.url || '').trim().slice(0, 300); if (!raw) throw new HttpError(400, 'Type your website address.'); if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+  let home; try { home = await readPage(raw, 4e6); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, /HTTP 40[13]|HTTP 429/.test(e.message) ? 'That website turned Elevate away. Paste your price list or upload a PDF instead.' : /HTTP 404/.test(e.message) ? 'There is no page at that address. Check it and try again.' : 'That website could not be read. Check the address and try again.'); }
+  const slim = p => ({ url: p.url, text: slimPage(p.text).slice(0, 9e5) }), first = slim(home), more = sitePages(first.text, home.url), brand = () => { try { return brandFrom(home.text.slice(0, 4e5), '', home.url); } catch (e) { return null; } };
+  // The browser asks for one page at a time, so a large website never makes one long request.
+  if (b.one) return res.json(Object.assign(siteFacts([first]), { read: [first.url], more, brand: b.brand ? brand() : null }));
+  const rest = await Promise.all(more.map(u => readPage(u, 4e6).then(slim).catch(() => null))), pages = [first].concat(rest.filter(Boolean));
+  res.json(Object.assign(siteFacts(pages), { read: pages.map(p => p.url), more: [], brand: brand() }));
 }));
 app.post('/api/brand/match', auth, staff, sameSite, limit('brand', 20, 36e5), wrap(async (req, res) => {
   let raw = String((req.body || {}).url || '').trim().slice(0, 300); if (!raw) throw new HttpError(400, 'Type your website address.'); if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
@@ -1340,12 +1360,21 @@ async function zoomMake(sid, cfg, host, plan) {
   const m = zoomFind(await zoomCall(cfg, zoomUserFor(sid, host), 'ZOOM_CREATE_A_MEETING', zoomBody(plan))); if (!m || !/^https:\/\/[\w.-]*zoom\.(us|com)\//i.test(m.join_url)) throw new Error('Zoom did not send back a meeting link.');
   return { id: String(m.id || ''), url: String(m.join_url) };
 }
+/* Google Meet, the same way: each host signs in to their own Google account once, and a booking gets a Meet link of its own.
+   The link has no time on it, so a moved booking keeps it and a cancelled one needs nothing. */
+const meetFind = (d, n = 0) => { if (!d || typeof d !== 'object' || n > 5) return ''; for (const k of ['meetingUri', 'meeting_uri', 'hangoutLink']) if (/^https:\/\/meet\.google\.com\/[a-z0-9-]+$/i.test(d[k] || '')) return d[k]; for (const k of Object.keys(d)) { const x = meetFind(d[k], n + 1); if (x) return x; } return ''; };
+async function meetMake(sid, cfg, host) {
+  const r = await composioReq(cfg.composioKey, 'POST', '/tools/execute/GOOGLEMEET_CREATE_MEET', { user_id: zoomUserFor(sid, host), arguments: { access_type: 'OPEN' } });
+  if (!r.successful) throw new Error(/connected account|no connection|not connected/i.test(String(r.error)) ? 'This host has not connected Google Meet.' : 'Google Meet said no: ' + String(r.error || 'no reason given').slice(0, 90));
+  let d = r.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } } const url = meetFind(d); if (!url) throw new Error('Google Meet did not send back a link.'); return { url, id: '', meet: true };
+}
+const videoMake = (sid, cfg, host, plan) => (plan.meet ? meetMake(sid, cfg, host) : zoomMake(sid, cfg, host, plan)), videoName = plan => (plan.meet ? 'Google Meet' : 'Zoom');
 // Bookings made, cancelled or moved since their meeting was last touched: make, remove or re-time those meetings.
 async function zoomSync(studioId, cfg) {
   if (!cfg.composioKey) return; const todo = (await withStudio(studioId, null, api => api.call('zoomTodo()'))).out || []; if (!todo.length) return; const done = [];
   for (const t of todo) {
-    if (t.make) { if (!t.on) { done.push({ id: t.id, note: 'This host has not connected Zoom, so no meeting was made.' }); continue; }
-      try { const m = await zoomMake(studioId, cfg, t.host, t); done.push({ id: t.id, made: true, zoomId: m.id, url: m.url }); } catch (e) { done.push({ id: t.id, note: String(e.message || 'Zoom could not make the meeting.').slice(0, 150) }); }
+    if (t.make) { if (!t.on) { done.push({ id: t.id, note: `This host has not connected ${videoName(t)}, so no meeting was made.` }); continue; }
+      try { const m = await videoMake(studioId, cfg, t.host, t); done.push({ id: t.id, made: true, meet: !!m.meet, zoomId: m.id, url: m.url }); } catch (e) { done.push({ id: t.id, note: String(e.message || videoName(t) + ' could not make the meeting.').slice(0, 150) }); }
       continue; }
     if (!/^\d{6,20}$/.test(t.zoomId)) { done.push({ id: t.id, gone: t.gone }); continue; }
     try { if (t.gone) await zoomCall(cfg, zoomUserFor(studioId, t.host), 'ZOOM_DELETE_A_MEETING', { meeting_id: t.zoomId }); else await zoomCall(cfg, zoomUserFor(studioId, t.host), 'ZOOM_UPDATE_A_MEETING', Object.assign({ meeting_id: t.zoomId }, zoomBody(t))); done.push({ id: t.id, gone: t.gone }); }
@@ -1355,23 +1384,24 @@ async function zoomSync(studioId, cfg) {
 }
 // Which hosts have a working Zoom sign-in right now. Asked of Composio, then kept with the studio's settings.
 async function zoomStatus(sid, cfg) {
-  const ids = ['me'].concat((await withStudio(sid, null, api => api.call('hostIds()'))).out || []), on = {};
-  await Promise.all(ids.map(async id => { try { const a = await composioReq(cfg.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); on[id] = (a.items || []).some(x => String(((x.toolkit || {}).slug) || '').toLowerCase() === 'zoom' && x.status === 'ACTIVE' && !x.is_disabled); } catch (e) { on[id] = null; } }));
-  await withStudio(sid, null, api => api.call('setHostZoom(a)', on)); return on;
+  const ids = ['me'].concat((await withStudio(sid, null, api => api.call('hostIds()'))).out || []), on = {}, meet = {};
+  await Promise.all(ids.map(async id => { try { const a = await composioReq(cfg.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); const has = s => (a.items || []).some(x => String(((x.toolkit || {}).slug) || '').toLowerCase() === s && x.status === 'ACTIVE' && !x.is_disabled); on[id] = has('zoom'); meet[id] = has('googlemeet'); } catch (e) { on[id] = null; meet[id] = null; } }));
+  await withStudio(sid, null, api => api.call('setHostZoom(a.on, a.meet)', { on, meet })); return { on, meet };
 }
-app.get('/api/hosts/zoom', auth, owner, limit('cmp', 120, 6e4), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.composioKey) return res.json({ composio: false, on: {} }); res.json({ composio: true, on: await zoomStatus(req.user.studio_id, c) }); }));
-// A sign-in link for one host's Zoom. The owner opens it, or sends it to that host to open on their own computer.
+app.get('/api/hosts/zoom', auth, owner, limit('cmp', 120, 6e4), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.composioKey) return res.json({ composio: false, on: {}, meet: {} }); res.json(Object.assign({ composio: true }, await zoomStatus(req.user.studio_id, c))); }));
+const videoApp = req => (String(req.query.app || '') === 'meet' ? 'googlemeet' : 'zoom');
+// A sign-in link for one host's Zoom or Google Meet. The owner opens it, or sends it to that host to open on their own computer.
 app.post('/api/hosts/:id/zoom', auth, owner, sameSite, limit('cmp', 120, 6e4), wrap(async (req, res) => {
   const c = await needComposio(req), id = String(req.params.id || ''), sid = req.user.studio_id; if (!hostIdOk(id)) throw new HttpError(400, 'Save the host first.');
   if (id !== 'me' && !((await withStudio(sid, null, api => api.call('hostIds()'))).out || []).includes(id)) throw new HttpError(400, 'Save the host first.');
-  let link; try { const s = await composioReq(c.composioKey, 'POST', '/tool_router/session', { user_id: zoomUserFor(sid, id) }); link = await composioReq(c.composioKey, 'POST', '/tool_router/session/' + encodeURIComponent(s.session_id || s.id) + '/link', { toolkit: 'zoom', callback_url: baseUrl(req) + '/connected' }); } catch (e) { throw composioSay(e); }
+  let link; try { const s = await composioReq(c.composioKey, 'POST', '/tool_router/session', { user_id: zoomUserFor(sid, id) }); link = await composioReq(c.composioKey, 'POST', '/tool_router/session/' + encodeURIComponent(s.session_id || s.id) + '/link', { toolkit: videoApp(req), callback_url: baseUrl(req) + '/connected' }); } catch (e) { throw composioSay(e); }
   const to = String(link.redirect_url || ''); let ok = false; try { const h = new URL(to); ok = (h.protocol === 'https:' && /(^|\.)composio\.dev$/.test(h.hostname)) || (!!VARS.COMPOSIO_API_URL && h.hostname === 'localhost'); } catch (e) { ok = false; }
-  if (!ok) throw new HttpError(400, 'Composio did not give a Zoom sign-in page. Try again in a moment.'); res.json({ to });
+  if (!ok) throw new HttpError(400, 'Composio did not give a sign-in page. Try again in a moment.'); res.json({ to });
 }));
 app.delete('/api/hosts/:id/zoom', auth, owner, sameSite, wrap(async (req, res) => {
-  const c = await needComposio(req), id = String(req.params.id || ''), sid = req.user.studio_id; if (!/^h[a-z0-9]{4,24}$/.test(id)) throw new HttpError(400, 'Your own Zoom is disconnected under Setup, Integrations, Composio.');
-  try { const a = await composioReq(c.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); for (const x of (a.items || [])) if (String(((x.toolkit || {}).slug) || '').toLowerCase() === 'zoom' && slugOk(String(x.id))) await composioReq(c.composioKey, 'DELETE', '/connected_accounts/' + x.id); } catch (e) { throw composioSay(e); }
-  res.json({ on: await zoomStatus(sid, c) });
+  const c = await needComposio(req), id = String(req.params.id || ''), sid = req.user.studio_id; if (!hostIdOk(id)) throw new HttpError(400, 'Save the host first.');
+  try { const a = await composioReq(c.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); for (const x of (a.items || [])) if (String(((x.toolkit || {}).slug) || '').toLowerCase() === videoApp(req) && slugOk(String(x.id))) await composioReq(c.composioKey, 'DELETE', '/connected_accounts/' + x.id); } catch (e) { throw composioSay(e); }
+  res.json(await zoomStatus(sid, c));
 }));
 app.get('/connected', page('connected.html'));   // where Zoom's sign-in ends: a page with no login, since a host may not have one
 /* A host's own calendar address. It is a secret (anyone holding it can read that calendar), so it is sealed with the other
@@ -1481,6 +1511,9 @@ app.post('/api/connect/manychat', auth, owner, sameSite, limit('connect', 30, 36
   const cfg = await studioCfg(sid); await putSecret(sid, 'manychat_key', key); if (!cfg.manychatHook) await putSecret(sid, 'manychat_hook', crypto.randomBytes(24).toString('hex')); res.json(await mePayload(req));
 }));
 app.delete('/api/connect/manychat', auth, owner, sameSite, wrap(async (req, res) => { for (const k of ['manychat_key', 'manychat_hook']) await putSecret(req.user.studio_id, k, ''); res.json(await mePayload(req)); }));
+// The private address for a form the owner already has (see /api/in/form above).
+app.post('/api/connect/form', auth, owner, sameSite, limit('connect', 30, 36e5), wrap(async (req, res) => { const sid = req.user.studio_id, cfg = await studioCfg(sid); if (!cfg.formHook || (req.body || {}).fresh) await putSecret(sid, 'form_hook', crypto.randomBytes(24).toString('hex')); res.json(await mePayload(req)); }));
+app.delete('/api/connect/form', auth, owner, sameSite, wrap(async (req, res) => { await putSecret(req.user.studio_id, 'form_hook', ''); res.json(await mePayload(req)); }));
 /* ---------- team hub: shared logins are kept sealed with the other secrets, never in the synced lists ---------- */
 const hubOk = async req => { const acc = await accessOf(req); if (acc && !acc.pages.includes('hub')) throw new HttpError(403, 'Your role does not include the team hub.'); };
 app.get('/api/hub/logins', auth, staff, wrap(async (req, res) => { await hubOk(req); const cfg = await studioCfg(req.user.studio_id); let list = []; try { list = JSON.parse(cfg.hubLogins || '[]'); } catch (e) { } res.json({ logins: list }); }));
@@ -1987,7 +2020,9 @@ let latestMem = null, latestMemAt = 0;
 async function latestKnown() { if (Date.now() - latestMemAt > 10 * 6e4) { try { latestMem = JSON.parse((await getMeta('latest')) || 'null'); } catch (e) { latestMem = null; } latestMemAt = Date.now(); } return latestMem; }
 // How updates reach this copy. `copy` is true for a GitHub copy that Cloudflare builds (the one-click install); `on` says
 // its nightly update job is in place. The job's text goes to the owner's Status page only while it is still missing.
-const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), flow: String(b.flow || '').slice(0, 6000) }; })();
+const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), flow: String(b.flow || '').slice(0, 6000), cfg: b.cfg === 'wrangler.json' ? 'wrangler.json' : 'wrangler.jsonc', store: String(b.store || '').slice(0, 7000) }; })();
+// How this copy switches on photo storage: through its own GitHub copy when it was installed with the button, else with Claude in its folder.
+app.get('/api/galleries-setup', auth, owner, wrap(async (req, res) => res.json({ on: !!VARS.GALLERY, ci: GIT.ci, repo: GIT.repo, branch: GIT.branch, cfg: GIT.cfg, text: GIT.ci ? GIT.store : '' })));
 async function updateFor() { const l = await latestKnown(); return l && newer(l.version, VERSION) ? { version: l.version, notes: l.notes, url: l.url, date: l.date } : null; }
 async function checkUpdate() {
   const url = String(VARS.UPDATE_URL || '').trim(); if (!/^https:\/\//.test(url) && !(VARS.ALLOW_PRIVATE_HOOKS === '1' && /^http:\/\//.test(url))) return null;
@@ -2088,8 +2123,8 @@ app.post('/api/public/book/:slug', limit('book', 10, 6e5), wrap(async (req, res)
     if (plan.error) { const r0 = await withStudio(s.id, baseUrl(req), api => api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type, change })); return res.json({ state: r0.out, error: plan.error }); }
     hostId = plan.host;
     if (plan.zoom) { cfg = await studioCfg(s.id);
-      if (!cfg.composioKey) zoomNote = 'Composio is not connected, so no Zoom meeting was made.'; else if (!plan.zoomOn) zoomNote = 'This host has not connected Zoom, so no meeting was made.';
-      else try { zoom = await zoomMake(s.id, cfg, plan.host, plan); } catch (e) { zoomNote = String(e.message || 'Zoom could not make the meeting.').slice(0, 150); } }
+      if (!cfg.composioKey) zoomNote = `Composio is not connected, so no ${videoName(plan)} meeting was made.`; else if (!plan.zoomOn) zoomNote = `This host has not connected ${videoName(plan)}, so no meeting was made.`;
+      else try { zoom = await videoMake(s.id, cfg, plan.host, plan); } catch (e) { zoomNote = String(e.message || videoName(plan) + ' could not make the meeting.').slice(0, 150); } }
   }
   const r = await withStudio(s.id, baseUrl(req), api => ({
     error: change ? api.call('bookChange(a)', { token: change, action: b.action, date: b.date, slot: b.slot }) : api.call('bookOp(a)', { typeId: b.typeId, date: b.date, slot: b.slot, name: b.name, email: b.email, notes: b.notes, answers: b.answers, tracking: b.tracking, hostId, zoom, zoomNote }),
