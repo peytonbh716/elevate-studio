@@ -11,6 +11,7 @@ const SQL = [
   `create index if not exists gallery_items_g on gallery_items(gallery_id, pos)`
 ];
 import { siteHtml, galleryParts } from './site.js';
+import { mountBlog } from './blog.js';
 export const GALLERY_SQL = SQL;
 // Added in 2.20.0: how a gallery looks, asking visitors for an email, each visitor's own favorite lists, and web-size downloads.
 export const GALLERY_SQL2 = [
@@ -185,7 +186,7 @@ export function mountGalleries(app, d) {
   app.delete('/api/galleries/:id', auth, staff, sameSite, wrap(async (req, res) => {
     const b = need(), g = await mine(req, req.params.id), items = await q('select id from gallery_items where gallery_id=$1', [g.id]);
     for (let i = 0; i < items.length; i += 300) await b.delete(items.slice(i, i + 300).flatMap(x => ['t', 'm', 'o'].map(v => key(g.studio_id, g.id, x.id, v))));
-    await b.delete(key(g.studio_id, g.id, 'music', 'o')); await q('delete from gallery_notes where gallery_id=$1', [g.id]); await q('delete from gallery_carts where gallery_id=$1', [g.id]); await q('delete from gallery_items where gallery_id=$1', [g.id]); await q('delete from gallery_lists where gallery_id=$1', [g.id]); await q('delete from gallery_visitors where gallery_id=$1', [g.id]); await q('delete from galleries where id=$1', [g.id]); res.json({ ok: true });
+    await b.delete(key(g.studio_id, g.id, 'music', 'o')); await q('delete from gallery_posts where gallery_id=$1', [g.id]); await q('delete from gallery_notes where gallery_id=$1', [g.id]); await q('delete from gallery_carts where gallery_id=$1', [g.id]); await q('delete from gallery_items where gallery_id=$1', [g.id]); await q('delete from gallery_lists where gallery_id=$1', [g.id]); await q('delete from gallery_visitors where gallery_id=$1', [g.id]); await q('delete from galleries where id=$1', [g.id]); res.json({ ok: true });
   }));
   // The studio looking at its own pictures while it builds a gallery.
   // The studio sees thumbnails and screen-size copies. A film's original is also served to the studio, so its thumbnail can be made from it.
@@ -212,15 +213,16 @@ export function mountGalleries(app, d) {
     if (needKey && !okKey) throw new HttpError(401, 'Enter the password.');
     return { g, okKey };
   };
-  async function serve(req, res, g, item, v, asFile, webCopy) {
+  async function serve(req, res, g, item, v, asFile, webCopy, keep) {
     const b = need(), it = (await q('select * from gallery_items where id=$1 and gallery_id=$2 and ready=1', [item, g.id]))[0]; if (!it) throw new HttpError(404, 'That file was not found.');
     const range = req.get('range'), obj = await b.get(key(g.studio_id, g.id, it.id, v), range ? { range: req.raw.headers } : undefined); if (!obj) throw new HttpError(404, 'That file was not found.');
-    const h = { 'Cache-Control': 'private, max-age=86400', 'Accept-Ranges': 'bytes', 'Content-Length': String(obj.range ? obj.range.length : obj.size), 'X-Content-Type-Options': 'nosniff' };
+    const h = { 'Cache-Control': keep || 'private, max-age=86400', 'Accept-Ranges': 'bytes', 'Content-Length': String(obj.range ? obj.range.length : obj.size), 'X-Content-Type-Options': 'nosniff' };
     if (obj.range && range) { res.status(206); h['Content-Range'] = `bytes ${obj.range.offset}-${obj.range.offset + obj.range.length - 1}/${obj.size}`; }
     const nm = webCopy ? it.name.replace(/\.[^.]+$/, '') + '.jpg' : it.name; if (asFile || it.kind === 'file') h['Content-Disposition'] = `attachment; filename="${nm.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(nm)}`;
     const type = (obj.httpMetadata || {}).contentType || 'application/octet-stream';
     res.set(h).sendBytes(obj.body, /^(image\/(jpeg|png|webp|gif|avif|heic)|video\/(mp4|quicktime|webm))$/.test(type) ? type : 'application/octet-stream');   // never served as a page
   }
+  mountBlog(app, d, { mine, serve, home, lockedFilm });
   app.get('/g/:token', page('gallery.html'));
   app.get('/api/public/gallery/:token', limit('pget', 240, 6e4), wrap(async (req, res) => {
     const { g, okKey } = await open(req, false), st = await studioFace(g.studio_id);

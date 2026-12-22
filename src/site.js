@@ -347,7 +347,8 @@ export const tplSite = id => (TPL[id] ? { template: TPL[id].look, tpl: id, pages
 
 /* A site is pages, and a page is a list of blocks (sections) in the order the owner dragged them into. An older site that
    was saved as fixed fields is read as one page with the blocks it had, so nothing is lost and nothing needs converting. */
-export const BLOCKS = { hero: 'Opening', band: 'Scrolling words', work: 'Photos', stories: 'Featured weddings', films: 'Films', reel: 'One big film', points: 'Reasons', steps: 'How it works', stats: 'Numbers', press: 'Featured in', about: 'About you', packs: 'Collections', reviews: 'Kind words', faq: 'Questions', text: 'Words and a button', photo: 'One wide photo', cta: 'Closing photo and button', contact: 'Contact', free: 'Canvas', photos: 'The client\'s photos', gfilms: 'The client\'s films' };
+export const BLOCKS = { hero: 'Opening', band: 'Scrolling words', work: 'Photos', stories: 'Featured weddings', films: 'Films', reel: 'One big film', points: 'Reasons', steps: 'How it works', stats: 'Numbers', press: 'Featured in', about: 'About you', packs: 'Collections', reviews: 'Kind words', faq: 'Questions', text: 'Words and a button', photo: 'One wide photo', cta: 'Closing photo and button', contact: 'Contact', free: 'Canvas', photos: 'The client\'s photos', gfilms: 'The client\'s films', dpacks: 'Packages', dterms: 'The agreement' };
+import { docPacks, docTerms, docSay, docClean } from './docs.js';
 const slugOk = v => /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(v || ''));
 export function pagesOf(s) {
   if (Array.isArray(s.pages) && s.pages.length) return s.pages.filter(p => p && typeof p === 'object').slice(0, 30).map((p, i) => ({ id: cut(p.id, 40) || 'p' + i, slug: i === 0 ? '' : slugOk(p.slug) ? p.slug : 'page-' + i, title: cut(p.title, 60) || (i === 0 ? 'Home' : 'Page ' + (i + 1)), nav: p.nav !== false, seo: p.seo || {}, blocks: (Array.isArray(p.blocks) ? p.blocks : []).filter(b => b && BLOCKS[b.type]).slice(0, 40) }));
@@ -411,9 +412,9 @@ function galSample(g, studio) {
 }
 export function siteHtml(d, url, o) {
   o = o || {}; const pv = !!o.preview, s = d.site || {}, t = TEMPLATES[s.template] ? s.template : 'editorial', name = cut(d.name, 80) || 'Studio', SM = SAMPLE[t], pages = pagesOf(s), page = pages.find(p => p.slug === (o.page || '')); if (!page) return null;
-  const G = o.gallery || null;   // a gallery's page: the same canvases, drawn round one client's photos
+  const D = o.doc || null, G = o.gallery || null;   // a gallery's page: the same canvases, drawn round one client's photos
   const base = o.base == null ? '' : o.base, href = p => (p.slug ? base + (o.sub || '/') + p.slug : base || '/'), place = cut(s.place, 80), // "The contact form" is a contact section, or a canvas with a form on it, on this page or on another.
-    formOn = p => p.blocks.find(b => !b.off && (b.type === 'contact' || (b.type === 'free' && (b.els || []).some(e => e && e.t === 'form')))), cHere = formOn(page), cPage = cHere ? page : pages.find(formOn) || pages[0], cId = b => (b ? (/^[\w-]{1,40}$/.test(String(b.id || '')) ? String(b.id) : 'contact') : 'contact'), toForm = cHere ? '#' + cId(cHere) : G ? '#g-photos' : href(cPage) + '#' + cId(formOn(cPage));
+    formOn = p => p.blocks.find(b => !b.off && (b.type === 'contact' || (b.type === 'free' && (b.els || []).some(e => e && e.t === 'form')))), cHere = formOn(page), cPage = cHere ? page : pages.find(formOn) || pages[0], cId = b => (b ? (/^[\w-]{1,40}$/.test(String(b.id || '')) ? String(b.id) : 'contact') : 'contact'), toForm = cHere ? '#' + cId(cHere) : G ? '#g-photos' : o.doc ? (o.doc.kind === 'contract' ? '#dd-sign' : page.blocks.some(b => b.type === 'dpacks' && !b.off) ? '#dd-packs' : '#dd-email') : href(cPage) + '#' + cId(formOn(cPage));
   const packs = (d.packages || []).slice(0, 6), from = packs.map(p => p.price).filter(Boolean)[0]; let btnText = 'Check your date', firstPic = null, n = 0;
   page.blocks.concat(pages[0].blocks).map(b => { if (b.type !== 'free' || !b.over) return b; const el = (b.els || []).find(e => e && e.t === 'btn'); return { type: 'hero', button: el && el.text }; }).forEach(b => { if (b.type === 'hero' && cut(b.button, 30) && btnText === 'Check your date') btnText = cut(b.button, 30); });
   // In the owner's preview every block is marked so the builder can find it, and every piece of text says where it is saved.
@@ -425,6 +426,7 @@ export function siteHtml(d, url, o) {
   const HV = { split: 1, full: 1, center: 1, type: 1, film: 1 }, WV = { grid: 1, masonry: 1, strip: 1 }, clip = v => (demoOk && /^\/site-demo\/c\d\d\.mp4$/.test(String(v || '')) ? String(v) : ''), yt = src => { const m = /youtube-nocookie\.com\/embed\/([\w-]+)/.exec(src); return m ? `${src}?autoplay=1&mute=1&loop=1&controls=0&playsinline=1&playlist=${m[1]}` : src + '&background=1&autoplay=1&loop=1&muted=1'; };
   const player = (src, title) => `<div class="film"><iframe src="${src}" title="${esc(title || 'Wedding film')}" loading="lazy" allow="fullscreen; picture-in-picture" allowfullscreen></iframe></div>`, demoFilm = c => `<div class="film"><video src="${c}" poster="${c.replace('.mp4', '.jpg')}" muted loop playsinline autoplay></video></div>`;
   const cx = { pv, esc, cut, img, film, pages, page: page.id, href, toForm, forms: d.forms, styles: s.styles, embed: '/s/' + encodeURIComponent(d.slug || '') + '/embed/' };
+  if (D) { cx.say = t => docSay(t, D.words || {}); cx.hash = D.hash || {}; }
   if (G) {
     const W = Object.assign({}, G.words), only = G.nF && !G.nP; W.initials = [W.first, W.second || W.last].map(w => String(w || '').trim().charAt(0).toUpperCase()).filter(Boolean).join(' & ');
     cx.has = k => (k === 'films' ? G.nF > 0 : k === 'photos' ? G.nP > 0 : true);
@@ -433,6 +435,7 @@ export function siteHtml(d, url, o) {
     const ph = G.photos || [], fl = G.films || []; cx.auto = v => { const f = /^film(\d?)$/.exec(String(v)); if (f) return fl.length ? fl[(Number(f[1] || 1) - 1) % fl.length] : G.cover || ph[0] || null; return v === 'cover' ? G.cover || ph[0] || null : /^\d{1,3}$/.test(String(v)) && ph.length ? ph[(Number(v) - 1) % ph.length] : null; };
   }
   const draw = {
+    dpacks: b => (D ? docPacks(b, D, pv) : ''), dterms: b => (D ? docTerms(b, D, pv) : ''),
     photos: b => (G && !(G.live && !G.nP && G.nF && page.blocks.some(x => x.type === 'gfilms' && !x.off)) ? photosHtml(b, G, pv, esc) : ''),   // nothing but films: the films section has them
     gfilms: b => (G && !(G.live && !G.nF) ? filmsHtml(b, G, pv, esc) : ''),
     hero: b => { const head = cut(b.headline, 120) || name, sub = cut(b.sub, 240), pic0 = img(b.image), pl = place || (pv ? SAMPLE_ALL.place : ''), v = HV[b.v] ? b.v : '', bg = film(b.video), cl = clip(b.clip), wantFilm = b.v === 'film' || b.v === 'reel', xs = list(b.images).map((x, i) => ({ i, p: img(x) })).filter(x => x.p).slice(0, 3), meta = cut(b.meta, 200).split(',').map(w => w.trim()).filter(Boolean).slice(0, 4), note = cut(b.note, 60); if (pic0 && !firstPic && !b._s.image) firstPic = pic0;
@@ -477,15 +480,15 @@ export function siteHtml(d, url, o) {
   const fill = b => { b._s = {}; if (!pv || b.type === 'free') return b; const own = tplPage && tplPage.blocks.find(x => x.id === b.id), smp = Object.assign({}, DEF(b.type, t, SM), own && own.s); Object.keys(smp).forEach(k => { if (blank(b[k])) { b[k] = smp[k]; b._s[k] = 1; } }); return b; };
   const offBar = b => (pv ? `<div class="sb-off" data-off="${esc(String(b.id || ''))}"><span>Hidden: ${esc(BLOCKS[b.type])}</span><button type="button" data-show>Show it again</button></div>` : '');
   // Canvases used on every page: a header of the studio's own above, a footer of its own below.
-  const every = k => (((s.every || {})[k]) || []).filter(b => b && b.type === 'free').slice(0, 6), top = every('top'), low = every('bottom'), hideNav = G || (s.navOff && (pv || top.length)), hideFoot = G || (s.footOff && (pv || low.length));
+  const every = k => (((s.every || {})[k]) || []).filter(b => b && b.type === 'free').slice(0, 6), top = every('top'), low = every('bottom'), hideNav = G || D || (s.navOff && (pv || top.length)), hideFoot = G || D || (s.footOff && (pv || low.length));
   demoOk = pv; let body; try { body = top.concat(page.blocks, low).map(b => b.off ? offBar(b) : draw[b.type](fill(Object.assign({}, b, { id: /^[\w-]{1,40}$/.test(String(b.id || '')) ? String(b.id) : 'b' + (n++) })))).filter(Boolean).join('\n'); } finally { demoOk = false; }
   const sheets = `${[].concat(FONTS[t]).map(f => `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${f}&display=swap">`).join('\n')}
-<link rel="stylesheet" href="/css/site.css">${NEW5[t] ? '\n<link rel="stylesheet" href="/css/site5.css">' : ''}${G ? '\n<link rel="stylesheet" href="/css/gallery.css">' : ''}${ownFonts(s, d.fonts, canvasFonts(page.blocks.concat(top, low), s.styles))}${sitePalette(s.pal)}`;
+<link rel="stylesheet" href="/css/site.css">${NEW5[t] ? '\n<link rel="stylesheet" href="/css/site5.css">' : ''}${G ? '\n<link rel="stylesheet" href="/css/gallery.css">' : ''}${D ? '\n<link rel="stylesheet" href="/css/doc.css">' : ''}${ownFonts(s, d.fonts, canvasFonts(page.blocks.concat(top, low), s.styles))}${sitePalette(s.pal)}`;
   // The gallery page (public/js/gallery.js) puts these parts in place itself, after the client has the password, so nothing shows before that.
   if (G && !pv) return { t, n: !!NEW5[t], head: sheets, body: body + '<div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo"><button id="lb-x" aria-label="Close">Close</button><img alt=""></div>' };
   // What search engines and shared links show, when the opening is a canvas.
   const cvEls = page.blocks.filter(b => b.type === 'free' && !b.off).flatMap(b => (b.els || []).filter(e => e && !e.smp)); if (!firstPic) firstPic = img((cvEls.find(e => e.t === 'img' && img(e.src)) || {}).src) || null; const cvText = cut((cvEls.find(e => e.t === 'text' && !/^h/.test(e.role || '') && String(e.text || '').length > 40) || {}).text, 170).replace(/[*_]{1,2}/g, '');
-  const seo = page.seo || {}, title = cut(seo.title, 70) || (page.slug ? `${page.title} · ${name}` : `${name}${place ? ' · ' + place : ''}`), heroSub = cut((page.blocks.find(b => b.type === 'hero') || {}).sub, 240), desc = cut(seo.desc, 170) || heroSub || cvText || `${name}: wedding photography and film${place ? ' in ' + place : ''}.`;
+  const seo = page.seo || {}, title = cut(o.docTitle, 120) || cut(seo.title, 70) || (page.slug ? `${page.title} · ${name}` : `${name}${place ? ' · ' + place : ''}`), heroSub = cut((page.blocks.find(b => b.type === 'hero') || {}).sub, 240), desc = cut(seo.desc, 170) || heroSub || cvText || `${name}: wedding photography and film${place ? ' in ' + place : ''}.`;
   const menu = pages.filter(p => p.nav), anchors = [['work', 'Work'], ['films', 'Films'], ['about', 'About'], ['packs', 'Collections'], ['contact', 'Contact']].map(a => { const b = page.blocks.find(x => x.type === a[0]); return b && body.includes(`id="${b.id}"`) ? ['#' + b.id, a[1]] : null; }).filter(Boolean);
   const links = menu.length > 1 ? menu.map(p => [href(p), p.slug ? p.title : 'Home', p.id === page.id]) : anchors;
   const socials = ['instagram', 'tiktok', 'facebook', 'youtube', 'pinterest', 'vimeo'].map(k => [k, social((s.social || {})[k])]).filter(x => x[1]);
@@ -503,7 +506,7 @@ export function siteHtml(d, url, o) {
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${sheets}
 <link rel="icon" href="/icon-192.png">
-${pv ? '' : `<script type="application/ld+json">${ld}</script>`}
+${D ? '<meta name="robots" content="noindex">' : ''}${pv || D ? '' : `<script type="application/ld+json">${ld}</script>`}
 </head>
 <body${pv || !d.tags ? '' : ` data-count="${cx.embed}_count"`}>
 <a class="skip" href="#main">Skip to the content</a>
@@ -513,7 +516,7 @@ ${body}
 </main>
 ${hideFoot ? '' : `<footer class="foot"><p class="foot-name" style="--n:${Math.max(6, name.length)}">${esc(name)}</p>${links.length ? `<nav class="foot-nav" aria-label="Footer">${links.map(l => `<a href="${esc(l[0])}">${esc(l[1])}</a>`).join('')}<a href="${toForm}">${esc(btnText)}</a></nav>` : ''}<p>${[esc(place), socials.map(x => `<a href="${esc(x[1])}" rel="noopener">${x[0][0].toUpperCase() + x[0].slice(1)}</a>`).join(' ')].filter(Boolean).join(' · ')}</p><p class="small">© ${new Date().getFullYear()} ${esc(name)}</p></footer>`}
 <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo"><button id="lb-x" aria-label="Close">Close</button><img alt=""></div>
-<script src="/js/site.js"></script>
+<script src="/js/site.js"></script>${D && D.pdf ? '<script src="/js/print.js"></script>' : ''}
 </body>
 </html>`;
 }
@@ -563,7 +566,7 @@ export function mountSite(app, d) {
   // worker has stopped serving the CRM on that address. No `codeAt` means the box stays on.
   const gates = new Map(), isHome = h => !h || h === 'localhost' || h === '127.0.0.1' || /(^|\.)workers\.dev$/.test(h);
   d.gate.fn = async (req, res, next) => { try { const host = hostOf(req), p = req.path; if (isHome(host)) return next();
-      if (p === '/healthz' || p.startsWith('/api/public/') || p.startsWith('/f/') || p === '/embed.js' || /^\/(js|css|site-demo)\//.test(p) || /^\/icon[\w.-]*$/.test(p)) return next();   // these work the same on every address, so nothing is looked up for them
+      if (p === '/healthz' || p.startsWith('/api/public/') || p.startsWith('/f/') || p.startsWith('/blog/') || p.startsWith('/d/') || p === '/embed.js' || /^\/(js|css|site-demo)\//.test(p) || /^\/icon[\w.-]*$/.test(p)) return next();   // these work the same on every address, so nothing is looked up for them
       await d.init(); let c = gates.get(host);
       if (!c || Date.now() - c.at > 30000) { const row = (await q('select studio_id, home from site_domains where host=$1', [host]))[0]; let files = null, dd0 = null; if (row) { dd0 = await data(row.studio_id, 'https://' + host); files = dd0 && dd0.site && dd0.site.on ? codeOf(dd0.site) : null; } c = { at: Date.now(), files, home: (row && row.home) || '', since: files ? Number(dd0.site.codeAt) || Infinity : 0 }; if (gates.size > 300) gates.clear(); gates.set(host, c); }
       if (!c.files) return next(); const read = req.method === 'GET' || req.method === 'HEAD', own = Date.now() - c.since > 45000;
@@ -576,7 +579,7 @@ export function mountSite(app, d) {
   app.get('/api/site/preview', auth, staff, wrap(async (req, res) => { const dd = await data(req.user.studio_id, baseUrl(req), true), t = String(req.query.t || ''); if (TEMPLATES[t]) dd.site = Object.assign({}, dd.site, { template: t }); const html = siteHtml(dd, baseUrl(req) + '/', { preview: true, page: String(req.query.p || ''), base: '/api/site/preview', sub: '?p=' }); if (!html) throw new HttpError(404, 'That page does not exist.'); send(res, html); }));
   // The builder's picture of the site: the page as it would be drawn from what is on the owner's screen right now, saved or not.
   // It is sent back as text for the builder to show. Nothing is stored, and what was posted goes through the same rules as a saved site.
-  app.post('/api/site/preview', auth, staff, sameSite, limit('sprev', 900, 6e4), wrap(async (req, res) => { const dd = await data(req.user.studio_id, baseUrl(req), true), b = req.body || {}; if (b.tpl && tplSite(String(b.tpl))) dd.site = tplSite(String(b.tpl)); else if (b.site && typeof b.site === 'object' && !Array.isArray(b.site) && JSON.stringify(b.site).length < 1500000) dd.site = b.site; if (TEMPLATES[b.t]) dd.site = Object.assign({}, dd.site, { template: b.t }); const html = siteHtml(dd, baseUrl(req) + '/', { preview: true, page: String(b.page || ''), base: '#', sub: 'page-', gallery: b.gallery && typeof b.gallery === 'object' ? galSample(b.gallery, dd.name) : null }); if (!html) throw new HttpError(404, 'That page does not exist.'); res.json({ html: b.tpl ? html.replace(' data-preview', ' data-preview data-tplview') : html }); }));
+  app.post('/api/site/preview', auth, staff, sameSite, limit('sprev', 900, 6e4), wrap(async (req, res) => { const dd = await data(req.user.studio_id, baseUrl(req), true), b = req.body || {}; if (b.tpl && tplSite(String(b.tpl))) dd.site = tplSite(String(b.tpl)); else if (b.site && typeof b.site === 'object' && !Array.isArray(b.site) && JSON.stringify(b.site).length < 1500000) dd.site = b.site; if (TEMPLATES[b.t]) dd.site = Object.assign({}, dd.site, { template: b.t }); const html = siteHtml(dd, baseUrl(req) + '/', { preview: !(b.live === true && b.doc), page: String(b.page || ''), base: '#', sub: 'page-', gallery: b.gallery && typeof b.gallery === 'object' ? galSample(b.gallery, dd.name) : null, doc: b.doc && typeof b.doc === 'object' ? Object.assign(docClean(b.doc), b.live === true ? { live: true } : {}) : null }); if (!html) throw new HttpError(404, 'That page does not exist.'); res.json({ html: b.tpl ? html.replace(' data-preview', ' data-preview data-tplview') : html }); }));
   app.get('/api/site/templates', auth, staff, wrap(async (req, res) => { res.json({ templates: tplList() }); }));
   app.get('/api/site', auth, staff, wrap(async (req, res) => { const h = (await q('select host, live, home from site_domains where studio_id=$1', [req.user.studio_id]))[0]; if (h && !h.home && hostOf(req) !== h.host) await q('update site_domains set home=$1 where host=$2', [baseUrl(req), h.host]); res.json({ domain: h ? h.host : '', live: !!(h && h.live) }); }));
   // Asks the domain for this CRM's own health answer. Only when it answers are links (galleries, the site's address) switched to it.

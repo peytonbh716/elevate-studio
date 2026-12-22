@@ -10,7 +10,8 @@ import { makeZonedDate, validZone } from './zdate.js';
 import { parseIcs } from './ics.js';
 import { brandFrom, siteFacts, sitePages, slimPage, textLines, cleanLines } from './brand.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5, GALLERY_SQL6, smallStore, bothStores } from './gallery.js';
-import { mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
+import { BLOG_SQL } from './blog.js';
+import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
 
 let VARS = {};                                     // settings and bindings Cloudflare hands to each request
@@ -116,7 +117,9 @@ const MIGRATIONS = [
   // 2.89.0: galleries without Cloudflare's file storage: small pictures kept in the database
   { v: 18, sql: GALLERY_SQL6 },
   // 2.91.0: how many still frames of a film are kept, for gallery designs
-  { v: 19, sql: ['select 1'], columns: [['gallery_items', 'stills', 'integer not null default 0']] }
+  { v: 19, sql: ['select 1'], columns: [['gallery_items', 'stills', 'integer not null default 0']] },
+  // 2.93.0: blog posts made from a gallery
+  { v: 20, sql: BLOG_SQL }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -691,7 +694,9 @@ async function settleSession(studioId, session, base) {
     return (await withStudio(studioId, base, api => api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: session.amount_total, ref: session.payment_intent || session.id }))).out;
   }
   if (session.payment_status !== 'paid' || md.studio_id !== studioId || !md.invoice_id || !md.part_id) return 'ignored';
-  const r = await withStudio(studioId, base, api => api.call('markPaid(a.inv, a.part, a.amount, "Card (Stripe)", a.ref)', { inv: md.invoice_id, part: md.part_id, amount: session.amount_total, ref: session.payment_intent || session.id }));
+  // A tip added to this payment was its own line at checkout. The rest has to equal the installment exactly (markPaid checks), and only then is the tip written down.
+  const extra = /^\d{3,6}$/.test(String(md.tip_add || '')) ? Number(md.tip_add) : 0;
+  const r = await withStudio(studioId, base, api => { const out = api.call('markPaid(a.inv, a.part, a.amount, "Card (Stripe)", a.ref)', { inv: md.invoice_id, part: md.part_id, amount: session.amount_total - extra, ref: session.payment_intent || session.id }); if (extra && (out === 'paid' || out === 'already')) api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: extra, ref: 'tip-' + String(session.payment_intent || session.id).slice(0, 70) }); return out; });
   await q('insert into paid_sessions(id, studio_id) values($1,$2) on conflict do nothing', [String(session.id).slice(0, 200), studioId]).catch(() => { });
   // The client ticked "save this card": remember it so later installments can be charged on their due dates.
   if (md.save === '1' && md.project_id && session.customer && session.payment_intent && (r.out === 'paid' || r.out === 'already')) {
@@ -1717,6 +1722,15 @@ app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (re
   if (ops.some(o => o && o.op === 'autopayOff')) { const pid = r.out.slice.projects[0].id; await q('delete from autopay where studio_id=$1 and project_id=$2', [studioOfToken(req.params.token), pid]); }
   res.json({ state: r.out.slice, error: r.out.out || '' });
 }));
+app.get('/api/public/portal/:token/page/:kind/:id', limit('pget', 240, 6e4), wrap(async (req, res) => {
+  const t = req.params.token; if (!tokenOk(t)) throw new HttpError(404, 'This link is not valid.'); const x = (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPageFor(a)', { t, kind: String(req.params.kind), id: String(req.params.id) }))).out; if (!x) throw new HttpError(404, 'Not found.');
+  res.json({ html: siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, baseUrl(req) + '/', { doc: Object.assign(x.ctx, { live: true }), docTitle: x.title }) });
+}));
+// A pricing guide or brochure the studio shares by link. Read only, no login, nothing about any client.
+app.get('/d/:token', limit('site', 600, 6e4), wrap(async (req, res) => {
+  const t = req.params.token, x = tokenOk(t) ? (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPublic(a)', t)).catch(() => ({}))).out : null; if (!x) return res.status(404).type('html').send(NOT_FOUND);
+  res.set({ 'Content-Security-Policy': SITE_CSP, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).type('html').send(siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, `${baseUrl(req)}/d/${t}`, { doc: Object.assign(x.ctx, { live: true, pdf: req.query.pdf === '1' }), docTitle: x.title }));
+}));
 app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
   const b = req.body || {}, provider = ['paypal', 'square'].includes(b.provider) ? b.provider : 'stripe', sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req);
@@ -1736,6 +1750,9 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
   }
   const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': pay.currency, 'line_items[0][price_data][unit_amount]': String(cents), 'line_items[0][price_data][product_data][name]': pay.label.slice(0, 240),
     success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back, 'metadata[studio_id]': sid, 'metadata[invoice_id]': pay.invoiceId, 'metadata[part_id]': pay.partId, 'metadata[project_id]': pay.projectId, 'payment_intent_data[description]': pay.label.slice(0, 240) };
+  const tipCents = b.tip == null || b.tip === '' || pay.payer ? 0 : Math.round(Number(b.tip) * 100);
+  if (tipCents) { const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c, a.i, a.p)', { t: token, c: tipCents, i: pay.invoiceId, p: pay.partId }))).out; if (!tip) throw new HttpError(400, 'Enter a tip between $1 and $5,000.');
+    Object.assign(params, { 'line_items[1][quantity]': '1', 'line_items[1][price_data][currency]': pay.currency, 'line_items[1][price_data][unit_amount]': String(tip.amount), 'line_items[1][price_data][product_data][name]': 'Tip, this time only', 'metadata[tip_add]': String(tip.amount) }); }
   if (b.save === true && !pay.payer) Object.assign(params, { customer_creation: 'always', 'payment_intent_data[setup_future_usage]': 'off_session', 'metadata[save]': '1' });
   if (isEmail(pay.email) && !/@example\./i.test(pay.email)) params.customer_email = pay.email;
   const s = await stripeReq(cfg.stripeKey, 'POST', '/v1/checkout/sessions', params);
