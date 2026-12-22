@@ -3,7 +3,7 @@
    The preview on the right is the real renderer from forms.js inside its own box, so what you see is what clients get.
    Text on it can be typed into, fields can be dragged, and the Flow map shows where each answer leads. */
 
-const FIELD_MAPS = [['', 'Do not copy anywhere'], ['contact.name', 'Contact name'], ['contact.partnerName', "Partner's name"], ['contact.email', 'Contact email'], ['contact.phone', 'Contact phone'], ['contact.address', 'Mailing address'], ['project.eventDate', 'Event date'], ['project.venue', 'Location'], ['project.services', 'Services wanted'], ['project.budget', 'Budget'], ['project.source', 'Lead source'], ['project.notes', 'Project notes']];
+const FIELD_MAPS = [['', 'Do not copy anywhere'], ['contact.name', 'Contact name'], ['contact.partnerName', "Partner's name"], ['contact.email', 'Contact email'], ['contact.phone', 'Contact phone'], ['contact.address', 'Mailing address'], ['project.eventDate', 'Event date'], ['project.venue', 'Location'], ['project.services', 'Services wanted'], ['project.budget', 'Budget'], ['project.source', 'Lead source'], ['project.referrer', 'Who referred them'], ['project.notes', 'Project notes']];
 /* Which sections a group opens. The left side has no tabs: every setting is in one list of sections that fold open. */
 const FB_GROUPS = { fields: ['General', 'Add a field', 'Fields'], design: ['Match my website', 'Colors', 'Submit button'], after: ['Calendar', 'After someone submits', 'Skip ahead or end the form early', 'Send an event to Meta', 'Spam protection', 'Ad tracking', 'Custom code'], share: ['Share'] };
 let FB = null, FBX = { sel: null, dirty: false, open: {}, view: 'build', mode: 'edit', step: 0 };

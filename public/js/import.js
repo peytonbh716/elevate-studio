@@ -72,19 +72,20 @@ function impStatusTo(name, stages) {
 
 /* ---------- matching columns ---------- */
 const IMP_FIELDS = [
-  ['name', 'Client name', ['name', 'full name', 'client name', 'contact name', 'client', 'contact', 'primary contact', 'client full name', 'customer', 'customer name']],
+  ['name', 'Client name', ['name', 'full name', 'client name', 'contact name', 'client', 'contact', 'primary contact', 'client full name', 'customer', 'customer name', 'lead name', 'lead', 'lead contact name', 'participant', 'participants', 'client info', 'clients']],
   ['firstName', 'First name', ['first name', 'first', 'client first name', 'firstname', 'given name']],
   ['lastName', 'Last name', ['last name', 'last', 'client last name', 'lastname', 'surname', 'family name']],
   ['partnerName', "Partner's name", ['partner', 'partner name', 'partners name', 'partner s name', 'spouse', 'fiance', 'second contact', 'alt contact name', 'alternate contact', 'partner first name']],
-  ['email', 'Email', ['email', 'email address', 'client email', 'e mail', 'contact email', 'primary email']],
+  ['email', 'Email', ['email', 'email address', 'client email', 'e mail', 'contact email', 'primary email', 'lead email', 'email addresses', 'client emails', 'participant emails']],
   ['phone', 'Phone', ['phone', 'phone number', 'mobile', 'cell', 'client phone', 'contact phone', 'telephone']],
   ['address', 'Mailing address', ['address', 'mailing address', 'street address', 'client address']],
-  ['projectName', 'Project name', ['project', 'project name', 'job', 'job name', 'title', 'project title', 'event name']],
+  ['projectName', 'Project name', ['project', 'project name', 'job', 'job name', 'title', 'project title', 'event name', 'workspace', 'workspace name']],
   ['type', 'Project type', ['project type', 'type', 'event type', 'job type', 'category']],
   ['eventDate', 'Event date', ['event date', 'wedding date', 'project date', 'date', 'start date', 'session date', 'job date', 'shoot date', 'project start date']],
   ['venue', 'Venue', ['venue', 'location', 'event location', 'project location', 'venue name']],
   ['stage', 'Status or stage', ['stage', 'status', 'project status', 'pipeline stage', 'lead status', 'project stage', 'job status', 'deal stage', 'lead stage', 'status label']],
-  ['source', 'Lead source', ['source', 'lead source', 'referral source', 'how did you hear', 'referred by', 'referral', 'traffic source', 'channel']],
+  ['source', 'Lead source', ['source', 'lead source', 'referral source', 'how did you hear', 'referral', 'traffic source', 'channel']],
+  ['referrer', 'Who referred them', ['referrer', 'referrer name', 'referred by', 'vendor referral', 'referring vendor', 'referral name', 'referral details', 'lead source details', 'source details']],
   // who the lead belongs to: matched to a person here by name or email, or added to the team list so the name is kept
   ['owner', 'Owner', ['owner', 'lead owner', 'deal owner', 'account owner', 'contact owner', 'record owner', 'assigned to', 'assigned', 'assignee', 'sales rep', 'rep', 'closer', 'salesperson', 'account manager', 'assigned user', 'user']],
   ['total', 'Total price', ['total', 'project value', 'amount', 'invoice total', 'price', 'total amount', 'booked value', 'project total', 'invoice amount', 'total invoiced', 'contract value', 'package price']],
@@ -92,25 +93,32 @@ const IMP_FIELDS = [
   ['value', 'Deal value', ['value', 'deal value', 'opportunity value', 'estimated value', 'est value', 'expected value', 'potential value', 'deal size', 'deal amount', 'lead value', 'opportunity amount', 'worth']],
   ['paid', 'Amount paid', ['paid', 'amount paid', 'total paid', 'paid to date', 'payments', 'paid amount', 'total payments']],
   ['balance', 'Balance still owed', ['balance', 'amount due', 'outstanding', 'balance due', 'remaining', 'amount owed', 'remaining balance']],
-  ['created', 'Date they inquired', ['created', 'created at', 'date created', 'inquiry date', 'date added', 'created date', 'created on', 'lead date']],
+  ['created', 'Date they inquired', ['created', 'created at', 'date created', 'inquiry date', 'date added', 'created date', 'created on', 'lead date', 'project created', 'project created date', 'project creation date', 'creation date', 'inquired', 'inquired on', 'lead created', 'lead created date', 'date of inquiry']],
+  ['booked', 'Date they booked', ['booked date', 'booking date', 'date booked', 'booked on', 'booked at', 'project booked date', 'date signed', 'contract signed date']],
   ['notes', 'Notes', ['notes', 'note', 'description', 'comments', 'private notes', 'details']],
   ['tags', 'Tags', ['tags', 'tag', 'labels']],
   // a file where each row is one payment
-  ['payAmount', 'Payment amount', ['payment amount', 'amount received', 'payment', 'gross', 'gross amount', 'net amount']],
-  ['payDate', 'Payment date', ['payment date', 'date paid', 'paid on', 'paid date', 'received', 'date received', 'transaction date']],
-  ['payMethod', 'Payment method', ['payment method', 'method', 'paid with', 'paid via']]
+  ['payAmount', 'Payment amount', ['payment amount', 'amount received', 'paid amount', 'gross amount', 'gross', 'payment total', 'payment', 'net amount']],
+  ['payDate', 'Payment date', ['payment date', 'date paid', 'paid on', 'paid date', 'received', 'date received', 'transaction date', 'date of payment', 'paid at', 'completed date', 'payment completed', 'processed date', 'charge date']],
+  ['payMethod', 'Payment method', ['payment method', 'method', 'paid with', 'paid via', 'payment type', 'payment source']],
+  ['payLabel', 'What it was for', ['invoice name', 'payment name', 'invoice title', 'file name', 'invoice', 'invoice number', 'payment description']],
+  ['payRefund', 'Refunded', ['refund', 'refunded', 'refund amount', 'refunds', 'amount refunded', 'total refunded']]
 ];
-const IMP_PAY = ['payAmount', 'payDate', 'payMethod'];
+const IMP_MONEY = ['total', 'value', 'paid', 'balance', 'payAmount'];   // a fee, a tax or a status is never mistaken for one of these
+const IMP_PAY = ['payAmount', 'payDate', 'payMethod', 'payLabel', 'payRefund'];
 // The studio's own project fields can be matched to columns too.
 const impFields = () => IMP_FIELDS.concat(typeof czFields === 'function' ? czFields('project').map(f => [f.id, f.label, [impKey(f.label)]]) : []);
 function impGuess(headers) {
   const keys = headers.map(impKey), map = {}, used = new Set();
   const take = (f, test) => { if (map[f] != null) return; const i = keys.findIndex((k, n) => !used.has(n) && k && test(k)); if (i >= 0) { map[f] = i; used.add(i); } };
-  impFields().forEach(([f, , syn]) => take(f, k => syn.includes(k)));                                  // exact names first
-  impFields().forEach(([f, , syn]) => take(f, k => syn.some(s => s.length > 4 && (k.includes(s) || (k.length > 4 && s.includes(k))))));   // then near matches
+  // Exact names first. The best word for what was paid is looked for in order, so a "net amount" never wins over the amount itself.
+  const amt = (IMP_FIELDS.find(x => x[0] === 'payAmount') || [])[2] || [];
+  impFields().forEach(([f, , syn]) => { if (f === 'payAmount') syn.forEach(w => take(f, k => k === w)); else take(f, k => syn.includes(k)); });
+  impFields().forEach(([f, , syn]) => { if (f === 'payRefund' || f === 'payLabel') return; const fee = k => /\b(fee|fees|tax|taxable|tip|tips|gratuity|discount|refund|refunds|status|id)\b/.test(k); take(f, k => !(IMP_MONEY.includes(f) && fee(k)) && syn.some(s => s.length > 4 && (k.includes(s) || (k.length > 4 && s.includes(k))))); });   // then near matches
   // "Amount" plus "Date" on a file about payments means one row per payment.
   const pay = keys.some(k => /payment|paid on|date paid|transaction/.test(k)) && map.payDate != null;
-  if (pay && map.payAmount == null && map.total != null) { map.payAmount = map.total; delete map.total; }
+  if (pay && map.payAmount == null) { const f = map.paid != null ? 'paid' : map.total != null ? 'total' : ''; if (f) { map.payAmount = map[f]; delete map[f]; } }
+  if (pay && map.payAmount != null && amt.indexOf(keys[map.payAmount]) !== 0) { const better = keys.findIndex(k => k === 'total paid' || k === 'amount paid' || k === 'payment amount'); if (better >= 0) { Object.keys(map).forEach(k => { if (map[k] === better) delete map[k]; }); map.payAmount = better; } }
   return { map, mode: pay && map.payAmount != null ? 'payment' : 'row' };
 }
 
@@ -120,26 +128,64 @@ function impGuess(headers) {
      payments: [{ amount, date, method, label }], upcoming: [{ amount, due, label }] } */
 function impRecords(headers, rows, map, mode, as, o = {}) {
   const get = (r, f) => map[f] != null && map[f] !== '' ? String(r[map[f]] == null ? '' : r[map[f]]).trim() : '', keep = o.keep || [];   // keep: columns with no place here, kept as fields of the owner's own
-  const out = [], byKey = new Map();
+  const out = [], byKey = new Map(), mine = impOwnEmails(); let back = 0;
   rows.forEach(r => {
-    const name = get(r, 'name') || [get(r, 'firstName'), get(r, 'lastName')].filter(Boolean).join(' '), email = get(r, 'email').toLowerCase();
-    if (!name && !email) return;
-    const client = { name: name || email.split('@')[0], partnerName: get(r, 'partnerName'), email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : '', phone: get(r, 'phone'), address: get(r, 'address'), tags: get(r, 'tags').split(/[,;]/).map(s => s.trim()).filter(Boolean) };
+    // A cell can hold several people ("Ava Lee, Sam Lee") or several emails. HoneyBook even puts emails where the name goes, and the studio's own email on a payment it recorded by hand.
+    const nameCell = get(r, 'name') || [get(r, 'firstName'), get(r, 'lastName')].filter(Boolean).join(' '), found = (get(r, 'email') + ' ' + nameCell).toLowerCase().match(/[^\s,;:<>()"]+@[^\s,;:<>()"]+\.[a-z0-9-]{2,}/g) || [], emails = [...new Set(found)], theirs = emails.filter(e => !mine.has(e)), own = emails.length > 0 && !theirs.length, email = theirs[0] || '';
+    const people = (/@/.test(nameCell) ? nameCell.replace(/[^\s,;:<>()"]+@[^\s,;:<>()"]+/g, '') : nameCell).split(/\s*[,;]\s*/).map(x => x.replace(/^[\s<>()-]+|[\s<>()-]+$/g, '')).filter(Boolean), pname = get(r, 'projectName'), listed = people.length > 1 && (people.length === emails.length || people.every(x => /\s/.test(x))), name = own && mode === 'payment' ? pname || people[0] || '' : listed ? people[0] : people.join(', ');
+    if (!name && !email && !(pname && mode === 'payment')) return;
+    const client = { name: name || (pname && !impPlain(pname) ? pname : email ? email.split('@')[0] : pname), partnerName: get(r, 'partnerName') || (listed ? people[1] : ''), email, also: theirs.slice(1, 8), own, noName: !name || (own && mode === 'payment'), phone: get(r, 'phone'), address: get(r, 'address'), tags: get(r, 'tags').split(/[,;]/).map(s => s.trim()).filter(Boolean) };
     if (mode === 'payment') {
-      const amount = impMoney(get(r, 'payAmount')); if (!(amount > 0)) return;
-      const key = (client.email || impKey(client.name)) + '|' + impKey(get(r, 'projectName')); let rec = byKey.get(key);
-      if (!rec) { rec = { client, project: { name: get(r, 'projectName'), type: get(r, 'type'), eventDate: impDate(get(r, 'eventDate')), venue: get(r, 'venue'), stage: 'booked', source: get(r, 'source'), notes: '', created: '', total: 0 }, payments: [], upcoming: [] }; byKey.set(key, rec); out.push(rec); }
-      rec.payments.push({ amount, date: impDate(get(r, 'payDate')), method: get(r, 'payMethod'), label: 'Payment' }); return;
+      const gross = impMoney(get(r, 'payAmount')), amount = Math.round((gross - Math.abs(impMoney(get(r, 'payRefund')))) * 100) / 100; if (!(amount > 0)) { if (gross) back++; return; }
+      out.push({ client, project: { name: pname, type: get(r, 'type'), eventDate: impDate(get(r, 'eventDate')), venue: get(r, 'venue'), stage: 'booked', source: get(r, 'source'), referrer: get(r, 'referrer'), notes: '', created: impDate(get(r, 'created')), booked: impDate(get(r, 'booked')), total: 0 }, upcoming: [],
+        payments: [{ amount, date: impDate(get(r, 'payDate')), method: get(r, 'payMethod'), label: get(r, 'payLabel').slice(0, 80) || 'Payment', by: email, row: JSON.stringify(r.filter((x, n) => ![map.name, map.firstName, map.lastName, map.email, map.phone].map(Number).includes(n))) }] }); return;
     }
     const raw = get(r, 'stage'), st = impStage(raw), total = impMoney(get(r, 'total')), paid = impMoney(get(r, 'paid')), bal = impMoney(get(r, 'balance')), value = impMoney(get(r, 'value'));
     // A row with nothing but a person is a contact in a wedding CRM's export and a lead in anyone else's list.
     const bare = !(st || raw || get(r, 'eventDate') || get(r, 'projectName') || total || paid || value), hasProject = as !== 'contact' && (as !== 'auto' || !bare || o.bare === 'lead');
     const stage = as === 'lead' ? { stage: 'inquiry' } : as === 'booked' ? { stage: 'booked' } : as === 'past' ? { stage: 'delivered' } : (st || { stage: paid > 0 || (!raw && total > 0) ? 'booked' : 'inquiry' });
     const fields = {}; keep.forEach(k => { const v = String(r[k.i] == null ? '' : r[k.i]).trim().slice(0, 500); if (v) fields[k.label] = v; });
-    out.push({ client, project: hasProject ? { name: get(r, 'projectName'), type: get(r, 'type'), eventDate: impDate(get(r, 'eventDate')), venue: get(r, 'venue'), stage: stage.stage, stageName: as === 'auto' ? raw : '', lost: !!stage.lost, source: get(r, 'source'), owner: get(r, 'owner'), notes: get(r, 'notes'), created: impDate(get(r, 'created')), total: total || (paid + bal), value, fields, sheet: true, extra: Object.fromEntries((typeof czFields === 'function' ? czFields('project') : []).map(f => [f.id, get(r, f.id)]).filter(x => x[1] !== '')) } : null,
+    out.push({ client, project: hasProject ? { name: get(r, 'projectName'), type: get(r, 'type'), eventDate: impDate(get(r, 'eventDate')), venue: get(r, 'venue'), stage: stage.stage, stageName: as === 'auto' ? raw : '', lost: !!stage.lost, source: get(r, 'source'), referrer: get(r, 'referrer'), owner: get(r, 'owner'), notes: get(r, 'notes'), created: impDate(get(r, 'created')), booked: impDate(get(r, 'booked')), total: total || (paid + bal), value, fields, sheet: true, extra: Object.fromEntries((typeof czFields === 'function' ? czFields('project') : []).map(f => [f.id, get(r, f.id)]).filter(x => x[1] !== '')) } : null,
       payments: paid > 0 ? [{ amount: paid, date: '', method: '', label: 'Paid before import' }] : [], upcoming: [] });
   });
+  const done = o.apart && mode !== 'payment' ? out : impJoin(out, mode); done.back = back; return done;
+}
+// The studio's own addresses: never a client.
+function impOwnEmails() { const st = S.settings, l = [st.studio && st.studio.email, st.email && st.email.from, st.email && st.email.user, typeof ME === 'object' && ME && ME.user && ME.user.email].concat((st.team || []).map(t => t.email)); return new Set(l.map(x => (String(x || '').toLowerCase().match(/[^\s<>]+@[^\s<>]+/) || [''])[0]).filter(Boolean)); }
+// "Wedding" or "Portrait session" is a kind of job, not the name of one: two clients can both have it.
+const impPlain = n => { const k = impKey(n); return !k || k.length < 4 || projTypes().some(t => impKey(t) === k) || /^(new |my |the |our )?(wedding|elopement|engagement|event|session|portrait|portraits|family|newborn|maternity|boudoir|branding|headshots?|photo|video|film|project|inquiry|untitled|client|booking)s?( (day|session|photography|photo|photos|video|videography|film|shoot|project|inquiry|collection|package|coverage))*( \d{4})?$/.test(k); };
+/* One project, however many rows it takes up. Old CRMs write a line for every person on a project, with the same price on each, and a line
+   for every payment. Rows are the same project when they name the same one and nothing in them disagrees: not the date, and, when the
+   date is missing, not the money either. The people on it end up together on one client. */
+function impJoin(recs, mode) {
+  const by = new Map(), out = [], pay = mode === 'payment', sum = r => r.payments.reduce((n, x) => n + x.amount, 0), near = (a, b) => Math.abs(a - b) < 0.01;
+  recs.forEach(r => {
+    const pr = r.project; if (!pr) return out.push(r);
+    const who = r.client.email || impKey(r.client.name), named = !impPlain(pr.name), key = named ? 'n|' + impKey(pr.name) : 'c|' + who + '|' + impKey(pr.name), list = by.get(key) || by.set(key, []).get(key);
+    const g = list.find(x => { const q = x.project, same = !!who && who === (x.client.email || impKey(x.client.name)); if (pr.eventDate && q.eventDate && pr.eventDate !== q.eventDate) return false; if (pay) return true; if (!named) return false;
+      return (pr.eventDate && pr.eventDate === q.eventDate) || same || (near(pr.total, q.total) && near(sum(r), sum(x)) && (pr.total > 0 || sum(r) > 0)); });
+    if (!g) { r.rows = 1; r.folks = [r.client]; list.push(r); return out.push(r); }
+    const q = g.project; g.rows++; ['type', 'eventDate', 'venue', 'source', 'referrer', 'owner', 'notes', 'created', 'booked', 'stageName'].forEach(k => { if (!q[k] && pr[k]) q[k] = pr[k]; }); if (pr.created && q.created && pr.created < q.created) q.created = pr.created;
+    Object.keys(pr.fields || {}).forEach(k => { if (!(q.fields = q.fields || {})[k]) q.fields[k] = pr.fields[k]; });
+    if (!g.folks.some(c => (c.email && c.email === r.client.email) || (impKey(c.name) === impKey(r.client.name) && (!c.email || !r.client.email)))) g.folks.push(r.client);
+    if (pay) r.payments.forEach(x => { if (x.by && g.payments.some(y => y.row === x.row) && !g.payments.some(y => y.row === x.row && y.by === x.by)) return; g.payments.push(x); });
+    else { const a = sum(g), b = sum(r); q.total = Math.max(q.total, pr.total); q.value = Math.max(q.value || 0, pr.value || 0); if (b > 0 && !near(a, b)) { const both = Math.round((a + b) * 100) / 100, amount = q.total > 0 && both <= q.total + 0.01 ? both : Math.max(a, b); g.payments = [Object.assign({}, r.payments[0], { amount })]; } if (pr.stage !== 'inquiry' && q.stage === 'inquiry') q.stage = pr.stage; }
+  });
+  out.forEach(r => { if (!r.folks) return;
+    // The first person who is a client, not the studio itself, is the contact. The next is the partner, and every other email stays with them.
+    const real = r.folks.filter(c => !c.own), c = real.find(x => x.email && !x.noName) || real.find(x => !x.noName) || real[0] || r.folks[0], rest = real.filter(x => x !== c); r.self = !real.length && mode !== 'payment';
+    c.also = [...new Set((c.also || []).concat(rest.flatMap(x => [x.email].concat(x.also || []))).filter(x => x && x !== c.email))].slice(0, 10); const names = rest.filter(x => !x.noName).map(x => x.name).filter(n => impKey(n) !== impKey(c.name));
+    if (!c.partnerName && names.length) c.partnerName = names.shift(); rest.forEach(x => { if (!c.phone && x.phone) c.phone = x.phone; if (!c.address && x.address) c.address = x.address; });
+    const more = names.filter(n => impKey(n) !== impKey(c.partnerName)); if (more.length) r.project.notes = [r.project.notes, 'Also on this project: ' + more.join(', ')].filter(Boolean).join('\n');
+    r.client = c; delete r.folks; r.payments.forEach(x => { delete x.row; delete x.by; }); });
   return out;
+}
+/* Projects that are probably not a client: the studio's own name on it, a name like "Finances" or "Venmo", or a sum far from everything
+   else. The owner says what each one is before anything is made. */
+function impOdd(recs) {
+  const worth = r => Math.max(r.project.total || 0, r.payments.reduce((n, x) => n + x.amount, 0)), all = recs.filter(r => r.project).map(worth).filter(x => x > 0).sort((a, b) => a - b), mid = all[Math.floor(all.length / 2)] || 0;
+  return recs.filter(r => { if (!r.project) return false; const k = impKey(r.project.name || r.client.name), w = worth(r);
+    r.odd = r.self ? 'Your own email is the client on it' : /^(my |our |the |other |outside |off ?platform |past )*(finances?|finance|payments?|income|bookkeeping|accounting|books|invoices?|misc|miscellaneous|venmo|zelle|cash ?app|cash|check|checks|paypal|tests?|testing|samples?|demo|templates?|do not use)( (and|or|payments?|income|tracking|tracker|log|project|invoices?|clients?|only|stuff|venmo|zelle|cash|paypal|honeybook|outside|of|\d+))*$/.test(k) ? 'The name does not sound like a client' : all.length >= 5 && w > 25000 && w > mid * 10 ? `${money(w)} is far more than your usual ${money(mid)}` : ''; r.oddKey = k + '|' + (r.project.eventDate || ''); r.oddDef = !r.self && /^\D?[\d,.]+/.test(r.odd) ? 'client' : r.payments.length ? 'money' : 'skip'; return !!r.odd; });
 }
 /* The same records from a migration file (see MIGRATE.md). Also returns the templates and packages it carries. */
 function impFromJSON(j) {
@@ -210,19 +256,37 @@ function impCloseAct(a, opt = {}) {
 const impStageOk = id => { const on = x => { const st = S.settings.stages.find(y => y.id === x); return st && !st.off; }; return on(id) ? id : id === 'delivered' || id === 'editing' ? 'booked' : (id === 'showed' || id === 'noshow') && on('consult') ? 'consult' : 'inquiry'; };
 /* What an import would do, without doing it: used for the count on the button and by the import itself. */
 function impPlan(records) {
-  const byEmail = new Map(), byName = new Map(), byId = new Map(), byRef = new Map(), byC = new Map(), used = new Set(), put = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
-  S.contacts.forEach(c => { byId.set(c.id, c); if (c.email) byEmail.set(c.email.toLowerCase(), c); put(byName, impKey(c.name), c); });
-  S.projects.forEach(p => { if (p.ref) byRef.set(p.ref, p); put(byC, p.contactId, p); });
+  const byEmail = new Map(), byName = new Map(), byId = new Map(), byRef = new Map(), byC = new Map(), byProj = new Map(), used = new Set(), put = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+  S.contacts.forEach(c => { byId.set(c.id, c); (c.also || []).forEach(e => { if (!byEmail.has(e)) byEmail.set(e, c); }); if (c.email) byEmail.set(c.email.toLowerCase(), c); put(byName, impKey(c.name), c); });
+  S.projects.forEach(p => { if (p.ref) byRef.set(p.ref, p); put(byC, p.contactId, p); if (!impPlain(p.name)) put(byProj, impKey(p.name), p); });
   // A record finds its project by the id it had in the old CRM when that is known, so a second file about the same people adds to
   // them. Without one it goes by email, or by name when there is no email, and two records never land on the same project.
   return records.map(r => {
     const pr = r.project, known = (pr && pr.ref && byRef.get(pr.ref)) || null;
-    const cands = (known ? [byId.get(known.contactId)] : r.client.email ? [byEmail.get(r.client.email)] : (byName.get(impKey(r.client.name)) || []).slice().sort((x, y) => !!x.email - !!y.email)).filter(Boolean);
+    const cands = (known ? [byId.get(known.contactId)] : r.client.email ? [r.client.email].concat(r.client.also || []).map(e => byEmail.get(e)) : (byName.get(impKey(r.client.name)) || []).slice().sort((x, y) => !!x.email - !!y.email)).filter(Boolean);
     const fit = c => (byC.get(c.id) || []).find(p => !used.has(p.id) && (!p.ref || !pr.ref) && ((pr.eventDate && p.eventDate === pr.eventDate) || (pr.name && impKey(p.name) === impKey(pr.name)) || (!pr.eventDate && !pr.name)));
     let c = null, same = known; if (pr && !same) for (const x of cands) { const f = fit(x); if (f) { c = x; same = f; break; } }
+    // The same project by its name, when no email leads there: a payment someone else made, or one the studio recorded itself.
+    if (pr && !same && pr.sheet !== false && !pr.ref && !impPlain(pr.name)) { const l = (byProj.get(impKey(pr.name)) || []).filter(p => !used.has(p.id) && !p.ref && (!pr.eventDate || !p.eventDate || pr.eventDate === p.eventDate)), hit = l.find(p => pr.eventDate && p.eventDate === pr.eventDate) || (l.length === 1 ? l[0] : null); if (hit) { same = hit; c = byId.get(hit.contactId) || null; } }
     c = c || cands[0] || null; if (same) used.add(same.id);
-    return { r, contact: c, project: same || null, isNew: pr ? !same : !c, addsPayments: !!(same && r.payments.length && !S.invoices.some(i => i.projectId === same.id)), fills: same ? impFill(same, c, r, null, '', true) : 0 };
+    return { r, contact: c, project: same || null, isNew: pr ? !same : !c, addsPayments: !!same && impPay(same, r, '', true) > 0, fills: same ? impFill(same, c, r, null, '', true) : 0 };
   });
+}
+/* Payments for a project that is already here. With no invoice yet, one is made (returns 1). On an invoice an import made, payments with
+   dates take the place of the ones that came without, new ones are added, and a payment already there is never added twice. An invoice
+   made here by hand is left alone. With `dry` nothing changes; the number says how many payments it would add or date. */
+function impPay(p, r, id, dry) {
+  const all = S.invoices.filter(i => i.projectId === p.id), money0 = r.payments.reduce((n, x) => n + x.amount, 0); if (!all.length) return r.payments.length ? 1 : 0;
+  const inv0 = all.find(i => i.imp); if (!inv0) return 0; const inv = dry ? clone(inv0) : inv0, was = clone({ items: inv.items, schedule: inv.schedule }), paid = () => inv.schedule.filter(x => x.paidAt), sum = l => r2(l.reduce((n, x) => n + x.amount, 0)), taken = new Set(); let n = 0;
+  r.payments.filter(x => x.date).forEach(x => {
+    const there = paid().find(y => !taken.has(y.id) && payDated(inv, y) && y.amount === x.amount && dayOf(y.paidAt) === x.date); if (there) { taken.add(there.id); return; }
+    let left = x.amount; n++;   // the money comes out of what was paid with no date, then out of what is still owed
+    [y => y.paidAt && !payDated(inv, y), y => !y.paidAt].forEach(test => inv.schedule.filter(test).forEach(y => { const cut = Math.min(left, y.amount); y.amount = r2(y.amount - cut); left = r2(left - cut); }));
+    inv.schedule = inv.schedule.filter(y => y.amount > 0); const part = { id: uid('pp'), label: x.label || 'Payment', amount: x.amount, due: x.date, paidAt: x.date + 'T12:00:00', dated: true, method: x.method || 'Imported', imp: id }; inv.schedule.push(part); taken.add(part.id); });
+  const bare = r2(r.payments.filter(x => !x.date).reduce((t, x) => t + x.amount, 0) + sum(r.payments.filter(x => x.date)) - sum(paid())); if (r.payments.some(x => !x.date) && bare > 0) { let left = bare; n++; inv.schedule.filter(y => !y.paidAt).forEach(y => { const cut = Math.min(left, y.amount); y.amount = r2(y.amount - cut); left = r2(left - cut); }); inv.schedule = inv.schedule.filter(y => y.amount > 0); const day = dayOf(p.bookedAt || p.created); inv.schedule.push({ id: uid('pp'), label: 'Paid before import', amount: bare, due: day, paidAt: day + 'T12:00:00', undated: true, method: 'Imported', imp: id }); }
+  const total = Math.max(sum(inv.schedule), p.books ? 0 : r.project.total || 0), more = r2(total - sum(inv.schedule)); if (more > 0) { n++; const open = inv.schedule.find(y => !y.paidAt); if (open) open.amount = r2(open.amount + more); else inv.schedule.push({ id: uid('pp'), label: 'Balance', amount: more, due: '', paidAt: null, method: '' }); }
+  if (n && !dry) { inv.schedule.sort((a, b) => !a.paidAt - !b.paidAt || String(a.paidAt || '').localeCompare(String(b.paidAt || ''))); if (inv.items.length === 1) { inv.items[0].price = total; inv.items[0].qty = 1; } (inv.before = inv.before || {})[id] = was; }
+  return n;
 }
 /* A record about a project that is already here fills its blanks and adds what is new: history, tasks, lines of notes.
    Nothing the project already holds is changed. With `dry` it only counts what it would add. */
@@ -232,7 +296,13 @@ function impPerson(text, impId, dry) { const t = String(text || '').trim(), k = 
 function impFill(p, c, r, own, id, dry) {
   const pr = r.project || {}, cl = r.client || {}; let n = 0; const set = (o, k, v) => { if (v && !o[k]) { n++; if (!dry) o[k] = v; } };
   if (pr.owner && !p.ownerId) { const who = impPerson(pr.owner, id, dry); if (who) { n++; if (!dry) p.ownerId = who; } }
-  if (c) { set(c, 'phone', cl.phone); set(c, 'address', cl.address); }
+  if (c && c.auto && cl.name && !cl.noName) { n++; if (!dry) { c.name = cl.name; delete c.auto; } }   // a payments file had no name for them; this one does
+  if (c) { set(c, 'phone', cl.phone); set(c, 'address', cl.address); set(c, 'partnerName', impKey(cl.partnerName) === impKey(c.name) ? '' : cl.partnerName); if (!c.email && cl.email) set(c, 'email', cl.email);
+    const more = [cl.email].concat(cl.also || []).filter(e => e && e !== String(c.email || '').toLowerCase() && !(c.also || []).includes(e)); if (more.length) { n++; if (!dry) c.also = (c.also || []).concat(more).slice(0, 10); } }
+  // The day they came in and the day they booked, when an earlier file did not say. The lead source and who sent them, the same.
+  const paidOn = (r.payments || []).map(x => x.date).filter(Boolean).sort()[0] || '', told = pr.created || pr.booked;   // the first payment is the next best thing to go by, until a file says the day itself
+  if (p.imp && !p.books && ((told && (!leadDated(p) || p.dated === 'pay')) || (paidOn && !leadDated(p)))) { n++; if (!dry) { p.created = (told || paidOn) + 'T12:00:00'; if (p.bookedAt) p.bookedAt = (pr.booked || paidOn || (p.dated === 'pay' && dayOf(p.bookedAt)) || pr.created) + 'T12:00:00'; p.stageAt = p.bookedAt || p.created; delete p.undated; p.dated = told ? true : 'pay'; } }
+  ['eventDate', 'venue', 'referrer'].forEach(k => set(p, k, pr[k])); if (pr.source && /^Imported from /.test(p.source || '') && pr.source !== p.source) { n++; if (!dry) p.source = pr.source; }
   if (pr.ref && !p.ref && !dry) p.ref = pr.ref;
   if (pr.value > 0) set(p, 'estValue', pr.value);
   const fl = own ? [] : (typeof czFields === 'function' ? czFields('project') : []);
@@ -275,28 +345,32 @@ function runImport(records, opt = {}) {
   const exf = opt.extras || {}, wantsPipe = opt.pipeline && (records.some(r => r.project && r.project.stageName) || (exf.forms || []).some(f => f.toPipeline));
   let pipe = wantsPipe ? impPipeline(opt.pipeline, id) : null; const own = impOwnFields(opt.fieldLabels || [], id); sum.fields = own.made;
   // A spreadsheet says where it goes: one pipeline, and a stage for each of its statuses (opt.plan, see impCsvPipe).
-  const P = opt.plan || null, goes = {}, st0 = S.settings.stages.length, hid = !P && typeof pipesNow === 'function' && !pipesNow().some(x => x.fixed) ? homePipe() : null; let tpl = null;
+  const P = opt.plan || null, picks = opt.picks || {}, goes = {}, st0 = S.settings.stages.length, hid = !P && typeof pipesNow === 'function' && !pipesNow().some(x => x.fixed) ? homePipe() : null; let tpl = null;
   if (P && P.into === '@new') { pipe = impPipeline({ name: P.name, ordered: true, stages: P.rows.map(x => ({ name: x.name, role: x.role, kind: roleKind(x.role) })) }, id); tpl = pipe.pl; }
   else if (P) { tpl = (S.settings.pipelines || []).find(x => x.id === P.into) || null; P.rows.forEach(x => { goes[x.key] = x.to === '@lost' || (x.to === '@new' && x.role === 'lost' && !tpl) ? '@lost' : x.to === '@new' ? impNewStage(tpl, x.name, x.role, id) : S.settings.stages.some(y => y.id === x.to) ? x.to : ''; }); }
   if (tpl || pipe) sum.pipeline = (tpl || pipe.pl).name;
   const bill = (p, r, ts) => {
-    const paid = r.payments.reduce((s, x) => s + x.amount, 0), due = r.upcoming.reduce((s, x) => s + x.amount, 0), total = Math.max(r.project.total || 0, paid + due); if (!(total > 0)) return;
-    const inv = newInvoice(p, { title: `Imported from ${src}`, items: [{ id: uid('it'), name: 'Total from ' + src, qty: 1, price: total }], taxRate: 0, ts });
+    const paid = r2(r.payments.reduce((s, x) => s + x.amount, 0)), due = r2(r.upcoming.reduce((s, x) => s + x.amount, 0)), total = p.books ? paid : Math.max(r.project.total || 0, r2(paid + due)); if (!(total > 0)) return;
+    const inv = newInvoice(p, { title: `Imported from ${src}`, items: [{ id: uid('it'), desc: 'Total from ' + src, qty: 1, price: total }], taxRate: 0, ts });
     inv.imp = id; inv.status = 'sent'; inv.sentAt = ts; inv.taxRate = 0;
-    inv.schedule = r.payments.map(x => ({ id: uid('pp'), label: x.label || 'Payment', amount: x.amount, due: x.date || ts.slice(0, 10), paidAt: (x.date || ts.slice(0, 10)) + 'T12:00:00', method: x.method || 'Imported' }))
+    inv.schedule = r.payments.map(x => ({ id: uid('pp'), label: x.label || 'Payment', amount: x.amount, due: x.date || ts.slice(0, 10), paidAt: (x.date || ts.slice(0, 10)) + 'T12:00:00', method: x.method || 'Imported', ...(x.date ? { dated: true } : { undated: true }) }))
       .concat(r.upcoming.map(x => ({ id: uid('pp'), label: x.label || 'Payment', amount: x.amount, due: x.due || '', paidAt: null, method: '' })));
     const rest = Math.round((total - paid - due) * 100) / 100; if (rest > 0) inv.schedule.push({ id: uid('pp'), label: 'Balance', amount: rest, due: '', paidAt: null, method: '' });
     sum.payments += r.payments.length; sum.paid += paid;
   };
   impPlan(records).forEach(({ r, contact, project, isNew, addsPayments }) => {
-    if (!isNew) { if (addsPayments) { bill(project, Object.assign({}, r, { project: r.project }), project.bookedAt || project.created); if (!project.bookedAt && stage(project.stage).kind === 'lead') { project.stage = impStageOk('booked'); project.bookedAt = project.created; } }
+    if (r.odd && (picks[r.oddKey] || r.oddDef) === 'skip') { sum.left = (sum.left || 0) + 1; return; }
+    if (!isNew) { if (addsPayments) { if (S.invoices.some(i => i.projectId === project.id)) { const k = impPay(project, r, id); sum.payments += k; sum.dated = (sum.dated || 0) + k; } else bill(project, r, project.bookedAt || project.created); if (!project.books && !project.bookedAt && stage(project.stage).kind === 'lead') { project.stage = impStageOk('booked'); project.bookedAt = project.created; } }
       const n = project ? impFill(project, contact, r, own, id) : 0; if (n) sum.updated++; else if (!addsPayments) sum.skipped++; return; }
     if (!r.project) { const c = upsertContact(r.client); c.imp = id; if (r.client.address) c.address = r.client.address; if (r.client.tags.length) c.tags = r.client.tags; sum.contacts++; return; }
-    const before = S.contacts.length, pr = r.project, ts = (pr.created || (pr.eventDate && pr.eventDate < td ? addDays(pr.eventDate, -180) : td)) + 'T12:00:00';
+    const before = S.contacts.length, pr = r.project, firstPaid = r.payments.map(x => x.date).filter(Boolean).sort()[0] || '', books = !!r.odd && (picks[r.oddKey] || r.oddDef) === 'money', came = pr.created || pr.booked || firstPaid, ts = (came || (pr.eventDate && pr.eventDate < td ? addDays(pr.eventDate, -180) : td)) + 'T12:00:00';
     const p = createLead({ name: r.client.name, partnerName: r.client.partnerName, email: r.client.email, phone: r.client.phone, projectName: pr.name, type: pr.type || 'Wedding', eventDate: pr.eventDate, venue: pr.venue, source: pr.source || `Imported from ${src}`, services: pr.services || 'photo', notes: pr.notes }, { silent: true, via: 'import from ' + src, ts });
     const c = contactOf(p); if (S.contacts.length > before) { c.imp = id; c.created = ts; sum.contacts++; } if (r.client.address && !c.address) c.address = r.client.address; if (r.client.tags.length && !(c.tags || []).length) c.tags = r.client.tags;
     // Imported projects stay quiet: no automatic reply, no workflows, no payment reminders, until the studio turns them on.
+    if (came) p.dated = pr.created || pr.booked ? true : 'pay'; else p.undated = true; if (r.client.noName && S.contacts.length > before) c.auto = true; if (pr.referrer) p.referrer = pr.referrer; if ((r.client.also || []).length) c.also = [...new Set((c.also || []).concat(r.client.also))].filter(e => e !== String(c.email || '').toLowerCase()).slice(0, 10);
     p.imp = id; p.noAuto = true; p.firstResponseAt = ts; Object.assign(p, pr.extra || {}); { const who = pr.owner ? impPerson(pr.owner, id) : ''; if (who) p.ownerId = who; }
+    // Money that has no client behind it: the payments count as income, and nothing shows in the pipeline, the leads or the bookings.
+    if (books) { p.books = true; p.status = 'books'; p.name = pr.name || r.client.name; p.stage = impStageOk('delivered'); p.stageAt = ts; bill(p, r, ts); sum.books = (sum.books || 0) + 1; return; }
     let st = impStageOk(pr.stage || 'inquiry');
     // Its own pipeline first: the stage named in the file, else that pipeline's stage of the same meaning. Nobody lands in a pipeline that is out of sight.
     const key = pr.stageName ? impKey(pr.stageName) : '', mine = pipe && key && pipe.ids[key], home = tpl || (pipe && pr.lost ? pipe.pl : null) || hid;
@@ -307,7 +381,7 @@ function runImport(records, opt = {}) {
     else if (home) st = pr.lost ? p.stage : pipeStageFor(p, st);
     if (!p.pipe && st === 'booked' && pr.eventDate && pr.eventDate < td) st = impStageOk('delivered');
     if (pr.value > 0) p.estValue = pr.value; Object.keys(pr.fields || {}).forEach(l => { if (own.ids[l]) p[own.ids[l]] = pr.fields[l]; });
-    p.stage = st; if (stage(st).kind !== 'lead') p.bookedAt = (pr.booked || ts.slice(0, 10)) + 'T12:00:00'; if (pr.lost || stage(st).role === 'lost') { p.status = 'lost'; p.lostReason = 'Marked lost in ' + src; }
+    p.stage = st; if (stage(st).kind !== 'lead') p.bookedAt = (pr.booked || firstPaid || ts.slice(0, 10)) + 'T12:00:00'; if (pr.lost || stage(st).role === 'lost') { p.status = 'lost'; p.lostReason = 'Marked lost in ' + src; }
     if (p.status !== 'lost') reachNote(p, st, ts);
     if (pr.sheet && key && impKey(stage(st).name) !== key && p.status !== 'lost') log(p, 'stage', `Was "${pr.stageName}" in ${src === 'another CRM' || src === 'a file' ? 'the file' : src}`, ts);
     // In a spreadsheet, a price on someone who has not bought is what the deal is worth, not a bill.
@@ -338,6 +412,8 @@ function impList() {
 function undoImport(id) {
   const gone = new Set(S.projects.filter(p => p.imp === id).map(p => p.id));
   S.projects = S.projects.filter(p => !gone.has(p.id)); S.invoices = S.invoices.filter(i => i.imp !== id && !gone.has(i.projectId));
+  // Dates and payments it added to an invoice from an earlier import go back to how they were, with anything paid since kept.
+  S.invoices.forEach(i => { const w = i.before && i.before[id]; if (!w) return; const then = new Set(w.schedule.map(x => x.id)), since = i.schedule.filter(x => x.paidAt && !x.imp && !then.has(x.id)); i.items = w.items; i.schedule = w.schedule.map(x => { const now = i.schedule.find(y => y.id === x.id); return now && now.paidAt && !x.paidAt ? Object.assign({}, x, now, { amount: x.amount }) : x; }).concat(since); delete i.before[id]; if (!Object.keys(i.before).length) delete i.before; });
   ['contracts', 'proposals', 'formSends', 'messages', 'tasks', 'runs', 'appts', 'time'].forEach(k => { S[k] = S[k].filter(x => !gone.has(x.projectId)); });
   const used = new Set(S.projects.map(p => p.contactId)); S.contacts = S.contacts.filter(c => c.imp !== id || used.has(c.id));
   ['emailTpls', 'contractTpls', 'packages'].forEach(k => { S[k] = S[k].filter(x => x.imp !== id); });
@@ -357,7 +433,7 @@ function undoImport(id) {
 
 /* ---------- screens ---------- */
 const IMP_SOURCES = {
-  honeybook: ['HoneyBook', 'In HoneyBook, open Clients, then Contacts. Press the three dots and choose Download spreadsheet. If you also have a spreadsheet of payments, import that second.'],
+  honeybook: ['HoneyBook', 'In HoneyBook, open Reports and press Download. Pick Custom dates, from your first year to a few years ahead. Download these one at a time and import each one here, in any order:', ['Booked projects per client: your clients and what each project is worth', 'Payments completed: every payment, with the day it was made', 'Leads: everyone who inquired, when, and how they found you']],
   dubsado: ['Dubsado', 'In Dubsado, open Projects, pick a status, and press Export current view (tick the client and invoice details). Repeat for each status you want. For people without a project, export your contacts too.'],
   other: ['Another CRM or a spreadsheet', 'A spreadsheet from any CRM works, as an Excel or CSV file. One row per lead, client or payment. Your statuses, deal values and extra columns come across too, and you check where everything goes before anything is added.'],
   close: ['Close CRM', 'In Close, open Leads with no filters, press the three dots at the top right of the list and choose Export. Pick Type: Leads, Format: JSON and All fields. Close emails you a link to the file. Your lead statuses become a pipeline of their own here, and your custom fields come across too.'],
@@ -371,10 +447,11 @@ function impDraw() {
   const src = IMP.src && IMP_SOURCES[IMP.src];
   if (IMP.step === 1) return openModal('Import from another CRM', `<p class="small muted" style="margin-bottom:12px">${(S.settings.studio || {}).kind === 'other' ? 'Bring in your leads, your clients and the payments they have made.' : 'Bring in your clients, projects and the payments they have made.'} Nothing is emailed to anyone you import.</p>
     <div class="stack tight">${Object.entries(IMP_SOURCES).sort((a, b) => { const o = (S.settings.studio || {}).kind === 'other' ? ['other', 'close', 'claude', 'honeybook', 'dubsado'] : ['honeybook', 'dubsado', 'other', 'close', 'claude']; return o.indexOf(a[0]) - o.indexOf(b[0]); }).map(([k, v]) => `<button type="button" class="btn block ${IMP.src === k ? 'primary' : ''}" style="text-align:left" data-act="imp.src" data-src="${k}">${esc(v[0])}</button>`).join('')}</div>
-    ${src ? `<div class="note" style="margin-top:14px">${esc(src[1])}</div><label class="field" style="margin-top:14px"><span>Choose the file</span><input type="file" id="imp-file" data-chg="imp.file" accept=".csv,.tsv,.txt,.json,.xlsx"></label>` : ''}`, { noFocus: true });
+    ${src ? `<div class="note" style="margin-top:14px"><div>${esc(src[1])}${src[2] ? `<ol class="howto" style="margin-top:8px">${src[2].map(x => `<li><b>${esc(x.split(':')[0])}</b>:${esc(x.split(':').slice(1).join(':'))}</li>`).join('')}</ol>` : ''}</div></div><label class="field" style="margin-top:14px"><span>Choose the file</span><input type="file" id="imp-file" data-chg="imp.file" accept=".csv,.tsv,.txt,.json,.xlsx"></label>` : ''}`, { noFocus: true });
   if (IMP.step === 2) {
     const coach = (S.settings.studio || {}).kind === 'other', one = coach ? 'lead' : 'project', many = coach ? 'leads' : 'projects';
-    const plan = impPlan(IMP.records), fresh = plan.filter(x => x.isNew).length, pays = plan.filter(x => x.addsPayments).length, upd = plan.filter(x => !x.isNew && !x.addsPayments && x.fills).length, paid = IMP.records.reduce((s, r) => s + r.payments.reduce((a, x) => a + x.amount, 0), 0), ex = IMP.extras || {}, nEx = (ex.emailTpls || []).length + (ex.contractTpls || []).length + (ex.packages || []).length + (ex.forms || []).filter(f => !S.forms.some(x => impKey(x.name) === impKey(f.name))).length + (ex.calls || []).filter(t => !(S.settings.sessionTypes || []).some(x => impKey(x.name) === impKey(t.name))).length;
+    const live = IMP.records.filter(r => !(r.odd && ((IMP.picks || {})[r.oddKey] || r.oddDef) === 'skip')), leftOut = IMP.records.length - live.length;   // what the owner leaves out is in none of the counts
+    const plan = impPlan(live), fresh = plan.filter(x => x.isNew).length, pays = plan.filter(x => x.addsPayments).length, upd = plan.filter(x => !x.isNew && !x.addsPayments && x.fills).length, paid = live.reduce((s, r) => s + r.payments.reduce((a, x) => a + x.amount, 0), 0), ex = IMP.extras || {}, nEx = (ex.emailTpls || []).length + (ex.contractTpls || []).length + (ex.packages || []).length + (ex.forms || []).filter(f => !S.forms.some(x => impKey(x.name) === impKey(f.name))).length + (ex.calls || []).filter(t => !(S.settings.sessionTypes || []).some(x => impKey(x.name) === impKey(t.name))).length;
     const cols = [['', 'Not in this file']].concat((IMP.headers || []).map((h, i) => [String(i), h || `Column ${i + 1}`])), sample = f => IMP.map && IMP.map[f] != null && IMP.map[f] !== '' && IMP.rows[0] ? IMP.rows[0][IMP.map[f]] || '' : '', has = f => !!IMP.map && IMP.map[f] != null && IMP.map[f] !== '';
     const fields = impFields().filter(([f]) => IMP.mode === 'payment' ? ['name', 'firstName', 'lastName', 'email', 'projectName', 'eventDate'].concat(IMP_PAY).includes(f) : !IMP_PAY.includes(f)).filter(([f]) => !(coach && f === 'partnerName' && !has(f)));
     const word = l => (coach ? { 'Client name': 'Name', 'Project name': 'Deal name', 'Project type': 'Type', 'Date they inquired': 'Date they came in' }[l] || l : l);
@@ -382,19 +459,23 @@ function impDraw() {
     const extra = !IMP.json && IMP.mode === 'row' && IMP.as !== 'contact' ? impUnused() : [];
     // What happens to the money in the file, said before anything is made.
     const news = plan.filter(x => x.isNew && x.r.project).map(x => x.r), soft = r => r.project.sheet && !r.payments.length && !r.upcoming.length && impLands(r) === 'lead';
+    const odd = IMP.odd || [], pick = r => (IMP.picks || {})[r.oddKey] || r.oddDef, joined = live.filter(r => r.rows > 1).length, bareSum = r2(live.reduce((n, r) => n + r.payments.filter(x => !x.date).reduce((a, x) => a + x.amount, 0), 0)), fixes = plan.filter(x => !x.isNew && x.addsPayments && S.invoices.some(i => i.projectId === x.project.id)).length, noDay = news.filter(r => !r.project.created && !r.project.booked && !r.payments.some(x => x.date)).length;
+    const oddBox = odd.length ? `<div class="note warn" id="imp-odd" style="margin-bottom:14px"><div class="grow"><b>Is ${odd.length === 1 ? 'this' : 'each of these'} a real client?</b><p class="small" style="margin:4px 0 10px">Say what ${odd.length === 1 ? 'it is' : 'they are'} so your numbers come out right.</p>${odd.slice(0, 30).map(r => `<div class="imp-oddrow"><div class="grow"><b>${esc(r.project.name || r.client.name)}</b> <span class="num">${money(Math.max(r.project.total || 0, r.payments.reduce((n, x) => n + x.amount, 0)))}</span><div class="small muted">${esc(r.odd)}</div></div><select class="inp" data-chg="imp.odd" data-k="${esc(r.oddKey)}" aria-label="What ${esc(r.project.name || r.client.name)} is">${opts([['client', 'A real client'], ['money', 'Past income, not a client'], ['skip', 'Leave it out']], pick(r))}</select></div>`).join('')}</div></div>` : '';
     const vals = news.filter(r => r.project.value > 0 || (r.project.total > 0 && soft(r))).length, bills = news.filter(r => (r.project.total > 0 || r.payments.length || r.upcoming.length) && !soft(r)).length;
-    return openModal('Check the import', `<form data-form="imp.run">${IMP.json ? '' : `<div class="fgrid" style="margin-bottom:12px">${sel('Each row in this file is', 'mode', [['row', coach ? 'A lead or a client' : 'A client or a project'], ['payment', 'A payment']], IMP.mode, { attrs: 'data-chg="imp.set" data-k="mode"' })}${IMP.mode === 'row' ? sel('Add them as', 'as', asOpts, IMP.as, { attrs: 'data-chg="imp.set" data-k="as"' }) : ''}</div>
+    return openModal('Check the import', `<form data-form="imp.run">${oddBox}${IMP.json ? '' : `<div class="fgrid" style="margin-bottom:12px">${sel('Each row in this file is', 'mode', [['row', coach ? 'A lead or a client' : 'A client or a project'], ['payment', 'A payment']], IMP.mode, { attrs: 'data-chg="imp.set" data-k="mode"' })}${IMP.mode === 'row' ? sel('Add them as', 'as', asOpts, IMP.as, { attrs: 'data-chg="imp.set" data-k="as"' }) : ''}</div>
       <details class="small" ${IMP.records.length ? '' : 'open'}><summary>How the columns were matched (${fields.filter(([f]) => has(f)).length} of ${IMP.headers.length} used)</summary><div class="imp-map">${fields.map(([f, l]) => `<label class="imp-row"><span>${esc(word(l))}</span><select class="inp" data-chg="imp.map" data-f="${f}" id="imp-m-${f}">${opts(cols, IMP.map[f] == null ? '' : String(IMP.map[f]))}</select><em class="small muted">${esc(String(sample(f)).slice(0, 40))}</em></label>`).join('')}</div></details>
       ${extra.length ? `<div class="imp-stages" id="imp-extra"><h4>Columns with no place of their own</h4><p class="small muted">Ticked ones are kept on each ${one} as fields of your own. Untick any you do not need.</p><div class="imp-keep">${extra.map(x => `<label class="check"><input type="checkbox" data-chg="imp.keep" data-i="${x.i}" ${x.keep ? 'checked' : ''}><span><b>${esc(x.label)}</b> <em class="small muted">${esc(x.first.slice(0, 40))}</em></span></label>`).join('')}</div></div>` : ''}`}
-      <div class="kvs" style="margin-top:14px">${impKv('In the file', IMP.records.length + (IMP.json ? ' records' : IMP.mode === 'payment' ? (coach ? ' clients with payments' : ' projects with payments') : ' rows with a name or email'))}${impKv('New to your CRM', '<b id="imp-new">' + fresh + '</b>')}${pays ? impKv(`Payments added to ${coach ? 'clients' : 'projects'} you already have`, String(pays)) : ''}${upd ? impKv('Already here, gets what is new (history, tasks, blanks)', String(upd)) : ''}${impKv('Already here, nothing new', String(plan.length - fresh - pays - upd))}${vals ? impKv('Leads that get a value, with no invoice', '<b id="imp-vals">' + vals + '</b>') : ''}${bills ? impKv('Clients that get an invoice for their total', '<b id="imp-bills">' + bills + '</b>') : ''}${paid ? impKv('Payments made', money(paid)) : ''}${nEx ? impKv((ex.forms || []).length || (ex.calls || []).length ? 'Forms, call types, templates and packages' : 'Templates and packages', String(nEx)) : ''}${IMP.pipeline ? impKv('Goes into its own pipeline', esc(IMP.pipeline.name) + ' (' + IMP.pipeline.stages.length + ' stages' + (IMP.records.filter(r => r.project && r.project.lost).length ? ', plus ' + IMP.records.filter(r => r.project && r.project.lost).length + ' marked lost' : '') + ')') : ''}${IMP.json && (IMP.fieldLabels || []).length ? impKv('Your own fields it fills in', esc(IMP.fieldLabels.slice(0, 8).join(', ')) + (IMP.fieldLabels.length > 8 ? ' and ' + (IMP.fieldLabels.length - 8) + ' more' : '')) : ''}</div>
+      <div class="kvs" style="margin-top:14px">${impKv('In the file', IMP.records.length + (IMP.json ? ' records' : IMP.mode === 'payment' ? (coach ? ' clients with payments' : ' projects with payments') : ' rows with a name or email'))}${impKv('New to your CRM', '<b id="imp-new">' + fresh + '</b>')}${pays ? impKv(`Payments or dates added to ${coach ? 'clients' : 'projects'} you already have`, '<b id="imp-pays">' + pays + '</b>') : ''}${joined ? impKv(IMP.mode === 'payment' ? 'With more than one payment' : 'Had a row for each person, put together as one', '<b id="imp-joined">' + joined + '</b>') : ''}${upd ? impKv('Already here, gets what is new (history, tasks, blanks)', String(upd)) : ''}${impKv('Already here, nothing new', String(plan.length - fresh - pays - upd))}${leftOut ? impKv('You are leaving out', String(leftOut)) : ''}${vals ? impKv('Leads that get a value, with no invoice', '<b id="imp-vals">' + vals + '</b>') : ''}${bills ? impKv('Clients that get an invoice for their total', '<b id="imp-bills">' + bills + '</b>') : ''}${paid ? impKv('Payments made', money(paid)) : ''}${bareSum ? impKv('Paid, but the file does not say when', '<b id="imp-bare">' + money(bareSum) + '</b>') : ''}${IMP.records.back ? impKv('Refunded in full, left out', String(IMP.records.back)) : ''}${nEx ? impKv((ex.forms || []).length || (ex.calls || []).length ? 'Forms, call types, templates and packages' : 'Templates and packages', String(nEx)) : ''}${IMP.pipeline ? impKv('Goes into its own pipeline', esc(IMP.pipeline.name) + ' (' + IMP.pipeline.stages.length + ' stages' + (IMP.records.filter(r => r.project && r.project.lost).length ? ', plus ' + IMP.records.filter(r => r.project && r.project.lost).length + ' marked lost' : '') + ')') : ''}${IMP.json && (IMP.fieldLabels || []).length ? impKv('Your own fields it fills in', esc(IMP.fieldLabels.slice(0, 8).join(', ')) + (IMP.fieldLabels.length > 8 ? ' and ' + (IMP.fieldLabels.length - 8) + ' more' : '')) : ''}</div>
       ${IMP.pipeline ? `<div class="imp-stages"><h4>The stages it brings</h4><p class="small muted">Check what each one means. You can rename, reorder or remove them afterwards in Edit pipeline.</p><div class="imp-map">${IMP.pipeline.stages.map((x, i) => `<label class="imp-row"><span>${esc(x.name)}</span><select class="inp" data-chg="imp.role" data-i="${i}" aria-label="What ${esc(x.name)} means">${opts(STAGE_ROLES, x.role || 'lead')}</select><em class="small muted">${IMP.records.filter(r => r.project && impKey(r.project.stageName) === impKey(x.name)).length || ''}</em></label>`).join('')}</div></div>` : ''}
+      ${IMP.mode === 'row' && !IMP.json && (joined || IMP.apart) ? `<label class="check" style="margin-top:10px"><input type="checkbox" data-chg="imp.apart" id="imp-apart" ${IMP.apart ? 'checked' : ''}><span>Keep every row as its own project instead</span></label>` : ''}
+      ${bareSum || noDay ? `<p class="small" id="imp-nodate" style="margin-top:12px"><b>This file leaves out some dates.</b> ${bareSum ? 'The money counts under All time, and stays out of your months and years until the dates are known.' : 'These count under All time only.'}${IMP.src === 'honeybook' ? ' Import HoneyBook\'s "Payments completed" report too and the payment dates fill in. "Leads" fills in when people came to you.' : ''}</p>` : ''}
       ${impWhere()}
       <p class="small muted" style="margin-top:12px">Nobody you import gets an automatic email, and no workflow starts for them. You can switch those on afterwards, for one ${one} or for many at once from the list. Anyone already here is never changed, only added to. You can undo any import from Settings, Data.</p>
       <div class="modal-foot"><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Back</button><button class="btn primary" ${fresh + pays + nEx + upd ? '' : 'disabled'}>${fresh + pays ? 'Import ' + (fresh + pays) : upd ? 'Update ' + upd : 'Import'}</button></div></form>`, { wide: true, noFocus: true });
   }
   const s = IMP.done;
   const coach2 = (S.settings.studio || {}).kind === 'other';
-  openModal('Import finished', `<div class="kvs">${impKv(coach2 ? 'Leads and clients added' : 'Projects added', String(s.projects))}${s.updated ? impKv(coach2 ? 'Leads and clients updated' : 'Projects updated', String(s.updated)) : ''}${impKv('Contacts added', String(s.contacts))}${s.stages ? impKv('Stages added', String(s.stages)) : ''}${s.tasks ? impKv('Tasks added', String(s.tasks)) : ''}${s.payments ? impKv('Payments recorded', `${s.payments} (${money(s.paid)})`) : ''}${s.templates ? impKv('Templates and packages added', String(s.templates)) : ''}${s.forms ? impKv('Forms added', String(s.forms)) : ''}${s.calls ? impKv('Call types added', String(s.calls)) : ''}${s.pipeline ? impKv('Pipeline', esc(s.pipeline)) : ''}${s.fields ? impKv('Your own fields added', String(s.fields)) : ''}${s.people ? impKv('People added to your team list', `${s.people} (the owners named in the file)`) : ''}${impKv('Already here, nothing new', String(s.skipped))}</div>
+  openModal('Import finished', `<div class="kvs">${impKv(coach2 ? 'Leads and clients added' : 'Projects added', String(s.projects))}${s.updated ? impKv(coach2 ? 'Leads and clients updated' : 'Projects updated', String(s.updated)) : ''}${impKv('Contacts added', String(s.contacts))}${s.stages ? impKv('Stages added', String(s.stages)) : ''}${s.tasks ? impKv('Tasks added', String(s.tasks)) : ''}${s.payments ? impKv(s.dated ? 'Payments added or given their date' : 'Payments recorded', s.paid ? `${s.payments} (${money(s.paid)})` : String(s.payments)) : ''}${s.books ? impKv('Kept as past income, not a client', String(s.books)) : ''}${s.left ? impKv('Left out, as you asked', String(s.left)) : ''}${s.templates ? impKv('Templates and packages added', String(s.templates)) : ''}${s.forms ? impKv('Forms added', String(s.forms)) : ''}${s.calls ? impKv('Call types added', String(s.calls)) : ''}${s.pipeline ? impKv('Pipeline', esc(s.pipeline)) : ''}${s.fields ? impKv('Your own fields added', String(s.fields)) : ''}${s.people ? impKv('People added to your team list', `${s.people} (the owners named in the file)`) : ''}${impKv('Already here, nothing new', String(s.skipped))}</div>
     <p class="small muted" style="margin-top:12px">${s.source === 'Close' ? 'Not brought across: the text of emails, call recordings, files, and automations. They stay in Close. History shows the last 80 things on each lead.' : `Contracts and files do not come across in a spreadsheet. Download them from ${esc(s.source === 'another CRM' ? 'your old CRM' : s.source)} and add them to each ${coach2 ? 'client' : 'project'} under Documents and payments.`}</p>
     <div class="modal-foot"><button type="button" class="btn danger" data-act="imp.undo" data-id="${s.id}">Undo this import</button><button type="button" class="btn" data-act="imp.open" data-src="${IMP.src}">Import another file</button><button type="button" class="btn primary" data-act="imp.see">See them</button></div>`, { noFocus: true });
 }
@@ -418,8 +499,9 @@ function impBuild() {
     const has = f => IMP.map[f] != null && IMP.map[f] !== ''; IMP.thin = !['stage', 'eventDate', 'projectName', 'total', 'paid', 'value'].some(has);   // nothing but people in this file
     if (!IMP.asSet || (IMP.thin && IMP.as === 'auto')) IMP.as = IMP.thin ? (IMP.bare === 'contact' ? 'contact' : 'lead') : IMP.asSet ? IMP.as : 'auto';
     const keep = IMP.mode === 'row' && IMP.as !== 'contact' ? impUnused().filter(x => x.keep) : []; IMP.fieldLabels = keep.map(x => x.label);
-    IMP.records = impRecords(IMP.headers, IMP.rows, IMP.map, IMP.mode, IMP.as, { keep, bare: IMP.bare });
+    IMP.records = impRecords(IMP.headers, IMP.rows, IMP.map, IMP.mode, IMP.as, { keep, bare: IMP.bare, apart: IMP.apart });
   }
+  IMP.odd = impOdd(IMP.records);
   impCsvPipe();
 }
 /* Where a spreadsheet's rows go (IMP.plan): which pipeline, and for each status in the file, which stage. It goes into the
@@ -471,15 +553,19 @@ CHG['imp.file'] = async (v, d, el) => {
   try {
     const excel = /\.xlsx$/i.test(file.name), text = excel ? '' : await file.text(), name = IMP_SOURCES[IMP.src][0];
     if (!excel && /^\s*[\[{]/.test(text)) { let raw = JSON.parse(text); if (raw && Array.isArray(raw.data) && impIsClose(raw.data)) raw = raw.data; if (impIsClose(raw)) raw = impFromClose(raw, { type: S.settings.studio.kind === 'other' ? 'Other' : 'Wedding' });
-      const j = impFromJSON(raw); Object.assign(IMP, { json: true, records: j.records, extras: j.extras, source: j.source, pipeline: j.pipeline, fieldLabels: j.fieldLabels, step: 2 }); return impDraw(); }
+      const j = impFromJSON(raw); Object.assign(IMP, { json: true, records: j.records, extras: j.extras, source: j.source, pipeline: j.pipeline, fieldLabels: j.fieldLabels, step: 2, odd: impOdd(j.records) }); return impDraw(); }
     const rows = excel ? await xlsxRows(await file.arrayBuffer()) : csvParse(text); if (rows.length < 2) return toast('That file has no rows to import.', 'bad');
+    // Some reports start with a title or a date range: the column names are the row that matches the most fields.
+    { let best = 0, top = -1; rows.slice(0, 6).forEach((r, i) => { const n = Object.keys(impGuess(r).map).length; if (r.filter(Boolean).length > 1 && n > top) { top = n; best = i; } }); if (best) rows.splice(0, best); if (rows.length < 2) return toast('That file has no rows to import.', 'bad'); }
     const g = impGuess(rows[0]); Object.assign(IMP, { json: false, headers: rows[0], rows: rows.slice(1), map: g.map, mode: g.mode, as: 'auto', asSet: false, bare: IMP.src === 'honeybook' || IMP.src === 'dubsado' ? 'contact' : 'lead', keep: {}, sm: {}, roles: {}, into: '', pipeName: String(file.name || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 30), source: IMP.src === 'other' || IMP.src === 'claude' ? 'another CRM' : name, step: 2 }); impBuild(); impDraw();
   } catch (e) { toast(e.message && /migration file/.test(e.message) ? e.message : 'That file could not be read. Export it again as a CSV file.', 'bad'); }
 };
+CHG['imp.apart'] = v => { IMP.apart = !!v; impBuild(); impRedraw(); };
+CHG['imp.odd'] = (v, d) => { (IMP.picks = IMP.picks || {})[d.k] = v; impRedraw(); };
 CHG['imp.set'] = (v, d) => { IMP[d.k] = v; if (d.k === 'as') IMP.asSet = true; impBuild(); impRedraw(); };
 CHG['imp.map'] = (v, d) => { if (v === '') delete IMP.map[d.f]; else IMP.map[d.f] = Number(v); impBuild(); impRedraw(); const det = document.querySelector('#modal-root details'); if (det) det.open = true; };
 FORM['imp.run'] = () => { const pn = document.querySelector('#imp-pname'); if (pn && !IMP.json) { IMP.pipeName = String(pn.value || '').trim().slice(0, 30); impCsvPipe(); }
-  IMP.done = runImport(IMP.records, { source: IMP.source, extras: IMP.extras, pipeline: IMP.pipeline, plan: IMP.json ? null : IMP.plan, fieldLabels: IMP.fieldLabels }); IMP.step = 3; if (IMP.done.pipeline) { const pl = (S.settings.pipelines || []).find(x => x.name === IMP.done.pipeline); if (pl) S.settings.meta.pipe = pl.id; } commit(); impDraw(); };
+  IMP.done = runImport(IMP.records, { source: IMP.source, extras: IMP.extras, pipeline: IMP.pipeline, plan: IMP.json ? null : IMP.plan, fieldLabels: IMP.fieldLabels, picks: IMP.picks }); IMP.step = 3; if (IMP.done.pipeline) { const pl = (S.settings.pipelines || []).find(x => x.name === IMP.done.pipeline); if (pl) S.settings.meta.pipe = pl.id; } commit(); impDraw(); };
 ACT['imp.undo'] = d => confirmModal('Undo this import', 'This removes every project, contact, payment, form and template that import added, and the history and tasks it added to projects you already had. Anything you changed on them since is removed too.', 'imp.undo2', { id: d.id }, 'Undo import');
 ACT['imp.undo2'] = d => { const n = undoImport(d.id); closeModal(); toast(`Import undone. ${n} project${n === 1 ? '' : 's'} removed.`); commit(); };
 ACT['imp.see'] = () => { closeModal(); if ((S.settings.meta.lastImport || {}).pipeline) return go('pipeline'); V.lf = Object.assign(V.lf, { show: 'all', q: '', stage: '', src: '', sort: 'created', dir: -1 }); go('leads'); };

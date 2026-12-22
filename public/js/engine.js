@@ -12,7 +12,7 @@ function log(p, type, text, ts) { p.activity = p.activity || []; p.activity.unsh
 /* A studio that books through Calendly: its Calendly link stands in for the Scheduler link everywhere. Only a calendly.com address is ever used. */
 const calLinkOk = u => /^https:\/\/calendly\.com\/[\w\-.\/?=&%]{1,200}$/.test(u || '');
 const calBooking = () => { const k = (S.settings || {}).calendly || {}; return k.on && calLinkOk(k.url) ? k.url : ''; };
-const SMART_FIELDS = ['client.firstName', 'client.lastName', 'client.name', 'partner.firstName', 'partner.lastName', 'partner.name', 'client.names', 'client.address', 'client.email', 'client.phone', 'event.date', 'event.venue', 'date.check', 'delivery.date', 'appt.name', 'appt.when', 'appt.where', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'sample.work', 'today'];
+const SMART_FIELDS = ['client.firstName', 'client.lastName', 'client.name', 'partner.firstName', 'partner.lastName', 'partner.name', 'client.names', 'client.address', 'client.email', 'client.phone', 'event.date', 'event.venue', 'lead.referrer', 'date.check', 'delivery.date', 'appt.name', 'appt.when', 'appt.where', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'sample.work', 'today'];
 // The studio's own fields (Customize, Your fields) can be written into emails, texts and contracts too, as {{field.ID}}. A date field can also set when a workflow step runs.
 const ownFields = () => ((S && S.settings && S.settings.custom) || {}).fields || [];
 const smartFields = () => SMART_FIELDS.concat(ownFields().map(f => 'field.' + f.id));
@@ -34,7 +34,7 @@ function fieldMap(p, extra) {
   return Object.assign(apptMap(apptFor(p)), Object.fromEntries(ownFields().map(f => ['field.' + f.id, ownVal(p, f)])), {
     'client.lastName': lastName(c.name), 'partner.lastName': lastName(c.partnerName), 'client.address': c.address || '', 'client.email': c.email || '', 'client.phone': c.phone || '', 'delivery.date': nextDelivery(p) ? fmtLong(nextDelivery(p)) : 'to be confirmed',
     'client.firstName': first(c.name), 'client.name': c.name, 'partner.firstName': first(c.partnerName), 'partner.name': c.partnerName || '', 'client.names': coupleName(c), 'couple': coupleName(c),
-    'event.date': fmtLong(p.eventDate), 'event.venue': p.venue || 'your venue', 'date.check': dateCheck(p),
+    'event.date': fmtLong(p.eventDate), 'event.venue': p.venue || 'your venue', 'lead.referrer': p.referrer || '', 'date.check': dateCheck(p),
     'studio.name': st.name, 'studio.owner': st.owner, 'studio.email': st.email, 'studio.phone': st.phone,
     'package.name': pk ? pk.name : 'your package', 'package.price': pk ? money(pk.price) : '', 'package.details': pk ? pk.desc : '',
     'invoice.total': money(tot.total), 'invoice.balance': money(tot.balance), 'invoice.nextDue': next ? fmtD(next.due) : 'no payments due', 'invoice.nextAmount': next ? money(next.amount) : money(0),
@@ -52,7 +52,7 @@ function fill(text, p, extra) { const m = fieldMap(p, extra); return String(text
 
 /* ---------- leads + stages ---------- */
 function upsertContact(d) {
-  let c = d.email && S.contacts.find(x => x.email && x.email.toLowerCase() === d.email.toLowerCase());
+  let c = d.email && contactByEmail(d.email);
   if (!c) { c = { id: uid('c'), name: d.name || 'New contact', partnerName: d.partnerName || '', email: d.email || '', phone: d.phone || '', tags: [], notes: '', created: nowISO() }; S.contacts.push(c); }
   else { if (d.phone && !c.phone) c.phone = d.phone; if (d.partnerName && !c.partnerName) c.partnerName = d.partnerName; }
   return c;
@@ -124,7 +124,7 @@ function createLead(d, opt = {}) {
   const c = upsertContact(d);
   const p = {
     id: uid('p'), contactId: c.id, name: d.projectName || `${coupleName(c)}${d.type && d.type !== 'Event' ? ' ' + d.type : ''}`, type: d.type || 'Event',
-    stage: 'inquiry', status: 'active', eventDate: d.eventDate || '', venue: d.venue || '', city: d.city || '', source: d.source || 'Other', services: d.services || 'photo',
+    stage: 'inquiry', status: 'active', eventDate: d.eventDate || '', venue: d.venue || '', city: d.city || '', source: d.source || 'Other', ...(d.referrer ? { referrer: String(d.referrer).trim().slice(0, 80) } : {}), services: d.services || 'photo',
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
@@ -267,6 +267,17 @@ function buildSchedule(total, plan, p, base = today()) {
   });
 }
 function nextInvNumber() { const n = (S.settings.invoiceSeq || 1000) + 1; S.settings.invoiceSeq = n; return 'INV-' + n; }
+/* Money and leads from an old CRM do not always say when. Those are kept, and left out of every "this month" and "this year" number:
+   guessing a date (above all today's) makes six years of income look like one good month. All time still counts them. */
+const payDated = (inv, x) => !x.undated && !(inv.imp && x.label === 'Paid before import' && !x.dated);
+let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
+function leadDated(p) {
+  if (p.books || p.undated) return false; if (!p.imp || p.dated) return true;
+  const m = S.settings.meta, l = m.imports || (m.lastImport ? [m.lastImport] : []); if (!IMPDAY || IMPDAY.l !== l || IMPDAY.n !== l.length) { IMPDAY = { l, n: l.length, by: {} }; l.forEach(x => { IMPDAY.by[x.id] = x.at ? dayOf(x.at) : ''; }); }
+  return !IMPDAY.by[p.imp] || dayOf(p.created) !== IMPDAY.by[p.imp];
+}
+// Someone by any email they use: their own, or one kept with them (a partner's, a second address).
+const contactByEmail = e => { e = String(e || '').trim().toLowerCase(); return e ? S.contacts.find(x => x.email && x.email.toLowerCase() === e) || S.contacts.find(x => (x.also || []).includes(e)) : undefined; };
 function newInvoice(p, d = {}) {
   const plan = S.planTpls.find(x => x.id === d.planTplId) || S.planTpls[0];
   const inv = { id: uid('i'), number: nextInvNumber(), projectId: p.id, title: d.title || 'Invoice', items: d.items || [], discount: d.discount || null, taxRate: d.taxRate != null ? d.taxRate : S.settings.taxRate, planTplId: plan.id, schedule: [], status: 'draft', autopay: false, notes: d.notes || '', created: d.ts || nowISO(), sentAt: null, viewedAt: null, payLink: '' };
@@ -424,6 +435,7 @@ function fillLead(p, d) {
   const c = S.contacts.find(x => x.id === p.contactId);
   if (c) { if (d.name && (!c.name || c.name === c.email || c.name === 'New contact')) c.name = d.name; ['partnerName', 'phone', 'address', 'email'].forEach(k => { if (d[k] && !c[k]) c[k] = d[k]; }); }
   ['eventDate', 'venue', 'budget', 'services'].forEach(k => { if (d[k]) p[k] = d[k]; });
+  if (d.referrer && !p.referrer) p.referrer = String(d.referrer).trim().slice(0, 80);
   if (d.notes && !String(p.notes || '').includes(d.notes)) p.notes = p.notes ? p.notes + '\n\n' + d.notes : d.notes;
 }
 function formExtras(p, form, answers, d) {
@@ -494,12 +506,12 @@ function leadLooksFake(form, answers) {
 function submitLeadForm(form, answers, opt = {}) {
   const d = formLeadData(form, answers); let p = null;
   if (opt.join && d.email) {
-    const c = S.contacts.find(x => x.email && x.email.toLowerCase() === String(d.email).toLowerCase());
+    const c = contactByEmail(d.email);
     p = (c && S.projects.find(x => x.contactId === c.id && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 6 * 36e5 && S.appts.some(a => a.projectId === x.id) && !S.formSends.some(s => s.projectId === x.id && s.formId === form.id))) || null;
   }
   // The same person sending the same form again within a day updates their lead; it does not make a second one.
   if (!p && d.email && (form.spam || {}).dup !== false) {
-    const c = S.contacts.find(x => x.email && x.email.toLowerCase() === String(d.email).toLowerCase()), old = c && S.projects.find(x => x.contactId === c.id && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 864e5 && S.formSends.some(s => s.projectId === x.id && s.formId === form.id && !s.part));
+    const c = contactByEmail(d.email), old = c && S.projects.find(x => x.contactId === c.id && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 864e5 && S.formSends.some(s => s.projectId === x.id && s.formId === form.id && !s.part));
     if (old) { const fs = S.formSends.filter(s => s.projectId === old.id && s.formId === form.id).pop(); fillLead(old, d); formExtras(old, form, answers, d); fs.answers = answers; fs.submittedAt = nowISO(); log(old, 'form', `Sent "${form.name}" again`); return old; }
   }
   if (p) { fillLead(p, d); log(p, 'form', `Answered "${form.name}"`); }
@@ -1060,7 +1072,7 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
   let p = who.projectId ? proj(who.projectId) : null;
   // Someone you already know is never made into a new lead: the booking goes on the lead they have. For an event that is not a
   // sales call, or one that adds no leads, that is any lead of theirs, the newest first; otherwise the one that is still open.
-  if (!p && who.email) { const c = S.contacts.find(x => x.email && x.email.toLowerCase() === who.email.toLowerCase()); if (c) { const theirs = S.projects.filter(x => x.contactId === c.id); p = theirs.find(x => x.status === 'active') || (type.plain || type.noLead ? theirs.slice().sort((x, y) => String(y.created || '').localeCompare(String(x.created || '')))[0] : null) || null; } }
+  if (!p && who.email) { const c = contactByEmail(who.email); if (c) { const theirs = S.projects.filter(x => x.contactId === c.id); p = theirs.find(x => x.status === 'active') || (type.plain || type.noLead ? theirs.slice().sort((x, y) => String(y.created || '').localeCompare(String(x.created || '')))[0] : null) || null; } }
   if (!p && who.name && !type.noLead) {
     const pt = type.projType || '';   // a session type (engagement, boudoir, mini session) starts its own kind of project, dated the day of the session
     p = createLead(Object.assign({ name: who.name, email: who.email, phone: who.phone || '', source: 'Booking page', notes: who.notes || '' }, pt ? { type: pt, projectName: `${who.name} ${pt}`, eventDate: dateStr, estValue: Number(type.price) || 0 } : {}), { via: 'Booking page' });
@@ -1125,7 +1137,7 @@ function externalBooking(d) {
   const start = isoLocal(d.start), src = d.source || 'Calendly'; if (!start) return { error: 'A start time is required.' };
   const had = d.key && S.appts.find(x => x.extKey === d.key); if (had) return { id: had.id, projectId: had.projectId, existing: true };   // the same booking sent twice is one booking
   const end = isoLocal(d.end) || isoLocal(new Date(new Date(d.start).getTime() + 30 * 6e4).toISOString()), email = String(d.email || '').trim(), name = String(d.name || '').trim() || email;
-  let p = null; if (email) { const c = S.contacts.find(x => x.email && x.email.toLowerCase() === email.toLowerCase()); if (c) p = S.projects.find(x => x.contactId === c.id && x.status === 'active'); }
+  let p = null; if (email) { const c = contactByEmail(email); if (c) p = S.projects.find(x => x.contactId === c.id && x.status === 'active'); }
   if (!p && name) { if (!S.settings.sources.includes(src)) S.settings.sources.push(src); p = createLead({ name, email, source: src }, { via: src }); if (d.tracking && Object.keys(d.tracking).length) p.tracking = d.tracking; }
   const a = { id: uid('a'), typeId: '', title: d.title || 'Call', projectId: p ? p.id : '', name, email, start, end, status: 'confirmed', notes: '', location: d.location || '', answers: (d.answers || []).slice(0, 8), token: '', created: nowISO(), ext: src, extKey: d.key || '', links: { cancel: d.cancelUrl || '', move: d.rescheduleUrl || '' }, reminded: true };   // the other tool sends its own confirmation and reminders
   S.appts.push(a);

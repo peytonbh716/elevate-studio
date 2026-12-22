@@ -117,7 +117,7 @@ function baseState() {
 function otherSetup(s) {
   const o = '\n\n{{studio.owner}}';
   s.settings.stages = [{ id: 'inquiry', name: 'Applied', kind: 'lead' }, { id: 'responded', name: 'Contacted', kind: 'lead' }, { id: 'consult', name: 'Call booked', kind: 'lead' }, { id: 'noshow', name: 'No-show or canceled', kind: 'lead', side: true }, { id: 'showed', name: 'Showed up', kind: 'lead' }, { id: 'proposal', name: 'Offer sent', kind: 'lead' }, { id: 'signed', name: 'Agreement signed', kind: 'lead' }, { id: 'booked', name: 'Closed', kind: 'booked' }, { id: 'editing', name: 'In progress', kind: 'booked' }, { id: 'delivered', name: 'Completed', kind: 'done' }];
-  s.settings.sources = ['Instagram', 'Meta ads', 'YouTube', 'Google', 'Referral', 'Email list', 'Website form', 'Booking page', 'Other'];
+  s.settings.sources = ['Instagram', 'Meta ads', 'YouTube', 'Google', 'Vendor referral', 'Referral', 'Email list', 'Website form', 'Booking page', 'Other'];
   s.settings.expenseCats = ['Advertising', 'Software', 'Contractors', 'Team', 'Travel', 'Education', 'Equipment', 'Insurance', 'Other'];
   s.settings.deliverables = [{ name: 'Kickoff call', days: 3, svc: 'any' }, { name: 'First check-in', days: 14, svc: 'any' }, { name: 'Ask for a review', days: 45, svc: 'any' }];
   s.settings.sessionTypes = [{ id: 'st1', slug: 'intro-call', kind: 'one', name: 'Intro call', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about where you are, where you want to be, and whether we can help.' }, { id: 'st2', slug: 'kickoff-call', kind: 'one', name: 'Kickoff call', duration: 45, buffer: 15, location: 'Video call', desc: 'We set the plan and the first steps together.' }];

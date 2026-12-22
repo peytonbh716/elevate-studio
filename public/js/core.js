@@ -316,3 +316,6 @@ function gcalLink(title, startLocal, endLocal, desc, loc) {
   const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates, details: desc || '', location: loc || '' });
   return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
+
+// Pressing anywhere on a date or time opens its calendar, not only the small icon at the end.
+if (typeof document !== 'undefined') document.addEventListener('click', e => { const i = e.target; if (i && i.matches && i.matches('input[type=date],input[type=datetime-local],input[type=time],input[type=month]') && !i.readOnly && !i.disabled && i.showPicker) try { i.showPicker(); } catch (x) { /* the browser opens it its own way */ } });

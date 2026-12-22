@@ -297,23 +297,23 @@ VIEWS.reports = () => {
   const yr = V.f.year || String(new Date().getFullYear()), pay = payments().filter(x => ymd(new Date(x.ts)).startsWith(yr)), income = pay.reduce((s, x) => s + x.amount, 0), exp = S.expenses.filter(x => x.date.startsWith(yr)), spent = exp.reduce((s, x) => s + x.amount, 0);
   const months = Array.from({ length: 12 }, (_, i) => ({ key: `${yr}-${pad(i + 1)}`, label: new Date(2000, i, 1).toLocaleDateString('en-US', { month: 'short' }) }));
   const inc = months.map(m => ({ label: m.label, value: pay.filter(x => ymd(new Date(x.ts)).startsWith(m.key)).reduce((s, x) => s + x.amount, 0) }));
-  const leads = S.projects.filter(p => p.created.startsWith(yr)), booked = leads.filter(p => p.bookedAt), own = p => (S.settings.stages.find(x => x.id === p.stage) || {}).only, roleNow = p => (S.settings.stages.find(x => x.id === p.stage) || {}).role, went = (p, rs) => rs.some(r => roleNow(p) === r || (p.reached || []).includes(r));
+  const leads = S.projects.filter(p => leadDated(p) && p.created.startsWith(yr)), booked = leads.filter(p => p.bookedAt), own = p => (S.settings.stages.find(x => x.id === p.stage) || {}).only, roleNow = p => (S.settings.stages.find(x => x.id === p.stage) || {}).role, went = (p, rs) => rs.some(r => roleNow(p) === r || (p.reached || []).includes(r));
   // In a pipeline of the owner's own, how far a lead got goes by what its stages mean, not by where they sit in the list.
   const reach = id => leads.filter(p => p.bookedAt || (own(p) ? (id === 'responded' ? !isNewStage(p) : went(p, ['call', 'taken', 'noshow', 'cancelled', 'resched', 'proposal', 'signed'])) : stageIdx(p.stage) >= stageIdx(id)) || (id === 'responded' && p.firstResponseAt)).length;
   const funnel = [['Leads', leads.length], ['Got a personal reply', reach('responded')], [kw('Consult or proposal', 'Call or offer'), reach('consult')], [kw('Booked', 'Closed'), booked.length]];
   const src = Array.from(new Set(S.settings.sources.concat(leads.map(p => p.source).filter(Boolean)))).map(s => { const ls = leads.filter(p => p.source === s), bk = ls.filter(p => p.bookedAt); return { s, n: ls.length, b: bk.length, rev: bk.reduce((a, p) => a + projMoney(p).total, 0) }; }).filter(r => r.n).sort((a, b) => b.rev - a.rev || b.n - a.n);
-  const bookedYr = S.projects.filter(p => p.bookedAt && p.bookedAt.startsWith(yr)), bookedVal = bookedYr.reduce((s, p) => s + projMoney(p).total, 0);
+  const bookedYr = S.projects.filter(p => p.bookedAt && leadDated(p) && p.bookedAt.startsWith(yr)), bookedVal = bookedYr.reduce((s, p) => s + projMoney(p).total, 0);
   const hours = S.time.filter(t => String(t.date || '').startsWith(yr)).reduce((n, t) => n + (Number(t.minutes) || 0), 0) / 60;
   const resp = leads.filter(p => p.firstResponseAt).map(p => (new Date(p.firstResponseAt) - new Date(p.created)) / 6e4).sort((a, b) => a - b);
   return `<div class="page-head"><div><h1>Reports</h1><p>Income, expenses and lead sources for ${esc(yr)}.</p></div><div class="row">${yearSel(yr)}<button class="btn" data-act="rep.export" data-y="${esc(yr)}">Export payments CSV</button><button class="btn" data-act="rep.qb" data-y="${esc(yr)}">Download for QuickBooks</button></div></div>
-  ${statsBlock(false)}
+  ${undatedNote()}${statsBlock(false)}
   <h2 style="margin:26px 0 12px">${esc(yr)} totals</h2>
   <div class="kpis"><div class="kpi"><span>Collected</span><b>${money(income)}</b></div><div class="kpi"><span>Expenses</span><b>${money(spent)}</b></div><div class="kpi"><span>Profit</span><b style="color:var(--${income - spent < 0 ? 'bad' : 'ink'})">${money(income - spent)}</b><em class="muted">${income ? Math.round((income - spent) / income * 100) + '% margin' : ''}</em></div><div class="kpi"><span>New bookings</span><b>${bookedYr.length}</b><em class="muted">${money(bookedVal)} booked</em></div><div class="kpi"><span>Average booking</span><b>${bookedYr.length ? money(Math.round(bookedVal / bookedYr.length)) : '—'}</b></div>${hours ? `<div class="kpi"><span>Hours logged</span><b>${Math.round(hours * 10) / 10}</b><em class="muted">${income ? money(Math.round((income - spent) / hours)) + ' profit an hour' : ''}</em></div>` : ''}</div>
   ${plCard(yr)}
   <div class="grid g2"><div class="card"><div class="card-head"><h2>Collected by month</h2></div>${barChart(inc)}</div>
     <div class="card funnel"><div class="card-head"><h2>Lead to booking</h2><span class="small muted">Leads received in ${esc(yr)}</span></div>${hbars(funnel.map(([l, v]) => [l, v, leads.length ? Math.round(v / leads.length * 100) + '%' : '']))}<p class="small muted" style="margin-top:10px">Median first reply: ${dur(resp.length ? resp[Math.floor(resp.length / 2)] : null)}. Slowest: ${dur(resp.length ? resp[resp.length - 1] : null)}.</p></div></div>
   <div class="card flush" style="margin-top:14px"><div class="card-head"><h2>Lead sources</h2></div><div class="tblwrap"><table class="tbl"><thead><tr><th>Source</th><th class="num">Inquiries</th><th class="num">Booked</th><th class="num">Booking rate</th><th class="num">Booked value</th></tr></thead><tbody>${src.map(r => `<tr><td><b>${esc(r.s)}</b></td><td class="num">${r.n}</td><td class="num">${r.b}</td><td class="num">${Math.round(r.b / r.n * 100)}%</td><td class="num">${money(r.rev)}</td></tr>`).join('') || `<tr><td colspan="5">${empty('No leads in ' + yr, '')}</td></tr>`}</tbody></table></div></div>
-  ${repOwners(leads, yr)}${repStages(leads, yr)}`;
+  ${repRefs(leads, yr)}${repOwners(leads, yr)}${repStages(leads, yr)}`;
 };
 /* Reports by person: for the leads that came in this year, how many each owner has and how many they closed. Shown once leads have owners. */
 function repOwners(leads, yr) {
@@ -549,12 +549,12 @@ VIEWS.numbers = () => {
   const k = S.settings.meta.period || 'd30', s = salesStats(k), pc = v => (v == null ? '—' : v + '%'), app = kw('Inquiries', 'Applications'), one = kw('inquiry', 'application'), sale = kw('booking', 'sale'), won = kw('Booked', 'Closed');
   const tile = (key, label, big, note) => `<div class="kpi" data-kpi="${key}"><span>${label}</span><b>${big}</b><em class="muted">${note || ''}</em></div>`;
   // The funnel counts a lead once at each step, by its bookings in the scheduler or by what its stages say, whichever shows more.
-  const [a, b] = periodRange(k), inR = p => { const d = dayOf(p.created); return d >= a && d < b; }, mine = S.projects.filter(inR), live = S.appts.filter(x => x.status !== 'cancelled' && x.projectId && salesAppt(x)), met = new Set(live.map(x => x.projectId)), showed = new Set(live.filter(x => x.outcome === 'showed').map(x => x.projectId)), f = { leads: mine.length, booked: 0, taken: 0, won: 0 };
+  const [a, b] = periodRange(k), inR = p => { const d = dayOf(p.created); return (k === 'all' ? !p.books : leadDated(p)) && d >= a && d < b; }, mine = S.projects.filter(inR), live = S.appts.filter(x => x.status !== 'cancelled' && x.projectId && salesAppt(x)), met = new Set(live.map(x => x.projectId)), showed = new Set(live.filter(x => x.outcome === 'showed').map(x => x.projectId)), f = { leads: mine.length, booked: 0, taken: 0, won: 0 };
   mine.forEach(p => { const c = leadCall(p, met), won = !!p.bookedAt || c.won, took = showed.has(p.id) || c.took; if (c.call || took || won && met.has(p.id)) f.booked++; if (took) f.taken++; if (won) f.won++; });
   const of = n => (f.leads ? Math.round(n / f.leads * 100) + '% of ' + app.toLowerCase() : '');
   adsLoad(); const on = adsOn(), t = adsTotals(adsRows('campaign')), sp = t.hasSpend ? t.spend : null, per = n => (sp != null && n ? adsMoney(sp / n) : '—'), cur = ADS.data && ADS.data.currency && ADS.data.currency !== (S.settings.currency || 'USD') ? ADS.data.currency : '';
   return `<div class="page-head"><div><h1>Numbers</h1><p>How leads turn into calls and ${sale}s, and what your ads cost.</p></div><div class="row"><select class="inp" style="width:auto" data-chg="stats.period" id="num-period" aria-label="Time frame">${opts(PERIODS, k)}</select></div></div>
-  <div class="stack num-body" id="num-body">
+  ${undatedNote()}<div class="stack num-body" id="num-body">
   <div><h2 class="num-h">Sales</h2><div class="kpis" id="num-sales">
     ${tile('apps', app, s.leads, '')}
     ${tile('app-call', one[0].toUpperCase() + one.slice(1) + ' to call booked', pc(s.callRate), s.leads ? `${s.called} of ${s.leads} booked a call` : '')}
@@ -564,6 +564,7 @@ VIEWS.numbers = () => {
     ${tile('sales', won, s.booked, s.booked ? money(s.value) + ' · average ' + money(Math.round(s.value / s.booked)) : '')}
     ${tile('cash', 'Cash collected', money(s.cash), '')}
   </div></div>
+  ${payWaysCard()}
   <div class="card funnel" id="num-funnel"><div class="card-head"><h2>Where leads stop</h2><span class="small muted">Of the ${f.leads} that came in during this time</span></div>${f.leads ? hbars([[app, f.leads, ''], ['Booked a call', f.booked, of(f.booked)], ['Call happened', f.taken, of(f.taken)], [won, f.won, of(f.won)]]) : '<p class="small muted">No leads came in during this time frame.</p>'}</div>
   <div><div class="row between"><h2 class="num-h">Ads</h2>${on ? '<a href="#ads" data-act="go" data-to="ads" class="small">See every ad</a>' : ''}</div>
   ${on ? (ADS.err ? `<div class="card" style="margin-bottom:12px"><p class="note">Meta did not send your ad spend: ${esc(ADS.err)}</p></div>` : '') : `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>Add what your ads cost</h2><button class="btn primary" data-act="ads.connect" id="num-connect">Connect my ad account</button></div><p class="small">Leads are already matched to your ads from the tracking on each lead. Connect your Meta ad account to see spend, cost per ${one}, cost per call, cost per ${sale} and return.</p></div>`}
