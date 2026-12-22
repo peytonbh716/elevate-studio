@@ -436,6 +436,10 @@ and films, marks favorites and downloads them. Server: `src/gallery.js`. Studio 
   `npm run galleries` (it makes the bucket and adds one line to `wrangler.jsonc`), then check and deploy. If Cloudflare
   says R2 is not enabled, the owner switches R2 on in their Cloudflare dashboard themselves, then run it again. Without
   the storage, the card explains this and the rest of the CRM is unaffected. `carry-over.mjs` keeps the setting on update.
+- A copy installed with the one-click button has no folder for Claude, so the Galleries page shows the owner three steps instead:
+  switch on R2 in Cloudflare, then commit a ready-filled `wrangler.json` on GitHub (their own `wrangler.jsonc` plus the
+  `r2_buckets` line, made by `withStorage` in `scripts/build-info.mjs`), then wait for the build. `wrangler.json` is read before
+  `wrangler.jsonc`, so once it exists, change settings there.
 - Each photo is sent in three sizes made in the owner's browser (`galShrink`): small for the grid, screen size for
   viewing, and the untouched original for downloads. The server never resizes anything, so keep it that way: Cloudflare's
   free plan has no time for it.
@@ -961,3 +965,22 @@ section it belongs to; do not bring tabs back.
   Content-Security-Policy allows fonts from Google and from the CRM's own address only: see "Uploaded fonts". Do not loosen it.
 - Buying a domain: `/api/site/registrar/*` in `src/worker.js`, through the studio's own Cloudflare account. The price is read from
   Cloudflare right before buying and must match what the owner agreed to. Never buy without `confirm: true` from the owner's click.
+
+
+## Client pages can look different from the CRM
+
+`studio.look` is the CRM's theme and `studio.clientLook` (empty: the same) is the theme of every client page. Always send
+`clientLook()` to a public page, never `studio.look`. `brand.only === 'clients'` keeps the brand's colors off the CRM. A preview drawn
+inside the CRM is dressed with `clientVars()` (`public/js/core.js`). One client's own portal look is `project.portalLook`, merged by
+`portalCfg(p)`.
+
+## Paid outside Elevate (Wise, bank transfer)
+
+`settings.payments.wise` is a plain Quick Pay address; `wiseUrl` adds the invoice's own amount, currency and number. The client's
+"I have sent it" (`saidPaid`) only makes a task. It must never mark anything paid.
+
+## The form already on their website
+
+`/api/in/form/<studio>/<secret>` takes any webhook and `formLines` (`public/js/auto.js`) finds the questions and answers in it. It can only
+add a lead. The other way is `settings.leadFrom`: mail from those addresses in the connected inbox becomes a lead. Do not open this
+address to browsers on other sites (no cross-origin headers).
