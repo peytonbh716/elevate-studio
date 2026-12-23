@@ -173,6 +173,7 @@ window.addEventListener('hashchange', () => { const r = parseHash(); if (roleSto
 function navCounts() {
   const td = today();
   return {
+    texts: (S.texts || []).filter(t => t.ch !== 'ig' && (t.status === 'draft' || (t.dir === 'in' && !t.read))).length,
     inbox: S.messages.filter(m => (m.dir === 'in' && !m.read) || m.status === 'queued').length,
     tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due <= td && taskMine(t)).length,
     pipeline: activeProjects().filter(p => isNewStage(p) && !p.firstResponseAt).length

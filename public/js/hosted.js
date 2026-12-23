@@ -80,6 +80,7 @@ flush = async () => {
     if (lost) toast('New activity came in while you were editing. Check that your last change is still there.', 'bad');
     const a = document.activeElement, typing = a && (/INPUT|TEXTAREA|SELECT/.test(a.tagName) || a.isContentEditable) && a.id !== 'search';   // the email editor counts as typing
     if (real && !typing && !$('#modal-root').classList.contains('open')) render();
+    if (changed.includes('texts') && typeof textsFresh === 'function') textsFresh(typing);
     syncWarned = false; if (more) dirtyAgain = true;
     }
   } catch (e) {

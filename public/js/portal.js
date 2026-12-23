@@ -19,6 +19,7 @@ ACT['portal.doc'] = d => {
   save(); go('client-view');
 };
 ACT['portal.home'] = () => { if (PD.viaDoc && V.cameFrom) { PD.viaDoc = false; return ACT['portal.return'](); } PD.doc = null; render(); };
+if (typeof pvTakeOver === 'function') pvTakeOver();   // from here on, looking at a client's page is always a preview (docdesign.js)
 CHG['portal.pick'] = v => { V.portalProject = v; PD.doc = null; render(); };
 
 function portalRows() {
@@ -65,8 +66,8 @@ CHG['pl.cover'] = () => { plRead(); plDraw(); };
 ACT['pl.off'] = d => { plRead(); delete PLK.o.style[d.k]; plDraw(); };
 ACT['pl.noimg'] = () => { plRead(); delete PLK.o.src; plDraw(); };
 CHG['pl.img'] = async (v, d, el) => { const f = el.files && el.files[0], lab = el.closest('label'); if (!f) return; plRead(); if (lab) lab.lastChild.textContent = 'Uploading…'; try { PLK.o.src = await pbUpload(f); } catch (e) { toast(e.message || 'That photo could not be uploaded.', 'bad'); } plDraw(); };
-FORM['pl.save'] = () => { plRead(); const p = proj(PLK.id), o = PLK.o; Object.keys(o.style).forEach(k => { if (!o.style[k]) delete o.style[k]; }); ['cover', 'title', 'note', 'src'].forEach(k => { if (!o[k]) delete o[k]; }); if (!Object.keys(o.style).length) delete o.style; if (Object.keys(o).length) p.portalLook = o; else delete p.portalLook; closeModal(); toast('Saved. Only this client sees it.'); commit(); };
-ACT['pl.reset'] = () => { const p = proj(PLK.id); delete p.portalLook; closeModal(); toast('Back to the look every client gets'); commit(); };
+FORM['pl.save'] = () => { plRead(); const p = proj(PLK.id), o = PLK.o; Object.keys(o.style).forEach(k => { if (!o.style[k]) delete o.style[k]; }); ['cover', 'title', 'note', 'src'].forEach(k => { if (!o[k]) delete o[k]; }); if (!Object.keys(o.style).length) delete o.style; if (Object.keys(o).length) p.portalLook = o; else delete p.portalLook; closeModal(); toast('Saved. Only this client sees it.'); commit();  if (typeof pvLooked === 'function') pvLooked(); };
+ACT['pl.reset'] = () => { const p = proj(PLK.id); delete p.portalLook; closeModal(); toast('Back to the look every client gets'); commit();  if (typeof pvLooked === 'function') pvLooked(); };
 ACT['pl.all'] = () => { closeModal(); ACT['cz.open']({ k: 'portal' }); };
 
 function clientTodos(p) {
@@ -401,6 +402,14 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.99.0', [
+    ['Preview everything', '"Preview as client" now works for the client portal, proposals, contracts, invoices, questionnaires, pricing guides, emails and the booking page. Look as a made-up client or a real one, on a computer or a phone. You can choose, sign, pay and book to the end. Nothing is saved, sent or charged.'],
+    ['Texts show by themselves', 'A new text appears in the conversation within a few seconds, also while you are typing. Messages shows how many are waiting, and you see a note wherever you are in Elevate.'],
+    ['Set up text replies in one press', 'Integrations says so when replies from Twilio are not set up yet, and a button sets them up.'],
+    ['Answer texts with AI', 'Off until you turn it on: Messages, Texts. It answers from that one client\'s own details and your saved answers. It writes an answer and waits for your OK, or sends by itself. Date changes, discounts, refunds, contracts, complaints and anything it does not know come to you. It needs your own Claude or ChatGPT key.'],
+    ['Partner\'s phone', 'Save the partner\'s number on a contact, so their texts land in the same conversation.'],
+    ['For connected assistants', 'New tools: find a client by phone, get a client\'s facts, send a text or leave a draft, and log a text. Webhooks also send "text.received".']
+  ]],
   ['2.98.0', [
     ['Proposals wait for the signature', 'A proposal now counts as accepted, and its invoice goes out, only when everyone has signed the agreement. Choosing a package no longer sends a payment email.'],
     ['Both partners sign', 'Both sign by default. Change it on a contract template, a proposal or one contract.'],

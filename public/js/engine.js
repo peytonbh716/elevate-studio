@@ -939,14 +939,20 @@ function execStep(run, s, p, ts) {
    A text is saved as "sending"; the server sends it through the studio's own Twilio number (deliverTexts in src/worker.js). */
 const phoneKey = v => String(v || '').replace(/\D/g, '').slice(-10);
 const phoneE164 = v => { const d = String(v || '').replace(/[^\d+]/g, ''); if (/^\+\d{8,15}$/.test(d)) return d; const n = d.replace(/\D/g, ''); return n.length === 10 ? '+1' + n : n.length === 11 && n[0] === '1' ? '+' + n : ''; };
+// The people a phone number belongs to: a client, or their partner.
+const phoneWho = v => { const k = phoneKey(v); return k.length < 10 ? [] : S.contacts.filter(c => phoneKey(c.phone) === k || (c.partnerPhone && phoneKey(c.partnerPhone) === k)); };
+/* The assistant that answers texts. Off until the owner turns it on. "ask" writes a draft and waits; "send" answers by itself. */
+function textAiCfg() { const t = S.settings.textAi || {}, hr = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : ''); return { on: !!t.on, mode: t.mode === 'send' ? 'send' : 'ask', name: String(t.name || '').trim().slice(0, 40) || 'the assistant', tone: String(t.tone || '').slice(0, 300), rules: String(t.rules || '').slice(0, 1500), from: hr(t.from), to: hr(t.to), pause: [1, 4, 12, 24, 72].includes(Number(t.pause)) ? Number(t.pause) : 4 }; }
 function sendText(p, body, opt = {}) {
-  const c = contactOf(p), to = phoneE164(c.phone), text = String(body || '').trim().slice(0, 1200), media = opt.media && /^https?:\/\//.test(opt.media.url || '') ? { url: String(opt.media.url).slice(0, 600), type: String(opt.media.type || '').slice(0, 60), name: String(opt.media.name || '').slice(0, 120) } : null; if (!text && !media) return null;
+  const c = contactOf(p), to = phoneE164(opt.to || c.phone), text = String(body || '').trim().slice(0, 1200), media = opt.media && /^https?:\/\//.test(opt.media.url || '') ? { url: String(opt.media.url).slice(0, 600), type: String(opt.media.type || '').slice(0, 60), name: String(opt.media.name || '').slice(0, 120) } : null; if (!text && !media) return null;
   const wa = !!opt.wa, why = !to ? 'No mobile number for this client.' : c.noText && !wa ? 'This client replied STOP, so texts to them are off.' : '';
   const t = { id: uid('x'), projectId: p.id, dir: 'out', to, body: text, ts: opt.ts || nowISO(), auto: !!opt.auto, status: why ? 'failed' : 'sending', error: why };
+  if (opt.ai) { t.ai = true; t.aiName = opt.aiName || ''; }   // written by the assistant
+  if (opt.by) t.by = opt.by; if (opt.draft && !why) t.status = 'draft';
   if (wa) t.wa = true;   // sent on WhatsApp, from the studio's WhatsApp number in Twilio
   if (opt.via === 'sb' && !wa) t.via = 'sb';   // sent through Sendblue: iMessage to an iPhone, a text to anyone else
   if (media) t.media = media;
-  (S.texts = S.texts || []).push(t); if (!why) log(p, 'text', wa ? 'WhatsApp message sent' : opt.auto ? 'Text sent automatically' : 'Text sent'); return t;
+  (S.texts = S.texts || []).push(t); if (!why && !opt.draft) log(p, 'text', wa ? 'WhatsApp message sent' : opt.ai ? 'The assistant answered a text' : opt.auto ? 'Text sent automatically' : 'Text sent'); return t;
 }
 /* ---------- Instagram messages (through the studio's own ManyChat account) ----------
    Kept in the same list as texts, marked ch "ig". A reply is saved as "sending"; the server hands it to ManyChat (deliverDms in src/worker.js).

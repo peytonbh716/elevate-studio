@@ -258,6 +258,10 @@ const bklKeep = () => { const f = document.getElementById('bkl'); if (!f || !BKL
 CHG['bkl.style'] = () => { bklKeep(); bklShow(); };
 CHG['bkl.photo'] = async (v, d, el) => { const f = el.files && el.files[0]; if (!f) return; bklKeep(); try { BKL.photo = await pbUpload(f); bklShow(); } catch (e) { toast(e.message, 'bad'); } };
 FORM['book.look'] = () => { bklKeep(); S.settings.book = Object.assign({}, BKL); if (BKL.style && !BKL.photo) toast('Saved. Add a photo to finish the look.'); else toast('Your booking page is updated'); BKL = null; closeModal(); commit(); };
+// The booking page's frame: the look the studio chose, round whatever goes inside. box gets the marks the styles need.
+function bookFrame(L, o, box) { const st = o.embed || !L.photo ? '' : L.style, hi = `<h1 class="bkp-h">${esc(L.title || 'Book a time')}</h1>${L.line ? `<p class="bkp-l">${esc(L.line)}</p>` : ''}`, main = o.plain ? `${st && st !== 'full' ? '' : hi}<div style="margin-top:${st === 'full' ? 20 : st ? 0 : 12}px">${o.body}</div>` : o.body;
+  box.dataset.bkp = st || 'plain'; if (L.color) { box.style.setProperty('--bkc', L.color); const n = parseInt(L.color.slice(1), 16); box.style.setProperty('--bkt', ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#1b1b1f' : '#ffffff'); box.dataset.bkc = '1'; }
+  return st ? `<div class="bkp bkp-${st}"><div class="bkp-pic"><img src="${esc(L.photo)}" alt=""><div class="bkp-over">${o.head}${o.plain ? hi : ''}</div></div><div class="bkp-main"><div class="doc book-doc">${main}</div>${o.foot}</div></div>` : `${o.head}<div class="doc book-doc">${main}</div>${o.foot}`; }
 /* ---------- the booking screen ---------- */
 const BK = { type: null, date: null, month: '', pid: '', only: false, move: null, done: null, pre: {}, track: {} };
 // A studio in one time zone, a client in another: show the client's own clock time next to each start time.
