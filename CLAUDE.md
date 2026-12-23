@@ -158,6 +158,7 @@ that way.
 | Lead owners and who a task is for | `peopleAll` and the helpers under it in `public/js/ui.js` (who the people are), `leadOwnerNext`, `setOwner`, `personGone` in `public/js/engine.js`, the "Lead owners" card in `public/js/views-c.js`, `alertsTo` in `src/worker.js` (a reminder goes to that person) |
 | Starter content: stages, packages, email and contract templates | `public/js/seed.js` (new studios only) |
 | Server routes, payments, email sending, the every-minute job | `src/worker.js` |
+| Projects table and board, editing stages, delivery deadlines | `public/js/projects.js` |
 | Notes on a project, opening files, the offline copy | `public/js/notes.js`, `src/notes.js`, `public/sw.js` |
 | Calls: the library, recording, transcripts, sharing, Grain and Google Meet | `public/js/calls.js`, `public/js/call-page.js`, `public/js/rec-worklet.js`, `src/calls.js` |
 | Gmail: sending (SMTP) and reading replies (IMAP) | `src/mail.js` |
@@ -1161,4 +1162,14 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
   recording, `rec-worklet.js` hears the two sides apart, which is how the transcript knows who spoke. Never record without the reminder window.
 - The Grain key is kept with the other keys and is never sent to the address a recording is downloaded from.
 - **A date question** opens our own small calendar when `form.pickDate` is on. The browser's own cannot open inside a frame on another website.
+
+## Projects: the table, the board and editing stages (3.1.0)
+
+- `public/js/projects.js`. A column is one line in `PJ_COLS` (label, how it is drawn, what it sorts and exports as, how it is changed). The owner's own
+  fields (`czFields`) are columns too. The chosen columns are `S.settings.custom.projCols`; always read them with `pjCols()`.
+- New on a project: `deadline` (typed by hand) and `editStage`. Read them with `pjDeadline(p)` and `pjStage(p)`, never directly: both fill in by themselves
+  when nothing was typed. The stages are `S.settings.editStages`, and the last one always means finished. The deadline rule is `S.settings.deadlineDays`.
+- `editStage` is the whole project. Each deliverable still has its own state on the Editing board. Finishing a project asks before it marks them delivered.
+- A second shooter's rate is `team[].rate` with `per` (day or hour); what they get for one project is `project.crewPay[id].amount`.
+- An input for a typed date must save on leaving the box, not on `change`: a browser sends `change` at every digit.
 
