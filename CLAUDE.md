@@ -590,8 +590,14 @@ The owner's Claude works on the site through the `/mcp` connection: the `site_*`
 
 ### Website templates
 
-`TPL` in `src/site.js` holds the five designed sites: Atelier, Reel, Sunday, Summit and After party. Each has its own look
-(`data-t`), styled in `public/css/site5.css`, with its own type, color and layout for every section; a section's layout is its
+There are 25 fully built sites, in three groups the owner picks between (`kind`: photo, video or both). Five are in `TPL` in
+`src/site.js` (Atelier, Reel, Sunday, Summit, After party; styled in `public/css/site5.css`). Twenty are in
+`src/site-templates.js`, styled in `public/css/site6.css`: the first part of that file is layouts any of the twenty can use, the
+second is one block per look. To add one: a `T(...)` entry there, its fonts in `FONTS6` (`src/site.js`), its look block in
+`site6.css`, and its row in `SITE_LOOKS` (`public/js/extra.js`) and `SITE_LOOK_IDS` (`src/ctx-extra.js`). A template is taken
+apart into canvas pieces when it is picked (`cvUnlock`), so a look may only use what that can copy: boxes, borders, plain
+gradients, one corner size, shadows, turned prints. No blend modes, outlines, text shadows or filters. Each look has its own style
+(`data-t`), with its own type, color and layout for every section; a section's layout is its
 `v`, which becomes a `v-<name>` class on the section. In `B(id, kind, v, samples, wording)` the fourth part is sample content
 (photos from `public/site-demo/`, film clips, couples' names, reviews, numbers, press names) and the fifth is wording that is
 copied into the owner's draft when they take the template (headlines, section headings, steps). Sample content is filled in
