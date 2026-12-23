@@ -149,6 +149,8 @@ that way.
 | Designed proposals, contracts, pricing guides and brochures | `public/js/docdesign.js` (templates `DDT`, the Designs page, sharing) on top of the website builder; `src/docs.js` (packages and the agreement on the page), `docStylesFor`, `docPageFor`, `docPublic` in `src/ctx-extra.js`, `ddFrame` and `ddReady` in `public/js/portal.js`. The agreement a client signs is always the contract's own words (`bodyFinal`), never the design. Clients see `live`, not `site`, and never a sample photo |
 | Blog posts from a gallery | `src/blog.js` (what a website gets, `/blog/TOKEN.js`), `public/js/blog.js` (the screen). A post can open only the files picked for it, never a locked film or a photo's original |
 | Tips | `tipCfg`, `tipNow` in `public/js/engine.js` (when), `tipBlock`, `tipAdd` in `public/js/portal.js`, `tipable`, `tipPaid` in `src/ctx-extra.js`, the checkout and `settleSession` in `src/worker.js`. A tip is its own line at checkout and its own record. Automatic payments never include one: keep it that way |
+| Social calendar | `src/social.js` (the posts, the every-minute sending, the address apps fetch files from), `public/js/social.js` (the calendar and the post window). See "Social calendar" below |
+| Instagram messages through Composio | `dmPull`, `/api/dm/check`, `/api/connect/igdm` in `src/worker.js`, `dmSync` in `src/ctx-extra.js`, `dmCheck` and `igRow` in `public/js/extra.js` |
 | Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4`, sent by `/help-video/:id` in `src/worker.js` |
 | The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
 | A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
@@ -775,6 +777,24 @@ Customize, Client portal saves `settings.custom.portal`: the cover style and pho
 the sections, a note from the studio, helpful links, and colors, fonts and shape for the portal only. A client's page receives it as
 `settings.studio.portal` (`publicSettings` in `src/ctx-extra.js`). Every word is escaped when drawn, a photo must be https or the studio's
 own upload (`ppUrl`), and a link must be https. A section with nothing in it is left out. "Your next steps" cannot be hidden.
+
+## Social calendar
+
+- Posts are in the table `social_posts`. The every-minute job (`tick`) asks one small question and works only when a post is due. Each step is
+  written down before the next, so a stopped run carries on. **Never make a publish step repeat by itself after no answer came back**: that is
+  how a post goes out twice. The post is marked "did not post" and the owner is told to look first.
+- Only Instagram and Facebook post by themselves (`AUTO`), through the owner's own Composio sign-ins. Every other app is a reminder (`HAND`):
+  TikTok shows posts from an unapproved app only to the person who made them.
+- Photos are cut to shape in the browser and the copy is kept in one hidden gallery per studio (project `~social`), which no list shows.
+  `/api/public/social/TOKEN/N` opens only while its post is being sent, and only that post's files. Keep it that way.
+- A draft never goes out, whatever its date. Only the owner connects accounts.
+
+## Instagram messages (Composio)
+
+For a studio without ManyChat; the two are never on together. Composio has no event for a new message, so the inbox page asks: at once when it
+opens, every 12 seconds while it is open, slower when nobody is there, and never when it is closed. The owner chose this so the free Composio
+allowance lasts. Do not add a background check, and do not show an unread number for these messages outside the inbox: it would be out of date.
+Messages are kept in `S.texts` like ManyChat's, with Instagram's own id in `mid`, so nothing is added twice.
 
 ## Instagram messages (ManyChat)
 

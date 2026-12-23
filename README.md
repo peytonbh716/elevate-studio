@@ -110,6 +110,8 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
   lead with no reply) and clear them when the reason goes away. You choose which are on and how many days to wait.
   A reminder emails you at its time. To see tasks in Google, Apple or Outlook Calendar, turn on "Tasks" under Setup,
   Settings, Calendar.
+- **Social calendar.** Tools, then Social. Plan posts from your galleries. Instagram and Facebook go out by themselves, and
+  other apps send you a reminder.
 - **Designs.** Tools, then Designs. Drag-and-drop proposals, contracts, pricing guides and brochures. A guide or brochure
   has its own link and can be saved as a PDF.
 - **Blog posts.** Open a gallery and press Make a blog post. Choose the photos and films, then paste one line of code into
