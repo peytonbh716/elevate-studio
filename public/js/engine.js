@@ -747,14 +747,14 @@ function taskReminders() {
 /* ---------- starter content the owner can clear out ----------
    These emails are sent by Elevate itself (receipts, booking confirmations, payment reminders), so they can be reworded but not removed. */
 const SYSTEM_EMAILS = ['autoreply', 'appt', 'apptRemind', 'invoice', 'receipt', 'reminder', 'overdue', 'autopayfail', 'gallery'];
-const starterWf = w => !!w.from || /^wf\d+$/.test(w.id), starterMail = t => /^e\d+$/.test(t.id), mailLocked = t => SYSTEM_EMAILS.includes(t.key);
+const starterWf = w => !w.own && (!!w.from || /^wf\d+$/.test(w.id)), starterMail = t => !t.own && /^e\d+$/.test(t.id), mailLocked = t => SYSTEM_EMAILS.includes(t.key);
 const mailUsedBy = id => S.workflows.filter(w => (w.steps || []).some(s => s.type === 'email' && s.tplId === id));
 // Deleting a template never breaks a workflow that uses it: the words move into that workflow first.
 function dropMail(id) { const t = S.emailTpls.find(x => x.id === id); if (!t || mailLocked(t)) return false; const keep = s => { if (s.type === 'email' && s.tplId === id) Object.assign(s, { tplId: '', subject: t.subject, body: t.body }); }; S.workflows.forEach(w => (w.steps || []).forEach(keep)); S.runs.filter(r => r.status === 'active').forEach(r => r.steps.forEach(keep)); S.emailTpls = S.emailTpls.filter(x => x.id !== id); return true; }
 
 /* ---------- workflows ---------- */
 const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
-const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', appointment_ended: 'A call or session ends', form_submitted: 'A questionnaire is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', manual: 'Started by hand' };
+const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', appointment_ended: 'A call or session ends', form_submitted: 'A form is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', manual: 'Started by hand' };
 const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', send: 'Send a link, file or document', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
 const STEP_MORE = { quote: 'Create a proposal', if: 'If / else', wait: 'Wait', until: 'Wait until something happens', note: 'Add a note', untag: 'Remove a tag', list: 'Add to the email list', start: 'Start another workflow', stop: 'End this workflow' };
@@ -787,7 +787,9 @@ function wfTest(t, p, run) {
   return neg ? !is : is;
 }
 function wfIf(s, p, run) { const ts = (s.tests || []).filter(t => WF_TESTS[t.k]); if (!ts.length) return true; return s.any ? ts.some(t => wfTest(t, p, run)) : ts.every(t => wfTest(t, p, run)); }
-function wfTestText(t) { const d = WF_TESTS[t.k]; if (!d) return ''; if (t.k === 'near') return 'It is within ' + (t.v || 0) + ' miles of home'; if (t.k === 'far') return 'It is more than ' + (t.v || 0) + ' miles from home'; if (t.k === 'place') return 'It is in ' + (t.v || ''); if (t.k === 'said') { const [fid, qid] = String(t.f || '').split('|'), q = ((S.forms.find(f => f.id === fid) || {}).fields || []).find(f => f.id === qid); return '"' + (q ? q.label : 'a question') + '" is ' + (t.v || ''); }
+// A long question named in a few words: its last sentence, cut at a word.
+const shortQ = l => { const s = String(l || '').trim(); if (s.length <= 60) return s; const last = s.split(/(?<=[.!?])\s+/).pop(), t = last.length > 12 ? last : s; return t.length <= 60 ? t : t.slice(0, 58).replace(/\s+\S*$/, '') + '…'; };
+function wfTestText(t) { const d = WF_TESTS[t.k]; if (!d) return ''; if (t.k === 'near') return 'It is within ' + (t.v || 0) + ' miles of home'; if (t.k === 'far') return 'It is more than ' + (t.v || 0) + ' miles from home'; if (t.k === 'place') return 'It is in ' + (t.v || ''); if (t.k === 'said') { const [fid, qid] = String(t.f || '').split('|'), q = ((S.forms.find(f => f.id === fid) || {}).fields || []).find(f => f.id === qid); return '"' + (q ? shortQ(q.label) : 'a question') + '" is ' + (t.v || ''); }
   if (d[1] === 'form') return d[0].replace('this form', '"' + ((S.forms.find(f => f.id === t.v) || {}).name || 'a form') + '"');
   return d[0] + (d[1] === 'stage' ? ' ' + stage(t.v).name : d[1] ? ' ' + (t.v == null ? '' : t.v) : ''); }
 // A step inside a path is left out when the client went down the other path (or when the "If" it hangs from was itself left out).
@@ -877,7 +879,7 @@ function stepText(s) {
   if (s.type === 'meta') return 'Send to Meta: ' + (s.metaCustom != null ? metaName(s.metaCustom) || 'custom event' : s.metaEvent || 'Lead');
   if (s.type === 'text') return 'Text: ' + (s.title || '');
   if (s.type === 'claude') return 'Job for Claude: ' + (s.title || '');
-  if (s.type === 'if') return 'If ' + ((s.tests || []).map(wfTestText).filter(Boolean).join(s.any ? ' or ' : ' and ') || 'always');
+  if (s.type === 'if') return 'If ' + (((l, j) => (l.length > 3 ? l.slice(0, 2).join(j) + ', ' + (s.any ? 'or ' : 'and ') + (l.length - 2) + ' more' : l.join(j)))((s.tests || []).map(wfTestText).filter(Boolean), s.any ? ' or ' : ' and ') || 'always');
   if (s.type === 'wait') return 'Wait';
   if (s.type === 'until') return 'Wait until ' + untilText(s);
   if (s.type === 'send') return 'Send ' + sendWhat(s);

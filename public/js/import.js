@@ -320,7 +320,7 @@ function impPipeline(pipe, id) {
   let pl = S.settings.pipelines.find(x => impKey(x.name) === impKey(pipe.name)), made = false;
   if (!pl) { pl = { id: uid('pl'), name: pipe.name, own: true, stages: ['none'], names: {}, types: [], team: '', imp: id }; S.settings.pipelines.push(pl); made = true; }
   const ids = {}; st.filter(x => x.only === pl.id).forEach(x => { ids[impKey(x.name)] = x.id; });
-  pipe.stages.forEach(x => { if (ids[impKey(x.name)] || st.length >= 40) return; if (x.role) x.kind = roleKind(x.role); const bk = st.findIndex(y => y.id === 'booked'), mine = st.map((y, i) => (y.only === pl.id && y.kind === x.kind ? i : -1)).filter(i => i >= 0).pop();
+  pipe.stages.forEach(x => { if (ids[impKey(x.name)] || st.length >= 150) return; if (x.role) x.kind = roleKind(x.role); const bk = st.findIndex(y => y.id === 'booked'), mine = st.map((y, i) => (y.only === pl.id && y.kind === x.kind ? i : -1)).filter(i => i >= 0).pop();
     const last = st.map((y, i) => (y.only === pl.id ? i : -1)).filter(i => i >= 0).pop(), at = last != null && pipe.ordered ? last + 1 : x.role === 'lost' && last != null ? last + 1 : mine != null ? mine + 1 : x.kind === 'booked' ? (bk < 0 ? st.length : bk + 1) : (bk < 0 ? st.length : bk), n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: pl.id, imp: id, role: x.role || roleGuess(x.name, x.kind) }; st.splice(at, 0, n); ids[impKey(x.name)] = n.id; });
   return { pl, ids, made };
 }
@@ -328,7 +328,7 @@ function impPipeline(pipe, id) {
    the last stage that comes before it in meaning. Returns its id, or the id of a stage there with the same name. */
 function impNewStage(pl, name, role, id) {
   const st = S.settings.stages, order = STAGE_ROLES.map(x => x[0]), rk = r => order.indexOf(r), mine = x => (pl ? x.only === pl.id : !x.only);
-  const dup = st.find(x => mine(x) && impKey(x.name) === impKey(name)); if (dup) return dup.id; if (st.length >= 40) return '';
+  const dup = st.find(x => mine(x) && impKey(x.name) === impKey(name)); if (dup) return dup.id; if (st.length >= 150) return '';
   let at = -1; st.forEach((x, i) => { if (mine(x) && rk(impStageRole(x)) <= rk(role)) at = i; });
   if (at < 0) { const first = st.findIndex(mine); at = first < 0 ? st.length - 1 : first - 1; }
   const n = { id: uid('st'), name: String(name).slice(0, 40), kind: roleKind(role), custom: true, role, imp: id }; if (pl) n.only = pl.id;

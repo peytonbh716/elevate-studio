@@ -402,6 +402,12 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.99.2', [
+    ['Your edited starters are safe', 'Delete starter workflows no longer lists a workflow or an email you have changed, and new starter wording no longer replaces an email you edited.'],
+    ['More stages when you import', 'An import can add stages to every pipeline, up to 150 in all. It used to stop at 40.'],
+    ['A new offer starts with your last one', 'For businesses that are not weddings, a new proposal ticks what you offered last time. It used to tick every offer you have.'],
+    ['Easier to read workflows', 'An If / else box shortens long questions instead of filling the screen with them.']
+  ]],
   ['2.99.1', [
     ['No more mixed files after an update', 'A screen could say "hit a problem" for a few minutes after an update. Elevate now always loads the newest files, and repairs itself if one is out of date.'],
     ['Start a workflow from a lead form', 'Pick any of your lead forms under "Starts when a form is submitted". It starts once the whole form is sent.'],

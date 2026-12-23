@@ -17,13 +17,17 @@ PT.files = p => {
 };
 
 /* proposals */
+/* What a new offer starts with. A business that is not weddings has offers that replace each other (a program, a smaller program, a mastermind),
+   so ticking them all would show a lead every one: start from the last offer made, or from the first in the list. */
+const offerStart = p => { if ((S.settings.studio || {}).kind !== 'other' || p.packageId) return null; const last = (S.proposals || []).filter(x => (x.packageIds || []).some(id => pkg(id))).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0]; return last || { packageIds: S.packages.slice(0, 1).map(k => k.id) }; };
 ACT['proposal.new'] = d => { const p = proj(d.id);
   // First proposal on a new studio: the packages are still the examples, so the owner sees the prices and says yes or changes them.
   if (typeof exLeft === 'function' && exLeft()) return openModal('Check your prices first', `<div class="stack"><p>These packages came with Elevate as examples. A proposal shows them to your client, so make sure they are yours.</p><div class="list">${S.packages.map(k => `<div class="item"><div class="grow"><b>${esc(k.name)}</b>${k.example ? ' <span class="pill ex">Example</span>' : ''}<div class="small muted">${esc(k.desc)}</div></div><b class="num">${money(k.price)}</b></div>`).join('')}</div><div class="modal-foot"><button class="btn ghost" data-act="tpl.pricesOk" data-then="${p.id}">These are my prices, continue</button><span class="grow"></span><button class="btn primary" data-act="tpl.pricesEdit">Change my packages</button></div></div>`);
+  const os = offerStart(p), osIs = (list, id) => (os && id && list.some(x => x.id === id) ? id : '');
   openModal('New proposal', `<form data-form="proposal.save"><input type="hidden" name="pid" value="${p.id}"><div class="fgrid">
   ${fld('Title', 'title', `Proposal for ${coupleName(contactOf(p))}`, { full: 1, req: 1 })}
-  <div class="field full"><span>Packages to offer</span><div class="stack tight">${S.packages.map(k => chk(`${esc(k.name)} <span class="muted">${money(k.price)}</span>`, 'packageIds[]', k.id === p.packageId || (!p.packageId && (k.svc === p.services)), { value: k.id, id: 'pk-' + k.id })).join('')}</div></div>
-  ${sel('Contract', 'contractTplId', S.contractTpls.map(t => [t.id, t.name + (t.example ? ' (example wording)' : '')]), p.services === 'photo' ? S.contractTpls[0].id : (S.contractTpls[1] || S.contractTpls[0]).id)}${sel('Payment plan', 'planTplId', S.planTpls.map(t => [t.id, t.name]), S.planTpls[0].id)}
+  <div class="field full"><span>Packages to offer</span><div class="stack tight">${S.packages.map(k => chk(`${esc(k.name)} <span class="muted">${money(k.price)}</span>`, 'packageIds[]', os ? os.packageIds.includes(k.id) : k.id === p.packageId || (!p.packageId && (k.svc === p.services)), { value: k.id, id: 'pk-' + k.id })).join('')}</div></div>
+  ${sel('Contract', 'contractTplId', S.contractTpls.map(t => [t.id, t.name + (t.example ? ' (example wording)' : '')]), osIs(S.contractTpls, os && os.contractTplId) || (p.services === 'photo' ? S.contractTpls[0].id : (S.contractTpls[1] || S.contractTpls[0]).id))}${sel('Payment plan', 'planTplId', S.planTpls.map(t => [t.id, t.name]), osIs(S.planTpls, os && os.planTplId) || S.planTpls[0].id)}
   ${contactOf(p).partnerName ? sel('Who signs the contract?', 'signWho', [['', `Both: ${first(contactOf(p).name)} and ${first(contactOf(p).partnerName)}`], ['one', `Only ${contactOf(p).name}`]], ((S.contractTpls.find(t => t.id === (p.services === 'photo' ? S.contractTpls[0] : S.contractTpls[1] || S.contractTpls[0]).id) || {}).signWho === 'one') ? 'one' : '', { id: 'pr-who' }) : ''}
   </div>
   ${thirdForm('pr')}
