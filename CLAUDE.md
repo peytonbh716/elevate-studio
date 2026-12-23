@@ -1077,3 +1077,22 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
 - Six stills of each film are made in the owner's browser after the upload (`galStill` in `extra.js`) and kept as `s1` to `s6`.
   A locked film never gives out its stills.
 - `settings.galDesigns` holds the studio's own designs and `settings.galDefault` the go-to for new galleries.
+
+## Contracts, proposals and guides (2.98)
+
+- A proposal is accepted when its agreement is signed by everyone (`acceptProposal` in `engine.js`, called from
+  `signContract`), not when a package is chosen. Until then its invoice is a draft with `held` set to the proposal's id.
+  The agreement still shows that invoice's figures (`docInvs`).
+- Smart fields worked out on the fly: `payment.N.amount|due|percent`, `payment.final.*`, `retainer.*`,
+  `event.before|after.N.days|weeks|months` (`dynField`). Signature lines are `{{sign.all|client|partner|studio|other}}`.
+  A studio's own blanks are `{{my.ID}}`, defined in `blanks` on the template and the contract. What a client types is
+  checked on the server (`portalOp`, `sign`) and written into the text before the first signature, never after it.
+- Font, size and color inside a text are `{f:Georgia;s:14;c:#aa0000}words{/}`, alignment is `{al:center}` at the start of a
+  line (`fmtMarks` in `core.js`, `contractBody` in `views-b.js`). Only those marks are read.
+- A third-party addendum is a `payer` contract with `third` set. That person's link opens only that.
+- Choosing in a pricing guide goes through `/api/public/guide/:token` and `guidePick`: only packages, add-ons and plans that
+  guide offers, prices from the studio's own lists, and the result is always a draft for the owner.
+- Preview as client (`pvRun` in `docdesign.js`) runs the real client screens on a copy of the data with saving and sending
+  switched off. Anything new a client can press must be safe to run there.
+- The booking page has four ready-made looks (`BOOK_LOOKS`). It still takes no custom code.
+
