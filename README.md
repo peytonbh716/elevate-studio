@@ -192,7 +192,7 @@ Every page is on from the start. To switch one off or back on, open Setup, then 
 - **Text messages.** Not built in yet, and it will need your own Twilio account when it is. Setup, then
   Integrations, explains the lowest-cost route for now.
 - **Calendar.** Subscribe to your CRM calendar from Google, Apple or Outlook. Paste your own calendar's private iCal
-  address to block your busy times in the scheduler (re-read every 10 minutes).
+  address to block your busy times in the scheduler and show your events by name on the Calendar page (re-read every 10 minutes).
 - **Team.** Manager logins see everything except keys, team and brands. Crew logins see only their assigned weddings.
 - **Brands.** Run more than one brand from one login. Each has its own clients, theme, templates and payment settings.
 - **Cloudflare.** The free plan covers a typical studio. If you outgrow it, the paid plan is $5 a month.

@@ -788,6 +788,15 @@ own upload (`ppUrl`), and a link must be https. A section with nothing in it is 
 - Photos are cut to shape in the browser and the copy is kept in one hidden gallery per studio (project `~social`), which no list shows.
   `/api/public/social/TOKEN/N` opens only while its post is being sent, and only that post's files. Keep it that way.
 - A draft never goes out, whatever its date. Only the owner connects accounts.
+- A picture someone uploads (often a finished design) is never cropped by itself: `socWhole` turns on "Fit with edges" when the post's own
+  shape would cut it.
+
+## The owner's own calendar, by name
+
+The studio's lists hold only start and end times (`availability.external`, `gcalBusy`), because those lists reach the booking page, client
+pages and team logins. What the events are called is kept apart, in `meta` under `calnames:<studio>:<ics|gcal>`, and only the owner can read it
+(`/api/calendar/mine`). Never put a name, place or link from someone's calendar into the lists. A host's calendar (another person) keeps
+times only. Disconnecting a calendar deletes its names.
 
 ## Instagram messages (Composio)
 
