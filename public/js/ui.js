@@ -24,7 +24,7 @@ const icon = k => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" s
 /* Six places. Each one lists the screens inside it, shown as tabs across the top of the page. */
 const NAV = [
   ['home', 'Home', [['dashboard', 'Dashboard'], ['tasks', 'Tasks']]],
-  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
+  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['calls', 'Calls'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
   ['calendar', 'Calendar', [['calendar', 'Calendar']]],
   ['messages', 'Messages', [['inbox', 'Emails']]],
   // The section is called Numbers: it opens on the rates and ad costs an owner checks most, with the money pages beside them. Its key stays 'money' (roles and saved menus use it).
@@ -34,8 +34,8 @@ const NAV = [
   ['setup', 'Setup', [['setup-home', 'All setup'], ['customize', 'Customize'], ['connections', 'Integrations'], ['studio-settings', 'Settings']]]
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
-const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design', 'post-edit', 'doc-design', 'maker']);
-const sectionOf = r => r === 'gallery-design' || r === 'post-edit' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' || r === 'doc-design' || r === 'maker' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'call', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design', 'post-edit', 'doc-design', 'maker']);
+const sectionOf = r => r === 'gallery-design' || r === 'post-edit' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'call' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' || r === 'doc-design' || r === 'maker' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
 const tabKey = t => TAB_ALIAS[t] || t;
 
@@ -107,7 +107,7 @@ const ILLO_FOR = { dashboard: 'chart', tasks: 'check', pipeline: 'board', leads:
 const ILLO_TAB = { emails: 'mail', texts: 'chat', files: 'doc', day: 'cal', deliverables: 'check', tasks: 'check' };
 // An empty spot on a page: a small drawing, a title, one line. The drawing follows the page unless one is named.
 const empty = (title, text, kind) => `<div class="empty">${illo(kind || (V.route === 'project' ? ILLO_TAB[V.tab] : ILLO_FOR[V.route]) || 'spark', 96)}<b>${esc(title)}</b>${esc(text || '')}</div>`;
-const projLink = p => p ? `<a href="#project-${p.id}" data-act="go" data-to="project-${p.id}">${esc(p.name)}</a>` : '<span class="muted">No project</span>';
+const projLink = p => p ? `<a href="#project-${p.id}" data-act="go" data-to="project-${p.id}">${esc(projLabel(p))}</a>` : '<span class="muted">No project</span>';
 function formVals(f) {
   const out = {}; const fd = new FormData(f);
   for (const [k, v] of fd.entries()) { if (k.endsWith('[]')) (out[k.slice(0, -2)] = out[k.slice(0, -2)] || []).push(v); else out[k] = typeof v === 'string' ? v.trim() : v; }
@@ -152,11 +152,12 @@ ACT.copy = d => { const el = d.from ? document.getElementById(d.from) : null; co
 function parseHash() {
   const h = (location.hash || '').replace(/^#/, '');
   if (h.startsWith('project-') && proj(h.slice(8))) return { route: 'project', id: h.slice(8) };
+  if (/^call-[a-z0-9]{6,40}$/.test(h)) return { route: 'call', id: h.slice(5) };
   const first = !h && S && S.settings && (S.settings.custom || {}).start;   // the studio can choose which page opens first
-  return { route: ROUTES.includes(h) && h !== 'project' ? h : (ROUTES.includes(first) ? first : 'dashboard'), id: null };
+  return { route: ROUTES.includes(h) && h !== 'project' && h !== 'call' ? h : (ROUTES.includes(first) ? first : 'dashboard'), id: null };
 }
 // A page outside this person's role (a role the owner made in Settings, Team) opens Home instead.
-const roleStops = to => typeof roleBlocks === 'function' && roleBlocks(sectionOf(to.startsWith('project-') ? 'project' : to)[0]);
+const roleStops = to => typeof roleBlocks === 'function' && roleBlocks(sectionOf(to.startsWith('project-') ? 'project' : /^call-/.test(to) ? 'call' : to)[0]);
 function go(to, opt) {
   if (roleStops(to)) to = 'dashboard';
   if (V.route === 'project' && V.id) (V.tabMem = V.tabMem || {})[V.id] = V.tab;   // so the Back button returns to the tab that was open
@@ -164,7 +165,7 @@ function go(to, opt) {
   document.body.classList.remove('tools-open');
   const prev = V.route + '|' + V.id;
   if (typeof czReveal === 'function') czReveal(to);   // a page that was switched off comes back the first time it is opened
-  if (to.startsWith('project-')) { V.route = 'project'; V.id = to.slice(8); } else { V.route = to; V.id = null; }
+  if (to.startsWith('project-')) { V.route = 'project'; V.id = to.slice(8); } else if (/^call-[a-z0-9]{6,40}$/.test(to)) { V.route = 'call'; V.id = to.slice(5); } else { V.route = to; V.id = null; }
   V.mode = V.route === 'client-view' ? 'client' : 'studio';
   if (prev !== V.route + '|' + V.id && V.route === 'project') V.tab = V.tabNext || 'overview';
   if (prev !== V.route + '|' + V.id) V.homeIn = true;   // the Home page plays its opening once each time it is opened
@@ -345,7 +346,7 @@ function doMatch(q) {
 const doBtn = c => `<button data-act="${c[1]}" ${c[2] || 'data-id=""'} class="cmd"><span><b>${esc(c[0])}</b><span class="small muted cmd-how">${esc(c[4])}</span></span><span class="small muted nowrap">Do this</span></button>`;
 // "Send an invoice" needs a client first: pick one, and the right window opens on their page.
 // Everyone active, newest first; typing looks through all of them, by name or email.
-const doRows = (q, kind) => { const l = S.projects.filter(p => p.status === 'active' && (!q || (String(p.name || '') + ' ' + contactOf(p).name + ' ' + (contactOf(p).email || '')).toLowerCase().includes(q))).sort((x, y) => String(y.updatedAt || y.created || '').localeCompare(String(x.updatedAt || x.created || ''))); return l.slice(0, 40).map(p => `<button type="button" class="item click" data-act="do.for" data-kind="${esc(kind)}" data-id="${p.id}"><div class="grow"><b>${esc(p.name)}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : esc(stage(p.stage).name)}</div></div></button>`).join('') + (l.length > 40 ? `<p class="small muted" style="padding:8px 12px">${l.length - 40} more. Type a name to find one.</p>` : l.length ? '' : '<p class="small muted" style="padding:8px 12px">Nobody by that name.</p>'); };
+const doRows = (q, kind) => { const l = S.projects.filter(p => p.status === 'active' && (!q || (String(p.name || '') + ' ' + contactOf(p).name + ' ' + (contactOf(p).email || '')).toLowerCase().includes(q))).sort((x, y) => String(y.updatedAt || y.created || '').localeCompare(String(x.updatedAt || x.created || ''))); return l.slice(0, 40).map(p => `<button type="button" class="item click" data-act="do.for" data-kind="${esc(kind)}" data-id="${p.id}"><div class="grow"><b>${esc(projLabel(p))}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : esc(stage(p.stage).name)}</div></div></button>`).join('') + (l.length > 40 ? `<p class="small muted" style="padding:8px 12px">${l.length - 40} more. Type a name to find one.</p>` : l.length ? '' : '<p class="small muted" style="padding:8px 12px">Nobody by that name.</p>'); };
 ACT['do.pick'] = d => { const list = S.projects.filter(p => p.status === 'active').slice(0, 1), word = { invoice: 'invoice', proposal: 'proposal', contract: 'contract', note: 'note', call: 'call' }[d.kind] || 'invoice', ask = word === 'note' ? 'Who is the note about?' : word === 'call' ? 'Who did you talk to?' : 'Who is the ' + word + ' for?';
   $('#search-pop')?.classList.add('hide');
   if (!list.length) { toast(word === 'note' || word === 'call' ? 'Add the lead first.' : 'Add the client first, then send the ' + word + ' from their page.'); return ACT['lead.new']({}); }
@@ -503,7 +504,7 @@ function searchAll(q) {
   const add = (kind, title, sub, to, tab) => out.push(`<button data-act="go" data-to="${to}"${tab ? ` data-tab="${tab}"` : ''}><span><b>${esc(title)}</b><br><span class="small muted">${esc(sub || '')}</span></span><span class="small muted nowrap">${kind}</span></button>`);
   const who = p => { const c = contactOf(p) || {}, n = String(c.name ? coupleName(c) : '').trim(); return n && !String(p.name || '').toLowerCase().includes(n.toLowerCase()) && !String(p.name || '').toLowerCase().includes(String(c.name).toLowerCase()) ? n : ''; };   // the person, when the lead is named after a business
   const pn = id => { const p = proj(id); return p ? p.name + (who(p) ? ' (' + who(p) + ')' : '') : ''; }, lim = (list, n) => list.slice(0, n);
-  lim(S.projects.filter(p => { const c = contactOf(p); return has(p.name, p.venue, p.city, p.source, p.referrer, p.notes, c.name, c.partnerName, c.email, c.phone, (typeof czFields === 'function' ? czFields().map(f => cfVal(p, f.id)).join(' ') : '')); }), 6).forEach(p => add(p.status === 'lost' ? 'Lost' : p.bookedAt ? 'Client' : 'Lead', p.name, [who(p), stage(p.stage).name, p.venue, contactOf(p).email].filter(Boolean).join(' · '), 'project-' + p.id));
+  lim(S.projects.filter(p => { const c = contactOf(p); return has(p.name, p.venue, p.city, p.source, p.referrer, p.notes, c.name, c.partnerName, c.email, c.phone, (typeof czFields === 'function' ? czFields().map(f => cfVal(p, f.id)).join(' ') : '')); }), 6).forEach(p => add(p.status === 'lost' ? 'Lost' : p.bookedAt ? 'Client' : 'Lead', projLabel(p), [who(p), stage(p.stage).name, p.venue, contactOf(p).email].filter(Boolean).join(' · '), 'project-' + p.id));
   lim(S.contacts.filter(c => has(c.name, c.partnerName, c.email, c.phone) && !S.projects.some(p => p.contactId === c.id)), 3).forEach(c => add('Contact', c.name, c.email, 'contacts'));
   lim(S.messages.filter(m => proj(m.projectId) && has(m.subject, m.body)).sort((a, b) => String(b.ts).localeCompare(String(a.ts))), 4).forEach(m => add('Email', m.subject || '(no subject)', pn(m.projectId) + ' · ' + cut(m.body), 'project-' + m.projectId, 'emails'));
   lim((S.texts || []).filter(t => proj(t.projectId) && has(t.body)).sort((a, b) => String(b.ts).localeCompare(String(a.ts))), 3).forEach(t => add('Text', cut(t.body, 50), pn(t.projectId), 'project-' + t.projectId, 'texts'));
@@ -517,7 +518,7 @@ function searchAll(q) {
   return out.slice(0, 16).join('');
 }
 /* ---------- the + button: the things people start most ---------- */
-const QUICK = [['lead.new', 'New lead', 'Add someone who got in touch'], ['quick.task', 'New task', 'Something to remember'], ['do.pick', 'New proposal', 'Pick the client, then build it', '', 'proposal'], ['do.pick', 'Send a contract', 'Pick the client, then the contract', '', 'contract'], ['do.pick', 'New invoice', 'Pick the client, then the amount', '', 'invoice'], ['quick.go', 'Book a call', 'Open your scheduler', 'scheduler'], ['quick.claude', 'Ask Claude', 'Have your Claude do it for you']];
+const QUICK = [['lead.new', 'New lead', 'Add someone who got in touch'], ['quick.task', 'New task', 'Something to remember'], ['do.pick', 'New proposal', 'Pick the client, then build it', '', 'proposal'], ['do.pick', 'Send a contract', 'Pick the client, then the contract', '', 'contract'], ['do.pick', 'New invoice', 'Pick the client, then the amount', '', 'invoice'], ['quick.go', 'Book a call', 'Open your scheduler', 'scheduler'], ['calls.rec', 'Record a call', 'Video, transcript and notes in one place'], ['quick.claude', 'Ask Claude', 'Have your Claude do it for you']];
 ACT['quick.open'] = () => openModal('What do you want to add?', `<div class="quick" id="quick">${QUICK.map(q => `<button type="button" class="quick-b" data-act="${q[0]}"${q[3] ? ` data-to="${q[3]}"` : ''}${q[4] ? ` data-kind="${q[4]}"` : ''}><b>${q[1]}</b><span class="small muted">${q[2]}</span></button>`).join('')}</div>`, { noFocus: true });
 ACT['quick.go'] = d => { closeModal(); go(d.to); };
 ACT['quick.task'] = () => openModal('New task', `<form data-form="quick.task"><div class="fgrid">${fld('What needs doing', 'title', '', { req: 1, full: 1 })}${fld('Due', 'due', today(), { type: 'date' })}</div>${foot('Add task')}</form>`);

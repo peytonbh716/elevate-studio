@@ -256,6 +256,20 @@ const pkg = id => S.packages.find(x => x.id === id) || (/^cx/.test(id || '') ? S
 const pkgLines = k => { const d = String((k && k.desc) || '').trim(); return (/\n/.test(d) ? d.split('\n') : k && k.own ? [d] : d.split(/,\s+/)).map(x => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean); };
 const pkgFlat = k => pkgLines(k).join(', ');
 const coupleName = c => c.partnerName ? `${first(c.name)} & ${first(c.partnerName)}` : c.name;
+/* What a lead or project is called on every screen. A name the owner typed (or that came over from another CRM) is shown as it is.
+   A name Elevate made from the contact is drawn the way the business chose (S.settings.naming), so changing that choice, or fixing a
+   contact's name, changes every card at once and nothing has to be renamed. */
+const NAMINGS = [['', 'The names: Mark & Emily'], ['event', "The names and the event: Mark & Emily's Wedding"], ['person', 'The main contact: Mark Ellis']];
+function projAuto(p, c) {
+  if (p.nameOwn) return false; const low = s => String(s || '').toLowerCase().trim(), t = low(p.type); let n = low(p.name); if (!n) return true; if (t && n.endsWith(' ' + t)) n = n.slice(0, -t.length).trim();
+  const own = new Set((low(c.name) + ' ' + low(c.partnerName) + ' & and').split(/\s+/)); return n.split(/\s+/).every(w => own.has(w));
+}
+function projLabel(p) {
+  if (!p) return ''; const c = contactOf(p), n = String(p.name || '').trim(); if (!c.name || c.name === 'Unknown') return n || 'Unknown'; if (!projAuto(p, c)) return n;
+  const k = S.settings.naming || '', pair = coupleName(c), t = String(p.type || ''); if (k === 'person') return c.name; return k === 'event' && t && t !== 'Event' ? `${pair}'s ${t}` : pair;
+}
+// The contact, when the name on the card is not already theirs (a planner, a parent, a business).
+const projWho = p => { const c = contactOf(p), l = projLabel(p).toLowerCase(); return c.name && c.name !== 'Unknown' && !l.includes(first(c.name).toLowerCase()) ? c.name : ''; };
 const activeProjects = () => S.projects.filter(p => p.status === 'active');
 
 /* ---------- capabilities + storage ---------- */

@@ -402,6 +402,16 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.0.0', [
+    ['A library of your calls', 'Record a call from your browser, upload one, or bring them all over from Grain. Each one goes on the right client, with what was said beside the video. Pipeline, then Calls.'],
+    ['Transcripts and notes', 'Cloudflare turns the call into text on your own account, about 3 hours a day free, and writes the key points and next steps. The owner turns it on once, from the Calls page.'],
+    ['Search and share calls', 'Search everything that was ever said. Share one call with a link you can turn off.'],
+    ['Real notes on a client', 'Give each one a title, use headings and lists, and paste a whole call transcript. Open a client, then Notes and calls.'],
+    ['Read a client with no signal', 'Save their notes, timeline, shot list and phone numbers on your phone before the day.'],
+    ['Open files here', 'PDFs, Word and Excel files, photos and videos open without downloading them.'],
+    ['Your project names on the pipeline', 'Cards show the project, with the contact under it. Rename one from its More button. Choose how new ones are named in Settings, Studio.'],
+    ['A calendar on date questions', 'Turn it on in a form: open a date question and tick "Open a calendar when they click a date box".']
+  ]],
   ['2.99.3', [
     ['Bring in your contract as a PDF', 'From SignWell, DocuSign, HoneyBook or anywhere else. Its headings, lists, blanks and signature lines come with it, and a signed copy works too. Templates, then Contracts.'],
     ['Send a contract in one window', 'Pick the contract and the offer, fill in what is yours, and the email is ready. From a lead, from Documents, or from + New.'],

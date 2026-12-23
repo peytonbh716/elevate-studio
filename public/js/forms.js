@@ -147,6 +147,7 @@ const CF_CSS = `
 .cf-help{color:var(--cf-muted);font-size:.86em}
 .cf-input{width:100%;font:inherit;color:var(--cf-ftext);background:var(--cf-fbg);border:1px solid var(--cf-fborder);border-radius:var(--cf-radius);padding:.68em .85em;min-height:2.9em;margin:0}
 .cf-req{display:inline-block;text-decoration:none}
+.cf-cal{border:1px solid var(--cf-fborder);border-radius:var(--cf-radius);background:var(--cf-fbg);color:var(--cf-ftext);padding:10px;max-width:320px;width:100%} .cf-cal-top{display:flex;gap:6px;align-items:center;margin-bottom:6px} .cf-cal-top select{flex:1;min-width:0;font:inherit;font-size:.92em;color:inherit;background:var(--cf-fbg);border:1px solid var(--cf-fborder);border-radius:6px;padding:4px} .cf-cal button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:6px} .cf-cal-top button{width:34px;height:34px;font-size:1.3em;line-height:1} .cf-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center} .cf-cal-grid i{font-style:normal;font-size:.78em;opacity:.65;padding:4px 0} .cf-cal-grid button{height:36px} .cf-cal button:hover{box-shadow:inset 0 0 0 1px var(--cf-accent)} .cf-cal button:focus-visible{outline:2px solid var(--cf-accent)} .cf-cal-grid button.on{background:var(--cf-accent);color:var(--cf-btext,#fff)} .cf-input[data-cal]{cursor:pointer}
 .cf-input,.cf-opt{font-family:var(--cf-afont,inherit);font-size:var(--cf-asize,inherit);font-weight:var(--cf-aweight,inherit);font-style:var(--cf-astyle,inherit)} .cf-input,.cf-opt>span{text-decoration:var(--cf-adeco,none)}
 textarea.cf-input{min-height:7em;resize:vertical}
 select.cf-input{appearance:none;-webkit-appearance:none;padding-right:2.6em;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23808090' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .95em center;background-size:12px 8px}
@@ -227,7 +228,7 @@ function cfFieldHTML(fl, val, opt) {
   if (fl.type === 'checkbox') { const one = `<label class="cf-opt"><input type="checkbox" id="${id}" name="${id}" value="Yes"${v ? ' checked' : ''}${req}><span>${cfEsc(fl.label)}${star}</span></label>`, L = cfOptLook(o.cfForm, null, o.cfSteps);
     return wrap(`${L.look === 'box' ? `<div class="cf-opts cf-o-box${L.dot ? '' : ' cf-o-nodot'}">${one}</div>` : one}${help}`); }   // a lone tick box follows the form's boxes, never its buttons
   const type = { email: 'email', phone: 'tel', date: 'date', number: 'number' }[fl.type] || 'text';
-  return wrap(`${label}<input class="cf-input" id="${id}" name="${id}" type="${type}" value="${cfEsc(v)}"${ph}${req}${fl.type === 'email' ? ' autocomplete="email"' : fl.type === 'phone' ? ' autocomplete="tel"' : ''}>${help}`);
+  return wrap(`${label}<input class="cf-input" id="${id}" name="${id}" type="${type}" value="${cfEsc(v)}"${type === 'date' && (o.cfForm || {}).pickDate ? ' data-cal="1"' : ''}${ph}${req}${fl.type === 'email' ? ' autocomplete="email"' : fl.type === 'phone' ? ' autocomplete="tel"' : ''}>${help}`);
 }
 const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; opt = Object.assign({}, o, { cfForm: form, cfSteps: cfIsSteps(form, o), cfCols: cfCols(form) }); if (opt.cfCols > 1) { opt.cfEnds = new Set(); cfPages(form).forEach(pg => cfRowEnds(pg, opt.cfCols).forEach(x => opt.cfEnds.add(x))); } if (!o.paged) return (form.fields || []).map(fl => cfFieldHTML(fl, (answers || {})[fl.id], opt)).join('');
   let num = 0; if (cfIsSteps(form, o)) return cfSteps(form).map((sts, i) => `<div class="cf-pg" data-pg="${i}"${i ? ' hidden' : ''}>${sts.map((grp, j) => `<div class="cf-st${!i && !j ? ' cf-in' : ''}" data-st="${j}"${j ? ' hidden' : ''}>${grp.map(fl => cfFieldHTML(Object.assign({}, fl, { width: '' }), (answers || {})[fl.id], Object.assign({}, opt, { cfNum: CF_LAYOUT.includes(fl.type) || fl.type === 'hidden' ? 0 : ++num }))).join('')}</div>`).join('')}</div>`).join('');
@@ -290,6 +291,26 @@ function cfParams(search, extra) {
 
 /* Puts a form on the page. With { shadow: true } it lives in its own box, so its design and custom CSS cannot leak into
    the page around it. onSubmit(answers, honeypot) may return a promise; resolve to { thanks } or throw an Error. */
+/* A small calendar under a date question, for forms with "open a calendar" switched on (form.pickDate). It is our own because a
+   browser will not open its built-in one from inside a frame on another website, which is where most forms live. Typing the date
+   still works. On a phone the phone's own date wheel opens by itself, so nothing is drawn there. */
+const CF_MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], cfPad = n => String(n).padStart(2, '0');
+function cfCalendar(root, moved) {
+  if (root.__cal) return; root.__cal = true; let at = null, box = null, inp = null;
+  const shut = () => { if (box) box.remove(); box = inp = null; moved(); }, val = () => (/^(\d{4})-(\d\d)-(\d\d)$/.exec(inp.value) || []).slice(1).map(Number);
+  const draw = () => {
+    const [y, m] = at, on = val(), now = new Date(), lead = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate(), ys = []; for (let i = Math.min(now.getFullYear(), y); i <= Math.max(now.getFullYear() + 6, y); i++) ys.push(i);
+    box.innerHTML = `<div class="cf-cal-top"><button type="button" data-by="-1" aria-label="Month before">\u2039</button><select aria-label="Month" data-k="m">${CF_MON.map((x, i) => `<option value="${i + 1}"${i + 1 === m ? ' selected' : ''}>${x}</option>`).join('')}</select><select aria-label="Year" data-k="y">${ys.map(x => `<option${x === y ? ' selected' : ''}>${x}</option>`).join('')}</select><button type="button" data-by="1" aria-label="Month after">\u203a</button></div><div class="cf-cal-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<i aria-hidden="true">${x}</i>`).join('')}${'<span></span>'.repeat(lead)}${Array.from({ length: n }, (_, i) => { const d = i + 1, me = on[0] === y && on[1] === m && on[2] === d; return `<button type="button" data-d="${d}" aria-label="${CF_MON[m - 1]} ${d}, ${y}"${me ? ' class="on" aria-pressed="true"' : ''}>${d}</button>`; }).join('')}</div>`; moved();
+  };
+  const open = el => { if (inp === el) return; if (box) box.remove(); inp = el; const v = val(), now = new Date(); at = v.length && v[0] > 1900 ? [v[0], v[1]] : [now.getFullYear(), now.getMonth() + 1]; box = document.createElement('div'); box.className = 'cf-cal'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Calendar'); el.insertAdjacentElement('afterend', box); draw(); };
+  root.addEventListener('click', e => {
+    const t = e.target; if (box && box.contains(t)) { e.preventDefault(); e.stopPropagation(); const b = t.closest('button'); if (!b) return; if (b.dataset.by) { const d = new Date(at[0], at[1] - 1 + Number(b.dataset.by), 1); at = [d.getFullYear(), d.getMonth() + 1]; return draw(); } inp.value = `${at[0]}-${cfPad(at[1])}-${cfPad(Number(b.dataset.d))}`; const el = inp; shut(); ['input', 'change'].forEach(n => el.dispatchEvent(new Event(n, { bubbles: true, composed: true }))); return; }
+    if (t.matches && t.matches('input[data-cal]') && !(window.matchMedia && matchMedia('(pointer: coarse)').matches)) return open(t); if (box && !(t.closest && t.closest('label') && t.closest('label').htmlFor === inp.id)) shut();
+  }, true);
+  root.addEventListener('change', e => { if (box && box.contains(e.target)) { e.stopPropagation(); at[e.target.dataset.k === 'm' ? 1 : 0] = Number(e.target.value); draw(); } }, true);
+  root.addEventListener('input', e => { if (box && box.contains(e.target)) return e.stopPropagation(); if (inp && e.target === inp) { const v = val(); if (v.length && v[0] > 1900) { at = [v[0], v[1]]; draw(); } } }, true);
+  root.addEventListener('keydown', e => { if (box && e.key === 'Escape') { e.stopPropagation(); shut(); } });
+}
 function cfMount(host, form, opt) {
   const o = opt || {}, st = cfStyle(form, o.look);
   const root = o.shadow ? (host.shadowRoot || host.attachShadow({ mode: 'open' })) : host;
@@ -306,7 +327,7 @@ function cfMount(host, form, opt) {
   // have typed so far is saved as a lead. It happens once; the finished form is added to the same lead.
   let earlyP = null; const early = async (a, hp) => { if (!form.early || resume || earlyDone || !o.onSubmit || cfBooking(form, o) === 'middle') return; if (!(form.fields || []).some(fl => (fl.type === 'email' || fl.type === 'phone' || fl.type === 'tel') && a[fl.id])) return; earlyDone = true; try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the form carries on; everything is sent at the end */ } };
   const steps = cfIsSteps(form, o), groups = steps ? cfSteps(form) : null, book = cfBooking(form, o);
-  draw(cfHTML(form, o));
+  draw(cfHTML(form, o)); if (form.pickDate && (!o.pick)) cfCalendar(root, () => { if (o.onDraw) o.onDraw(root); });
   if (root.__cf) root.removeEventListener('submit', root.__cf.submit), root.removeEventListener('click', root.__cf.click), root.removeEventListener('change', root.__cf.change);
   // The calendar is drawn by the page around the form. True once a time is booked, false if they came back to the questions.
   const calendar = async (f, a, back) => { const btn = f && f.querySelector('.cf-btn'); if (btn) btn.disabled = true; try { return (await o.onCalendar(a, { back: !!back })) !== false; } finally { if (btn) btn.disabled = false; } };

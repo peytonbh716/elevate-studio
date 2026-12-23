@@ -73,7 +73,7 @@ function repRefs(leads, yr) {
 }
 ACT['rep.refs'] = d => { V.f.refAll = d.v === 'all'; render(); };
 ACT['ref.open'] = d => { V.lf = Object.assign(LEAD_F0(), { show: 'all', q: d.n }); go('leads'); };
-ACT['ref.blank'] = () => { const ps = S.projects.filter(p => !p.books && isRef(p.source) && !p.referrer).slice(0, 60); openModal('Who referred each one?', `<form data-form="ref.many">${refList()}<div class="stack tight">${ps.map(p => `<label class="row nowrap"><span class="grow"><b>${esc(p.name)}</b><span class="small muted" style="display:block">${esc(p.source)}</span></span><input class="inp" style="max-width:240px" name="r_${p.id}" list="ref-names" maxlength="80" autocomplete="off" aria-label="Who referred ${esc(p.name)}"></label>`).join('')}</div>${foot('Save names')}</form>`, { noFocus: true }); };
+ACT['ref.blank'] = () => { const ps = S.projects.filter(p => !p.books && isRef(p.source) && !p.referrer).slice(0, 60); openModal('Who referred each one?', `<form data-form="ref.many">${refList()}<div class="stack tight">${ps.map(p => `<label class="row nowrap"><span class="grow"><b>${esc(projLabel(p))}</b><span class="small muted" style="display:block">${esc(p.source)}</span></span><input class="inp" style="max-width:240px" name="r_${p.id}" list="ref-names" maxlength="80" autocomplete="off" aria-label="Who referred ${esc(projLabel(p))}"></label>`).join('')}</div>${foot('Save names')}</form>`, { noFocus: true }); };
 FORM['ref.many'] = v => { let n = 0; Object.keys(v).forEach(k => { const p = k.startsWith('r_') && proj(k.slice(2)), x = p && refClean(v[k]); if (x) { p.referrer = x; n++; } }); closeModal(); toast(n ? `${n} saved` : 'Nothing typed'); commit(); };
 
 /* ---------- 3. money by how it was paid ---------- */

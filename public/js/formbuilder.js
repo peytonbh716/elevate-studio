@@ -101,6 +101,7 @@ function fbFieldSettings(fl, i) {
     ${choice || t === 'checkbox' ? fbPrices(fl, p, t) : ''}
     ${choice ? `<div class="stack tight" style="margin-top:10px">${sw('Let them pick more than one', 'multi', t === 'checks')}${t === 'checks' ? '' : sw('Show the choices as a dropdown list', 'drop', t === 'select', 'Good for long lists.')}</div>${t === 'select' ? '' : fbOptOne(fl, i)}` : ''}
     ${q ? `<div style="margin-top:10px">${fbChk(t === 'checkbox' ? 'They must tick this to send the form' : 'Required', p + 'required', fl.required)}</div>` : ''}
+    ${t === 'date' ? `<div style="margin-top:10px">${fbChk('Open a calendar when they click a date box', 'pickDate', FB.pickDate)}<small class="muted" style="display:block;margin:4px 0 0 28px">For every date question on this form. They can still type the date.</small></div>` : ''}
     ${q && cfCols(FB) > 1 ? fbWidthRow(fl, i) : ''}
     ${q ? fbSaveTo(fl, i) : ''}`;
   const more = q ? `<div class="fgrid">${fbIn('Help text under the question', p + 'help', fl.help, { full: 1 })}
