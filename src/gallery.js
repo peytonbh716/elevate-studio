@@ -103,7 +103,8 @@ export function mountGalleries(app, d) {
   app.get('/api/galleries', auth, staff, wrap(async (req, res) => {
     const pid = cut(req.query.project, 60), see = d.seeSet ? await d.seeSet(req) : null, rows = (await q(`select * from galleries where studio_id=$1${pid ? ' and project_id=$2' : ''} order by created_at desc`, pid ? [req.user.studio_id, pid] : [req.user.studio_id])).filter(g => g.project_id !== SOCIAL_BOX && (!see || see.has(g.project_id)));
     const used = Number(((await q('select coalesce(sum(size),0) as n from gallery_items where studio_id=$1 and ready=1', [req.user.studio_id]))[0] || {}).n) || 0;
-    res.json({ storage: true, small: d.big() ? null : { used: await bucket().used(), max: SMALL_MAX, file: SMALL_FILE }, used, galleries: await Promise.all(rows.map(g => outG(g, baseUrl(req)))) });
+    const none = rows.filter(g => !g.cover), first = none.length ? new Map((await q("select gallery_id, min(id) as id from gallery_items where studio_id=$1 and kind='photo' and ready=1 group by gallery_id", [req.user.studio_id])).map(r => [r.gallery_id, r.id])) : new Map();   // a gallery with no cover chosen shows one of its photos
+    res.json({ storage: true, small: d.big() ? null : { used: await bucket().used(), max: SMALL_MAX, file: SMALL_FILE }, used, galleries: await Promise.all(rows.map(async g => Object.assign(await outG(g, baseUrl(req)), { first: g.cover || first.get(g.id) || '' }))) });
   }));
   app.post('/api/galleries', auth, staff, sameSite, wrap(async (req, res) => {
     need(); const b = req.body || {}, pid = cut(b.projectId, 60), name = cut(b.name, 120); if (!pid || name.length < 2) throw new HttpError(400, 'Give the gallery a name.');
@@ -128,7 +129,7 @@ export function mountGalleries(app, d) {
     const ks = Object.keys(set); if (ks.length) await q(`update galleries set ${ks.map((k, i) => `${k}=$${i + 1}`).join(', ')} where id=$${ks.length + 1}`, ks.map(k => set[k]).concat([g.id]));
     res.json(await outG(await mine(req, g.id), baseUrl(req)));
   }));
-  app.get('/api/galleries/:id/items', auth, staff, wrap(async (req, res) => { const g = await mine(req, req.params.id); res.json({ items: (await q('select * from gallery_items where gallery_id=$1 and ready=1 order by pos, created_at', [g.id])).map(outI) }); }));
+  app.get('/api/galleries/:id/items', auth, staff, wrap(async (req, res) => { const g = await mine(req, req.params.id); res.json({ items: (await q('select * from gallery_items where gallery_id=$1 and ready=1 order by pos, created_at', [g.id])).map(r => Object.assign(outI(r), { fav: Number(r.fav) || 0 })) }); }));
   // One picture or film: its details first, then its three sizes one request each (small, screen, original).
   app.post('/api/galleries/:id/items', auth, staff, sameSite, wrap(async (req, res) => {
     need(); const g = await mine(req, req.params.id), b = req.body || {}, n = Number(((await q('select count(*) as n from gallery_items where gallery_id=$1', [g.id]))[0] || {}).n) || 0;
