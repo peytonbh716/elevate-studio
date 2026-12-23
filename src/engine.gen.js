@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.99.3";
+export const VERSION = "3.0.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -300,6 +300,20 @@ const pkg = id => S.packages.find(x => x.id === id) || (/^cx/.test(id || '') ? S
 const pkgLines = k => { const d = String((k && k.desc) || '').trim(); return (/\n/.test(d) ? d.split('\n') : k && k.own ? [d] : d.split(/,\s+/)).map(x => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean); };
 const pkgFlat = k => pkgLines(k).join(', ');
 const coupleName = c => c.partnerName ? `${first(c.name)} & ${first(c.partnerName)}` : c.name;
+/* What a lead or project is called on every screen. A name the owner typed (or that came over from another CRM) is shown as it is.
+   A name Elevate made from the contact is drawn the way the business chose (S.settings.naming), so changing that choice, or fixing a
+   contact's name, changes every card at once and nothing has to be renamed. */
+const NAMINGS = [['', 'The names: Mark & Emily'], ['event', "The names and the event: Mark & Emily's Wedding"], ['person', 'The main contact: Mark Ellis']];
+function projAuto(p, c) {
+  if (p.nameOwn) return false; const low = s => String(s || '').toLowerCase().trim(), t = low(p.type); let n = low(p.name); if (!n) return true; if (t && n.endsWith(' ' + t)) n = n.slice(0, -t.length).trim();
+  const own = new Set((low(c.name) + ' ' + low(c.partnerName) + ' & and').split(/\s+/)); return n.split(/\s+/).every(w => own.has(w));
+}
+function projLabel(p) {
+  if (!p) return ''; const c = contactOf(p), n = String(p.name || '').trim(); if (!c.name || c.name === 'Unknown') return n || 'Unknown'; if (!projAuto(p, c)) return n;
+  const k = S.settings.naming || '', pair = coupleName(c), t = String(p.type || ''); if (k === 'person') return c.name; return k === 'event' && t && t !== 'Event' ? `${pair}'s ${t}` : pair;
+}
+// The contact, when the name on the card is not already theirs (a planner, a parent, a business).
+const projWho = p => { const c = contactOf(p), l = projLabel(p).toLowerCase(); return c.name && c.name !== 'Unknown' && !l.includes(first(c.name).toLowerCase()) ? c.name : ''; };
 const activeProjects = () => S.projects.filter(p => p.status === 'active');
 
 /* ---------- capabilities + storage ---------- */
@@ -1657,7 +1671,21 @@ function addRecording(d) {
   if (!a && at) a = live.filter(x => gap(x) <= 20).sort((x, y) => gap(x) - gap(y))[0];
   if (!a) return { error: 'No call matches that recording. Send the email of the person on the call, or the time it started.' };
   a.recording = { url, title: String(d.title || 'Recording').slice(0, 120), at: nowISO() }; if (/^https:\/\/[^\s"'<>]+$/i.test(String(d.transcript || ''))) a.recording.transcript = String(d.transcript); const p = a.projectId && proj(a.projectId); if (p) log(p, 'appt', `Recording added for ${a.title}`);
-  return { ok: true, apptId: a.id, projectId: a.projectId || '' };
+  return { ok: true, apptId: a.id, projectId: a.projectId || '', url, title: a.title, at: a.start ? new Date(a.start).toISOString() : '' };
+}
+/* Who a call was with. An email on the call that belongs to one of our contacts decides it. Without one, the only call booked
+   within half an hour of that time. Two that fit is not a guess worth making: the call waits in the library to be placed by hand. */
+function callMatch(d) {
+  const at = isoLocal(d.at), gap = a => Math.abs(new Date(a.start) - new Date(at)) / 6e4, live = S.appts.filter(a => a.status !== 'cancelled' && at && gap(a) <= 30);
+  const ids = new Set((d.emails || []).map(contactByEmail).filter(Boolean).map(c => c.id)), theirs = S.projects.filter(p => ids.has(p.contactId)).sort((x, y) => (y.status === 'active') - (x.status === 'active') || String(y.created).localeCompare(String(x.created)));
+  let a = live.filter(x => (x.email && (d.emails || []).includes(String(x.email).toLowerCase())) || (theirs.length && theirs.some(p => p.id === x.projectId))).sort((x, y) => gap(x) - gap(y))[0];
+  if (theirs.length) { const p = a && a.projectId && proj(a.projectId) ? proj(a.projectId) : theirs[0]; return { projectId: p.id, apptId: a ? a.id : '' }; }
+  if (!a && live.length === 1) a = live[0]; return { projectId: a && a.projectId && proj(a.projectId) ? a.projectId : '', apptId: a ? a.id : '' };
+}
+// A call in the library was put on someone, or taken away again. The appointment remembers which call it was.
+function callAdded(d) {
+  if (d.gone) { S.appts.forEach(a => { if (a.callId === d.gone) delete a.callId; }); return { ok: true }; }
+  const a = d.apptId && S.appts.find(x => x.id === d.apptId), p = d.projectId && proj(d.projectId); if (a) a.callId = d.id; if (p) log(p, 'call', `Call recording: ${String(d.title || 'Call').slice(0, 120)}`); return { ok: true };
 }
 
 /* ---------- wedding-day timeline ---------- */
@@ -2625,7 +2653,7 @@ function pubTags() {
 const formStyleNow = f => { const st = brandForm(); Object.keys(f.style || {}).forEach(k => { if (f.style[k] !== '' && f.style[k] != null) st[k] = f.style[k]; }); return st; };
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null; const fst = formStyleNow(f);
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
     cur: moneySign(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => ({ priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
@@ -3539,7 +3567,7 @@ function composioEvent(a) {
     const tr = files.find(f => /transcript/i.test(String(f.file_type || '') + String(f.recording_type || ''))), vid = files.find(f => /mp4/i.test(String(f.file_type || ''))) || files[0] || {};
     const url = https(digFor(d, ['share_url'])) || https(vid.play_url) || https(digFor(d, ['play_url', 'recording_play_url'])), transcript = tr ? https(tr.play_url) || https(tr.download_url) : '';
     if (!url) return { ignored: 'no link in the event' };
-    return addRecording({ url: str(url, 1000), transcript: str(transcript, 1000), title: str(digFor(d, ['topic', 'title']), 120) || 'Zoom recording', start: digFor(d, ['start_time', 'recording_start']), email: '' });
+    const rec = { url: str(url, 1000), title: str(digFor(d, ['topic', 'title']), 120) || 'Zoom recording', start: digFor(d, ['start_time', 'recording_start']) }; return Object.assign({ url: rec.url, title: rec.title, at: rec.start }, addRecording(Object.assign({ transcript: str(transcript, 1000), email: '' }, rec)));
   }
   return { ignored: true };
 }
@@ -3557,6 +3585,7 @@ function composioEvent(a) {
     "(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))": function (a) { return ((p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))); },
     "(p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))": function (a) { return ((p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))); },
     "({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })": function (a) { return (({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })); },
+    "({ name: S.settings.studio.name })": function (a) { return (({ name: S.settings.studio.name })); },
     "({ name: S.settings.studio.name, email: S.settings.studio.email })": function (a) { return (({ name: S.settings.studio.name, email: S.settings.studio.email })); },
     "({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })": function (a) { return (({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })); },
     "S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))": function (a) { return (S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))); },
@@ -3577,6 +3606,8 @@ function composioEvent(a) {
     "bookPlan(a)": function (a) { return (bookPlan(a)); },
     "bookSlice(a.c, a.type, a.change)": function (a) { return (bookSlice(a.c, a.type, a.change)); },
     "calendlyEvent(a)": function (a) { return (calendlyEvent(a)); },
+    "callAdded(a)": function (a) { return (callAdded(a)); },
+    "callMatch(a)": function (a) { return (callMatch(a)); },
     "campaignAgain(a)": function (a) { return (campaignAgain(a)); },
     "campaignBatch(a)": function (a) { return (campaignBatch(a)); },
     "campaignMark(a)": function (a) { return (campaignMark(a)); },

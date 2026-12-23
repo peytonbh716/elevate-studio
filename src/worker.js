@@ -14,6 +14,8 @@ import { BLOG_SQL } from './blog.js';
 import { SOCIAL_SQL, dig, listIn } from './social.js';
 import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
+import { mountNotes, NOTES_SQL } from './notes.js';
+import { mountCalls, CALLS_SQL } from './calls.js';
 
 let VARS = {};                                     // settings and bindings Cloudflare hands to each request
 const als = new AsyncLocalStorage();               // lets background work outlive the response that started it
@@ -122,7 +124,9 @@ const MIGRATIONS = [
   // 2.93.0: blog posts made from a gallery
   { v: 20, sql: BLOG_SQL },
   // 2.94.0: the social calendar
-  { v: 21, sql: SOCIAL_SQL }
+  { v: 21, sql: SOCIAL_SQL },
+  // 3.0.0: long notes on a project, and the call library
+  { v: 22, sql: NOTES_SQL.concat(CALLS_SQL) }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -247,7 +251,7 @@ async function studioCfg(studioId, have) {
     calendly: !!s.calendly_key, calendlyKey: s.calendly_key || '', calendlyToken: s.calendly_token || '', calendlyHook: s.calendly_hook || '',
     twilioSid: s.twilio_sid || '', twilioToken: s.twilio_token || '', twilioFrom: s.twilio_from || '', twilioWa: s.twilio_wa || '', twilio: !!(s.twilio_sid && s.twilio_token && s.twilio_from), hubLogins: s.hub_logins || '',
     metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '',
-    formHook: s.form_hook || '',
+    formHook: s.form_hook || '', grain: s.grain || '',
     manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook), igdm: s.ig_inbox === '1' && !!s.composio_key && !(s.manychat_key && s.manychat_hook), igSeen: s.ig_seen || '',
     socIgId: s.soc_ig_id || '', socIgName: s.soc_ig_name || '', socFbId: s.soc_fb_id || '', socFbName: s.soc_fb_name || '',
     cfToken: s.cf_token || '', cfAccount: s.cf_account || '', registrar: !!(s.cf_token && s.cf_account),
@@ -817,7 +821,7 @@ app.use((req, res, next) => {
   // The app (/app, behind the login) may ask for them, to record a voice or video message for a text; the browser still asks
   // the person first. Forms, the booking page, portals and every other page stay shut. Pages that must not sit inside another site say so twice, for old browsers too.
   const rec = req.path === '/app' ? 'self' : '';
-  res.set('Permissions-Policy', `camera=(${rec}), microphone=(${rec}), geolocation=(), usb=(), interest-cohort=()`);
+  res.set('Permissions-Policy', `camera=(${rec}), microphone=(${rec}), display-capture=(${rec}), geolocation=(), usb=(), interest-cohort=()`);
   if (!framed && !bookPage) res.set({ 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin' });
   // Answers that carry studio or client data are never kept by a browser or a shared computer.
   if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
@@ -904,7 +908,7 @@ app.post('/api/in/composio/:studio', limit('cmpin', 240, 6e4), raw({ limit: 5e5 
   const m = (ev && ev.metadata) || {}; if (ev.type !== 'composio.trigger.message' || m.user_id !== composioUser(sid)) return res.json({ received: true, ignored: true });
   const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'sent') on conflict do nothing returning id", [sid, 'cmp:' + sha(id).slice(0, 40)]); if (!mine) return res.json({ received: true, repeat: true });   // the same delivery twice is one event
   const slug = String(m.trigger_slug || ''); if (!(slug === 'ZOOM_NEW_CLOUD_RECORDING_TRIGGER' && cfg.composioZoom)) return res.json({ received: true, ignored: true });   // only what the owner switched on
-  const r = await withStudio(sid, baseUrl(req), api => api.call('composioEvent(a)', { slug, data: ev.data || {} })); res.json({ received: true, result: r.out });
+  const r = await withStudio(sid, baseUrl(req), api => api.call('composioEvent(a)', { slug, data: ev.data || {} })); if (r.out && r.out.url) await CALLS.add(sid, baseUrl(req), { title: r.out.title, at: r.out.at, url: r.out.url, projectId: r.out.projectId, apptId: r.out.apptId, source: 'Zoom', ext: 'link:' + sha(r.out.url).slice(0, 40) }).catch(e => console.error('zoom call', e.message)); res.json({ received: true, result: r.out });
 }));
 app.use(json({ limit: 6e6 }));
 
@@ -1699,17 +1703,24 @@ const FILE_MAX = 10e6, FILE_CHUNK = 9e5, FILE_QUOTA = 400e6;
 const fileName = s => String(s || '').replace(/[\x00-\x1f"\\/<>:|?*]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 const fileOut = r => ({ id: r.id, projectId: r.project_id, name: r.name, size: r.size, url: r.url || '', shared: !!r.shared, at: r.created_at });
 const filesOf = async (studio, project, sharedOnly) => (await q(`select id, project_id, name, size, url, shared, created_at from files where studio_id=$1 and project_id=$2${sharedOnly ? ' and shared=1' : ''} order by created_at desc`, [studio, project])).map(fileOut);
-async function sendFile(res, studio, id, project, given) {
+/* Opening a file inside the CRM still never shows it as a page: pictures, sound and video are named as what they are, so the browser
+   can draw or play them, and everything (PDF and Word too) keeps the attachment header. The app reads those and draws them itself. */
+const SEE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' };
+async function sendFile(res, studio, id, project, given, req) {
   const f = (await q('select id, project_id, name, url, shared from files where id=$1 and studio_id=$2', [id, studio]))[0];
   if (!f || f.url || (project && (f.project_id !== project || !f.shared) && !(f.project_id === 'guides' && (given || []).includes(f.id)))) throw new HttpError(404, 'That file is not available.');
   const parts = await q('select data from file_chunks where file_id=$1 order by n', [f.id]);
   const bytes = Buffer.concat(parts.map(p => Buffer.from(p.data instanceof ArrayBuffer ? new Uint8Array(p.data) : p.data)));
-  res.set({ 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store' }).sendBytes(bytes);
+  res.set({ 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store' });
+  const type = req && req.query.see === '1' ? SEE_TYPES[(/\.([a-z0-9]+)$/i.exec(f.name) || [])[1]?.toLowerCase()] : ''; if (!type) return res.sendBytes(bytes);
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.get('range') || ''); res.set('Accept-Ranges', 'bytes'); if (!m || (!m[1] && !m[2]) || !bytes.length) return res.sendBytes(bytes, type);   // Safari plays a video only in ranges
+  let a = m[1] ? Number(m[1]) : Math.max(0, bytes.length - Number(m[2])), z = m[1] && m[2] ? Math.min(Number(m[2]), bytes.length - 1) : bytes.length - 1; if (a > z || a >= bytes.length) { a = 0; z = bytes.length - 1; }
+  res.status(206).set('Content-Range', `bytes ${a}-${z}/${bytes.length}`).sendBytes(bytes.subarray(a, z + 1), type);
 }
 // A login limited to its own leads reaches only the files of those leads (seeGate).
 const fileGate = async (req, id) => { const acc = await accessOf(req); if (!acc || !acc.own) return; const f = (await q('select project_id from files where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id); };
 app.get('/api/files', auth, staff, wrap(async (req, res) => { await seeGate(req, req.query.project); res.json({ files: await filesOf(req.user.studio_id, String(req.query.project || '')) }); }));
-app.get('/api/files/:id', auth, staff, wrap(async (req, res) => { await fileGate(req, req.params.id); return sendFile(res, req.user.studio_id, req.params.id); }));
+app.get('/api/files/:id', auth, staff, wrap(async (req, res) => { await fileGate(req, req.params.id); return sendFile(res, req.user.studio_id, req.params.id, null, null, req); }));
 app.post('/api/files', auth, staff, sameSite, raw({ limit: FILE_MAX }), wrap(async (req, res) => {
   const studio = req.user.studio_id, project = String(req.query.project || '').slice(0, 60), name = fileName(req.query.name), buf = req.body;
   if (!project || !name || !buf || !buf.length) throw new HttpError(400, 'Choose a file to upload.'); await seeGate(req, project);
@@ -1733,7 +1744,7 @@ app.post('/api/files/:id/share', auth, staff, sameSite, wrap(async (req, res) =>
 app.delete('/api/files/project/:pid', auth, staff, sameSite, wrap(async (req, res) => {
   const sid = req.user.studio_id, pid = String(req.params.pid).slice(0, 60); await seeGate(req, pid, true);
   await q('delete from file_chunks where file_id in (select id from files where studio_id=$1 and project_id=$2)', [sid, pid]); await q('delete from files where studio_id=$1 and project_id=$2', [sid, pid]);
-  await q('delete from autopay where studio_id=$1 and project_id=$2', [sid, pid]); res.json({ ok: true });
+  await q('delete from autopay where studio_id=$1 and project_id=$2', [sid, pid]); await NOTES.purge(sid, pid); await CALLS.purge(sid, pid); res.json({ ok: true });
 }));
 app.delete('/api/files/:id', auth, staff, sameSite, wrap(async (req, res) => {
   const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id);
@@ -2165,9 +2176,9 @@ let latestMem = null, latestMemAt = 0;
 async function latestKnown() { if (Date.now() - latestMemAt > 10 * 6e4) { try { latestMem = JSON.parse((await getMeta('latest')) || 'null'); } catch (e) { latestMem = null; } latestMemAt = Date.now(); } return latestMem; }
 // How updates reach this copy. `copy` is true for a GitHub copy that Cloudflare builds (the one-click install); `on` says
 // its nightly update job is in place. The job's text goes to the owner's Status page only while it is still missing.
-const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), flow: String(b.flow || '').slice(0, 6000), cfg: b.cfg === 'wrangler.json' ? 'wrangler.json' : 'wrangler.jsonc', store: String(b.store || '').slice(0, 7000) }; })();
+const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), flow: String(b.flow || '').slice(0, 6000), cfg: b.cfg === 'wrangler.json' ? 'wrangler.json' : 'wrangler.jsonc', store: String(b.store || '').slice(0, 7000), ai: String(b.ai || '').slice(0, 7000) }; })();
 // How this copy switches on photo storage: through its own GitHub copy when it was installed with the button, else with Claude in its folder.
-app.get('/api/galleries-setup', auth, owner, wrap(async (req, res) => res.json({ on: !!VARS.GALLERY, ci: GIT.ci, repo: GIT.repo, branch: GIT.branch, cfg: GIT.cfg, text: GIT.ci ? GIT.store : '' })));
+app.get('/api/galleries-setup', auth, owner, wrap(async (req, res) => res.json({ on: !!VARS.GALLERY, ci: GIT.ci, repo: GIT.repo, branch: GIT.branch, cfg: GIT.cfg, text: GIT.ci ? GIT.store : '', ears: !!VARS.AI, aiText: GIT.ci ? GIT.ai : '' })));
 async function updateFor() { const l = await latestKnown(); return l && newer(l.version, VERSION) ? { version: l.version, notes: l.notes, url: l.url, date: l.date } : null; }
 async function checkUpdate() {
   const url = String(VARS.UPDATE_URL || '').trim(); if (!/^https:\/\//.test(url) && !(VARS.ALLOW_PRIVATE_HOOKS === '1' && /^http:\/\//.test(url))) return null;
@@ -2370,7 +2381,12 @@ const apiAuth = wrap(async (req, res, next) => {
 });
 app.post('/api/v1/bookings', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => { const r = await withStudio(req.studioId, baseUrl(req), api => api.call('apiBooking(a)', req.body || {})); if (r.out.error) throw new HttpError(400, r.out.error); res.status(201).json(r.out); }));
 app.post('/api/v1/bookings/cancel', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => { const r = await withStudio(req.studioId, baseUrl(req), api => api.call('externalCancel({ key: str(a.key, 300), rescheduled: !!a.rescheduled })', req.body || {})); res.json(r.out); }));
-app.post('/api/v1/recordings', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => { const r = await withStudio(req.studioId, baseUrl(req), api => api.call('apiRecording(a)', req.body || {})); if (r.out.error) throw new HttpError(400, r.out.error); res.status(201).json(r.out); }));
+app.post('/api/v1/recordings', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => {
+  const b = req.body || {}, r = await withStudio(req.studioId, baseUrl(req), api => api.call('apiRecording(a)', b)), url = String(b.url || b.share_url || b.link || ''), words = typeof b.text === 'string' ? b.text.slice(0, 500000).split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => { const m = /^([^:]{2,40}):\s+(.+)$/.exec(x); return m ? [0, m[1], m[2]] : [0, '', x]; }) : []; if (r.out.error && !words.length) throw new HttpError(400, r.out.error);
+  // Every recording another tool sends is in the call library too, with its words when they came along ("text").
+  const c = await CALLS.add(req.studioId, baseUrl(req), { title: b.title || b.topic || b.name || 'Call', at: b.start || b.start_time, url, lines: words, emails: [b.email], projectId: r.out.projectId || '', apptId: r.out.apptId || '', source: 'Another app', ext: url ? 'link:' + sha(url).slice(0, 40) : '' });
+  res.status(201).json(Object.assign({}, r.out.error ? { ok: true, projectId: c.call.project_id } : r.out, { callId: c.call.id }));
+}));
 app.post('/api/v1/leads', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => { const r = await withStudio(req.studioId, baseUrl(req), api => api.call('apiLead(a)', req.body || {})); if (r.out.error) throw new HttpError(400, r.out.error); res.status(201).json(r.out); }));
 app.get('/api/v1/:kind(contacts|projects|payments)', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => { const r = await withStudio(req.studioId, baseUrl(req), api => api.call('apiList(a)', req.params.kind)); res.json(r.out); }));
 app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => res.json((await q('select name, slug from studios where id=$1', [req.studioId]))[0])));
@@ -2394,6 +2410,11 @@ const GALS = mountGalleries(app, { bg, social: { cfg: studioCfg, run: composioAs
   sendLink: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryEmail(a)', d))).out,
   selection: async (sid, base, d) => (await withStudio(sid, base, api => api.call('gallerySelection(a)', d))).out,
   proofed: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryProof(a)', d))).out });
+const storeNow = () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; };
+const NOTES = mountNotes(app, { q, auth, staff, sameSite, limit, wrap, HttpError, rid, seeGate, projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out });
+const CALLS = mountCalls(app, { q, auth, staff, owner, sameSite, limit, raw, wrap, HttpError, baseUrl, page, rid, access: accessOf, seeSet, tokenOk, studioOfToken, cfgOf: studioCfg, keep: putSecret, aiWrite, vars: () => VARS, big: () => VARS.GALLERY || null, bucket: storeNow,
+  match: async (sid, a) => (await withStudio(sid, null, api => api.call('callMatch(a)', a))).out, added: async (sid, base, a) => (await withStudio(sid, base, api => api.call('callAdded(a)', a))).out, face: async sid => (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name })'))).out,
+  composio: { run: composioAsk, accounts: composioOn, needs: async (cfg, tool) => { try { return ((await composioReq(cfg.composioKey, 'GET', '/tools/' + tool)).input_parameters || {}).required || []; } catch (e) { throw composioSay(e); } } } });
 // A wrong or old link gets a plain, readable page instead of one line of raw text. No scripts and nothing about the studio.
 const NOT_FOUND = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/css/app.css"><title>Page not found</title></head><body class="public"><main class="vendor"><div class="card"><h1 class="nf-h">This page was not found</h1><p class="muted">The link may be old or mistyped. Check it and try again, or ask the studio for a new one.</p></div></main></body></html>';
 app.use((req, res) => (req.path.startsWith('/api/') ? res.status(404).json({ error: 'Not found.' }) : res.status(404).type('html').send(NOT_FOUND)));
