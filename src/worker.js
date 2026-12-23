@@ -11,6 +11,7 @@ import { parseIcs } from './ics.js';
 import { brandFrom, siteFacts, sitePages, slimPage, textLines, cleanLines } from './brand.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5, GALLERY_SQL6, smallStore, bothStores } from './gallery.js';
 import { BLOG_SQL } from './blog.js';
+import { SOCIAL_SQL, dig, listIn } from './social.js';
 import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
 
@@ -119,7 +120,9 @@ const MIGRATIONS = [
   // 2.91.0: how many still frames of a film are kept, for gallery designs
   { v: 19, sql: ['select 1'], columns: [['gallery_items', 'stills', 'integer not null default 0']] },
   // 2.93.0: blog posts made from a gallery
-  { v: 20, sql: BLOG_SQL }
+  { v: 20, sql: BLOG_SQL },
+  // 2.94.0: the social calendar
+  { v: 21, sql: SOCIAL_SQL }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -245,7 +248,8 @@ async function studioCfg(studioId, have) {
     twilioSid: s.twilio_sid || '', twilioToken: s.twilio_token || '', twilioFrom: s.twilio_from || '', twilioWa: s.twilio_wa || '', twilio: !!(s.twilio_sid && s.twilio_token && s.twilio_from), hubLogins: s.hub_logins || '',
     metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '',
     formHook: s.form_hook || '',
-    manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook),
+    manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook), igdm: s.ig_inbox === '1' && !!s.composio_key && !(s.manychat_key && s.manychat_hook), igSeen: s.ig_seen || '',
+    socIgId: s.soc_ig_id || '', socIgName: s.soc_ig_name || '', socFbId: s.soc_fb_id || '', socFbName: s.soc_fb_name || '',
     cfToken: s.cf_token || '', cfAccount: s.cf_account || '', registrar: !!(s.cf_token && s.cf_account),
     sendblueKey: s.sendblue_key || '', sendblueSecret: s.sendblue_secret || '', sendblueFrom: s.sendblue_from || '', sendblueHook: s.sendblue_hook || '', sendblue: !!(s.sendblue_key && s.sendblue_secret && s.sendblue_from),
     hostIcs: Object.keys(s).filter(k => k.startsWith('hics_') && s[k]).reduce((o, k) => (o[k.slice(5)] = s[k], o), {}),
@@ -550,7 +554,11 @@ async function deliverDms(api) {
   const list = api.call('dmsOut()'); if (!list.length) return; const sid = api.studio.id;
   for (const t of list) {
     let r;
-    if (!api.cfg.manychat) r = { status: 'failed', error: 'Instagram is not connected. Connect ManyChat under Setup, Integrations.' };
+    if (api.cfg.igdm) {
+      const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, 'igm:' + t.id]); if (!mine) continue;
+      const x = await composioAsk(api.cfg, sid, 'INSTAGRAM_SEND_TEXT_MESSAGE', { recipient_id: t.sub, text: t.body }, 20000); r = x.ok ? { status: 'sent', error: '', mid: dig(x.data, ['message_id', 'mid']) } : { status: 'failed', error: x.lost ? 'Instagram did not answer. Check the chat in the Instagram app before sending again.' : /2534022|24.?hour|window|outside/i.test(x.error) ? 'Instagram only allows a reply within 24 hours of their last message.' : x.error };
+      await q('update sent set status=$1, error=$2 where studio_id=$3 and id=$4', [r.status, r.error, sid, 'igm:' + t.id]);
+    } else if (!api.cfg.manychat) r = { status: 'failed', error: 'Instagram is not connected. Connect it under Setup, Integrations.' };
     else {
       const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, 'igm:' + t.id]); if (!mine) continue;   // another run has this one
       try {
@@ -1110,7 +1118,7 @@ async function mePayload(req, cfgHave, have) {
   const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]];
   if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]]);
   const [[studio], brands, secretRows, team, hooks, keys, hookLog] = have || await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
-  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
+  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, igdm: cfg.igdm, igName: cfg.socIgName, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.composioZoom, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
   // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
   me.people = (team || []).map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], owner: u.role === 'owner' }));
@@ -1907,8 +1915,8 @@ app.post('/mcp', limit('mcp', 240, 6e4), wrap(async (req, res) => {
    keeps only the Composio key, locked like every other key. What leaves the CRM is exactly what the owner typed into a step. */
 const composioUrl = () => VARS.COMPOSIO_API_URL || 'https://backend.composio.dev/api/v3.1';
 const composioUser = sid => 'elevate-' + sid;
-async function composioReq(key, method, path, body) {
-  const r = await fetch(composioUrl() + path, { method, headers: { 'x-api-key': key, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000) });
+async function composioReq(key, method, path, body, ms) {
+  const r = await fetch(composioUrl() + path, { method, headers: { 'x-api-key': key, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms || 12000) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(String((j.error && (j.error.message || j.error.suggested_fix)) || j.message || 'Composio said no.').slice(0, 200)), { code: r.status }); return j;
 }
 const composioSay = e => new HttpError(400, e.code === 401 ? 'Composio did not accept that key. It has to be a project API key: in Composio choose Platform, open your project, then API Keys. The key on the "Sessions & API Key" page (it starts with ck_) is a different kind and does not work here.' : e.code === 402 ? 'Your Composio plan has run out of calls. Check your Composio account.' : e.code === 429 ? 'Composio is busy. Try again in a minute.' : 'Composio: ' + String(e.message || 'could not be reached').slice(0, 160));
@@ -1922,6 +1930,43 @@ async function composioRun(sid, cfg, d) {
   try { const body = { user_id: composioUser(sid), arguments: args }; if (/^[\w-]{4,80}$/.test(String(d.account || ''))) body.connected_account_id = d.account; const r = await composioReq(cfg.composioKey, 'POST', '/tools/execute/' + encodeURIComponent(d.tool), body); return r.successful ? { ok: true } : { ok: false, error: String(r.error || 'The app refused it.').slice(0, 200) }; }
   catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
+// One action in one app, with its answer. "lost" means nothing came back, so it is not known whether it happened.
+async function composioAsk(cfg, sid, tool, args, ms) {
+  if (!cfg.composioKey) return { ok: false, error: 'Composio is not connected.' };
+  try { const r = await composioReq(cfg.composioKey, 'POST', '/tools/execute/' + tool, { user_id: composioUser(sid), arguments: args }, ms); return r.successful ? { ok: true, data: r.data } : { ok: false, error: String((r.error && (r.error.message || r.error)) || (typeof r.data === 'string' ? r.data : dig(r.data, ['message', 'error_user_msg'])) || 'The app refused it.').slice(0, 300) }; }
+  catch (e) { return e.code ? { ok: false, error: composioSay(e).message, lost: e.code >= 500 } : { ok: false, lost: true, error: 'No answer came back.' }; }
+}
+async function composioOn(cfg, sid) { let a; try { a = await composioReq(cfg.composioKey, 'GET', '/connected_accounts?limit=200&user_ids=' + encodeURIComponent(composioUser(sid))); } catch (e) { throw composioSay(e); } const on = {}; for (const x of a.items || []) if (x.status === 'ACTIVE' && !x.is_disabled) on[String((x.toolkit || {}).slug || '').toLowerCase()] = String(x.id); return on; }
+/* ---------- Instagram messages through Composio, for a studio without ManyChat ----------
+   Composio has no "new message" event for Instagram, so the CRM asks. It asks only while someone has the inbox open (the page calls this every
+   few seconds; dmWatch in public/js/extra.js) and never by itself. One question brings back the newest conversations; only the ones that changed
+   since last time are looked at. ManyChat and this are never on together. */
+const dmAsked = new Map(), dmPlain = new Set();
+async function dmPull(sid, cfg) {
+  if (Date.now() - (dmAsked.get(sid) || 0) < (Number(VARS.DM_GAP_MS) || 7000)) return { n: 0, soon: true }; dmAsked.set(sid, Date.now());   // two people with the inbox open ask once between them
+  const deep = 'id,updated_time,participants,messages.limit(10){id,created_time,from,to,message,attachments}', ask = f => composioAsk(cfg, sid, 'INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 15, fields: f }, 20000);
+  let r = await ask(dmPlain.has(sid) ? 'id,updated_time,participants' : deep); if (!r.ok && !r.lost && !dmPlain.has(sid) && /field|param|syntax|invalid/i.test(r.error)) { dmPlain.add(sid); r = await ask('id,updated_time,participants'); } if (!r.ok) throw new HttpError(400, r.error);
+  const first = !cfg.igSeen, seen = cfg.igSeen || '', low = v => String(v || '').toLowerCase(), t = v => { const x = Date.parse(String(v || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')); return Number.isFinite(x) ? new Date(x).toISOString() : ''; }, me = x => !!x && (String(x.id) === cfg.socIgId || (!!cfg.socIgName && low(x.username) === low(cfg.socIgName)));
+  const convs = (listIn(r.data) || []).filter(c => c && c.id).map(c => ({ id: String(c.id), at: t(c.updated_time), who: (listIn(c.participants) || []).find(x => !me(x)) || null, msgs: c.messages ? listIn(c.messages) : null })), fresh = convs.filter(c => !c.at || c.at > seen).slice(0, first ? 15 : 8), list = []; let news = seen;
+  for (const c of fresh) {
+    let ms = c.msgs; if (!ms) { const x = await composioAsk(cfg, sid, 'INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 10, fields: 'id,created_time,from,to,message,attachments' }, 15000); if (!x.ok) continue; ms = listIn(x.data) || []; }
+    const them = c.who || ms.map(m => m.from).find(x => x && !me(x)) || ms.flatMap(m => listIn(m.to) || []).find(x => x && !me(x)); if (!them || !them.id) continue;
+    for (const m of ms) if (m && m.id) list.push({ mid: String(m.id).slice(0, 300), sub: String(them.id), user: them.username || '', name: them.name || '', dir: me(m.from) ? 'out' : 'in', body: String(m.message || '').trim() || 'Sent something that only shows in the Instagram app.', ts: t(m.created_time) || new Date().toISOString() });
+    if (c.at > news) news = c.at;
+  }
+  let n = 0; if (list.length) n = Number((await withStudio(sid, null, api => api.call('dmSync(a)', { list: list.sort((a, b) => (a.ts < b.ts ? -1 : 1)), first }))).out) || 0;
+  if (news && news !== seen) await putSecret(sid, 'ig_seen', news); else if (first) await putSecret(sid, 'ig_seen', new Date().toISOString()); return { n };
+}
+app.post('/api/dm/check', auth, staff, sameSite, limit('dmck', 40, 6e4), wrap(async (req, res) => {
+  const acc = await accessOf(req); if (acc && (acc.own || !acc.pages.includes('messages'))) return res.json({ n: 0, off: true }); const cfg = await studioCfg(req.user.studio_id); if (!cfg.igdm) return res.json({ n: 0, off: true }); res.json(await dmPull(req.user.studio_id, cfg));
+}));
+// Turning it on: signed in to Instagram at Composio, and ManyChat not in use.
+app.post('/api/connect/igdm', auth, owner, sameSite, limit('connect', 30, 36e5), wrap(async (req, res) => {
+  const sid = req.user.studio_id; if (!(req.body || {}).on) { await putSecret(sid, 'ig_inbox', ''); return res.json(await mePayload(req)); }
+  const c = await needComposio(req); if (c.manychat) throw new HttpError(400, 'Your messages come in through ManyChat. Disconnect ManyChat first.'); if (!(await composioOn(c, sid)).instagram) throw new HttpError(400, 'Sign in to Instagram first: press Connect Instagram.');
+  const r = await composioAsk(c, sid, 'INSTAGRAM_GET_USER_INFO', { fields: 'id,username,name,account_type' }), id = r.ok ? dig(r.data, ['id', 'user_id']) : ''; if (!id) throw new HttpError(400, 'Instagram: ' + (r.error || 'your account could not be read. It has to be a Business or Creator account.'));
+  await putSecret(sid, 'soc_ig_id', id); await putSecret(sid, 'soc_ig_name', dig(r.data, ['username']).slice(0, 60)); await putSecret(sid, 'ig_inbox', '1'); await putSecret(sid, 'ig_seen', ''); dmAsked.delete(sid); res.json(await mePayload(req));
+}));
 app.post('/api/connect/composio', auth, owner, sameSite, limit('cmpkey', 20, 6e5), wrap(async (req, res) => {
   // Composio's own page copies the key as a whole line for a settings file (COMPOSIO_API_KEY=...). The name in front and any quotes are taken off.
   const sid = req.user.studio_id, key = String((req.body || {}).key || '').trim().replace(/^(export\s+)?[A-Z_]*API_KEY\s*=\s*/i, '').replace(/^["'`]+|["'`;]+$/g, '').trim(), base = baseUrl(req); if (key.length < 12 || key.length > 300 || /\s/.test(key)) throw new HttpError(400, 'Paste your Composio API key.');
@@ -1938,7 +1983,7 @@ app.post('/api/connect/composio', auth, owner, sameSite, limit('cmpkey', 20, 6e5
 app.delete('/api/connect/composio', auth, owner, sameSite, wrap(async (req, res) => {
   const sid = req.user.studio_id, c = await studioCfg(sid); if (c.composioKey && c.composioWhId && slugOk(c.composioWhId)) await composioReq(c.composioKey, 'DELETE', '/webhook_subscriptions/' + c.composioWhId).catch(() => { });
   if (c.composioKey && c.composioZoom && slugOk(c.composioZoom) && c.composioZoom !== 'on') await composioReq(c.composioKey, 'DELETE', '/trigger_instances/manage/' + c.composioZoom).catch(() => { });
-  for (const k of ['composio_key', 'composio_wh', 'composio_whid', 'composio_zoom']) await putSecret(sid, k, ''); res.json(await mePayload(req));
+  for (const k of ['composio_key', 'composio_wh', 'composio_whid', 'composio_zoom', 'ig_inbox', 'ig_seen', 'soc_ig_id', 'soc_ig_name', 'soc_fb_id', 'soc_fb_name']) await putSecret(sid, k, ''); res.json(await mePayload(req));
 }));
 // The apps Composio offers, with which ones this studio has signed in to. Names and logos only.
 app.get('/api/composio/apps', auth, owner, limit('cmp', 120, 6e4), wrap(async (req, res) => {
@@ -1962,7 +2007,7 @@ app.delete('/api/connect/outlook', auth, owner, sameSite, wrap(async (req, res) 
 // Sends the owner to Composio's own page to sign in to one app. Elevate never sees that login.
 app.post('/api/composio/link', auth, owner, sameSite, limit('cmp', 120, 6e4), wrap(async (req, res) => {
   const c = await needComposio(req), kit = String((req.body || {}).app || ''); if (!slugOk(kit)) throw new HttpError(400, 'Pick an app.');
-  let link; try { const s = await composioReq(c.composioKey, 'POST', '/tool_router/session', { user_id: composioUser(req.user.studio_id) }); link = await composioReq(c.composioKey, 'POST', '/tool_router/session/' + encodeURIComponent(s.session_id || s.id) + '/link', { toolkit: kit, callback_url: baseUrl(req) + '/app#connections' }); } catch (e) { throw composioSay(e); }
+  let link; try { const s = await composioReq(c.composioKey, 'POST', '/tool_router/session', { user_id: composioUser(req.user.studio_id) }); link = await composioReq(c.composioKey, 'POST', '/tool_router/session/' + encodeURIComponent(s.session_id || s.id) + '/link', { toolkit: kit, callback_url: baseUrl(req) + ((req.body || {}).back === 'social' ? '/app#social' : '/app#connections') }); } catch (e) { throw composioSay(e); }
   const to = String(link.redirect_url || ''); let ok = false; try { const h = new URL(to); ok = (h.protocol === 'https:' && /(^|\.)composio\.dev$/.test(h.hostname)) || (!!VARS.COMPOSIO_API_URL && h.hostname === 'localhost'); } catch (e) { ok = false; }
   if (!ok) throw new HttpError(400, 'Composio did not give a sign-in page for that app. It may need its own setup in Composio first.'); res.json({ to });
 }));
@@ -2282,7 +2327,10 @@ app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => 
 
 /* ---------- galleries (src/gallery.js). The storage bucket is optional: without it the rest of the CRM is unchanged. ---------- */
 mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft) => (await withStudio(sid, base, draft ? api => api.call('siteData(true)') : api => api.call('siteData()'))).out });
-mountGalleries(app, { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, big: () => VARS.GALLERY || null, bucket: () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; },
+const GALS = mountGalleries(app, { bg, social: { cfg: studioCfg, run: composioAsk, accounts: composioOn, keep: putSecret, access: accessOf, base: async () => (await getMeta('base_url')) || '', get wait() { return Number(VARS.SOCIAL_WAIT_MS) || 6000; }, get always() { return VARS.UPDATE_EVERY_RUN === '1'; },
+    // A note for one person: their own phone first, then everyone who runs the studio, then an email to the studio.
+    notify: async (sid, who, note) => { const cfg = await studioCfg(sid), all = await q("select p.id, p.endpoint, p.p256dh, p.auth, p.user_id from push_subs p join memberships m on m.user_id = p.user_id and m.studio_id = p.studio_id where p.studio_id=$1 and m.role <> 'crew' order by p.at desc limit 20", [sid]), mine = all.filter(s => s.user_id === who); let v = null; try { v = JSON.parse(cfg.vapid); } catch (e) { v = null; }
+      if (v && all.length && (await pushTo(v, mine.length ? mine : all, note)).ok) return; if (!cfg.email) return; const st = (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'))).out, base = (await getMeta('base_url')) || ''; await sendAlerts(cfg, st, [{ to: st.email, subject: note.title, body: note.body + (base ? '\n\nOpen it: ' + base + note.url : '') }]); } }, q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, big: () => VARS.GALLERY || null, bucket: () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; },
   projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
   galleryPage: async (sid, a) => (await withStudio(sid, null, api => api.call('galleryPage(a)', a))).out,
   studioFace: async sid => { const face = (await withStudio(sid, null, api => api.call('galleryFace()'))).out, cfg = await studioCfg(sid); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected
@@ -2318,6 +2366,7 @@ async function nudgeCarts() {
 async function everyMinute(when) {
   const now = new Date(when || Date.now()), minute = now.getUTCMinutes(), pull = minute % 10 === 0 || VARS.CAL_EVERY_RUN === '1', mail = minute % 5 === 0 || VARS.MAIL_EVERY_RUN === '1';
   await nudgeCarts().catch(e => console.error('cart reminders failed', e.message));
+  await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today
     const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); await deliverCampaigns(api); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));

@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.93.0";
+export const VERSION = "2.94.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -2887,7 +2887,7 @@ function serverParts(k, max) {
    Returns, for each list, the text the sending browser now holds, or null when the server's copy has moved on and must be sent back whole. */
 /* ---------- text messages ---------- */
 function textsOut() { return (S.texts || []).filter(t => t.ch !== 'ig' && t.dir === 'out' && t.status === 'sending').slice(0, 8).map(t => ({ id: t.id, to: t.to, body: t.body, wa: !!t.wa, via: t.via || '', media: t.media && /^https?:\/\//.test(t.media.url || '') ? t.media.url : '' })); }
-function textDone(a) { const t = (S.texts || []).find(x => x.id === a.id); if (t) { t.status = a.status; t.error = a.error || ''; if (a.status === 'sent') t.ts = nowISO(); } }
+function textDone(a) { const t = (S.texts || []).find(x => x.id === a.id); if (t) { if (a.mid) t.mid = str(a.mid, 300); t.status = a.status; t.error = a.error || ''; if (a.status === 'sent') t.ts = nowISO(); } }
 function inboundText(a) {
   const wa = /^whatsapp:/i.test(String(a.from || '')), from = str(String(a.from || '').replace(/^whatsapp:/i, ''), 30), key = phoneKey(from), body = str(a.body, 1600), sid = str(a.sid, 60), media = (Array.isArray(a.media) ? a.media : []).filter(m => m && /^https:\/\//.test(String(m.url || ''))).slice(0, 4).map(m => ({ url: str(m.url, 600), type: str(m.type, 60) })); if (key.length < 10 || (!body && !media.length)) return {}; S.texts = S.texts || []; if (sid && S.texts.some(t => t.sid === sid)) return { dup: true };
   const c = S.contacts.find(x => phoneKey(x.phone) === key), p = c ? S.projects.filter(x => x.contactId === c.id).slice(-1)[0] : null, word = body.trim().toUpperCase();
@@ -2900,14 +2900,27 @@ function dmsOut() { return (S.texts || []).filter(t => t.ch === 'ig' && t.dir ==
 // A message someone sent the studio on Instagram, passed on by the studio's ManyChat. It joins that person's conversation; a known client is matched by an earlier message or by their Instagram name.
 function inboundDm(a) {
   const sub = str(a.sub, 40).replace(/[^\w-]/g, ''), body = str(a.body, 2000), name = str(a.name, 120), user = igKey(str(a.user, 80)); if (!sub || !body) return {}; S.texts = S.texts || [];
-  const prev = S.texts.filter(t => t.ch === 'ig' && t.igSub === sub).slice(-1)[0]; if (prev && prev.dir === 'in' && prev.body === body && Date.now() - Date.parse(prev.ts) < 20000) return { dup: true };   // ManyChat sending the same message again
+  const prev = S.texts.filter(t => t.ch === 'ig' && t.igSub === sub).slice(-1)[0]; if (!a.mid && prev && prev.dir === 'in' && prev.body === body && Date.now() - Date.parse(prev.ts) < 20000) return { dup: true };   // ManyChat sending the same message again
   let c = S.contacts.find(x => x.igSub === sub);
   if (!c && user) { const ids = ((S.settings.custom || {}).fields || []).filter(f => /instagram|\big\b/i.test(f.label || '')).map(f => f.id).concat(['instagram']), hit = x => ids.some(k => x[k] && igKey(x[k]) === user);
     c = S.contacts.find(hit); if (!c) { const pp = S.projects.find(hit); if (pp) c = S.contacts.find(x => x.id === pp.contactId); } if (c) c.igSub = sub; }
   const p = c ? S.projects.filter(x => x.contactId === c.id).slice(-1)[0] : (prev && proj(prev.projectId)) || null;
   const igSt = igState(sub);
-  S.texts.push(igCarry({ id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: sub, igName: name || (prev ? prev.igName || '' : ''), igUser: user || (prev ? prev.igUser || '' : ''), dir: 'in', body, ts: nowISO(), read: false, status: 'received' }, igSt, igSt.set && igSt.stage === 'follow' ? 'talk' : '')); if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
-  if (p) { log(p, 'text', 'Instagram message received'); emit('message.received', p, { via: 'instagram' }); } return { matched: !!p };
+  S.texts.push(igCarry({ id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: sub, igName: name || (prev ? prev.igName || '' : ''), igUser: user || (prev ? prev.igUser || '' : ''), dir: a.out ? 'out' : 'in', body, ts: a.ts || nowISO(), read: !!(a.old || a.out), status: a.out ? 'sent' : 'received' }, igSt, igSt.set && (igSt.stage === 'follow' && !a.out || igSt.stage === 'new' && a.out) ? 'talk' : '')); if (a.mid) S.texts[S.texts.length - 1].mid = a.mid; if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
+  if (p && !a.old && !a.out) { log(p, 'text', 'Instagram message received'); emit('message.received', p, { via: 'instagram' }); } return { matched: !!p };
+}
+// Instagram messages read through Composio, oldest first. Each has Instagram's own id, so asking again never adds one twice. What the owner wrote in
+// the Instagram app comes along too. The very first read brings in recent history as already read.
+function dmSync(a) {
+  S.texts = S.texts || []; const have = new Set(S.texts.filter(t => t.mid).map(t => t.mid)); let n = 0;
+  (a.list || []).slice(0, 200).forEach(m => {
+    const mid = str(m.mid, 300), sub = str(m.sub, 40).replace(/[^\w-]/g, ''), body = str(m.body, 2000), user = igKey(str(m.user, 80)); if (!mid || !sub || !body || have.has(mid)) return; have.add(mid);
+    const mine = m.dir === 'out', ms = Date.parse(m.ts); if (mine) { const same = S.texts.find(t => t.ch === 'ig' && t.dir === 'out' && !t.mid && t.igSub === sub && t.body === body && Math.abs(Date.parse(t.ts) - ms) < 9e5); if (same) { same.mid = mid; return; } }   // a reply sent from here, seen again
+    // Someone known from before under another number (ManyChat's) keeps one conversation.
+    if (user && !S.texts.some(t => t.ch === 'ig' && t.igSub === sub)) { const old = S.texts.filter(t => t.ch === 'ig' && t.igUser === user).slice(-1)[0]; if (old) { const was = old.igSub; S.texts.forEach(t => { if (t.ch === 'ig' && t.igSub === was) t.igSub = sub; }); S.contacts.forEach(c => { if (c.igSub === was) c.igSub = sub; }); } }
+    inboundDm({ sub, body, name: m.name, user, mid, ts: m.ts, out: mine, old: !!a.first }); n++;
+  });
+  return n;
 }
 /* ---------- email list and campaigns ---------- */
 function subscribeOp(a) {
@@ -3395,6 +3408,7 @@ function composioEvent(a) {
     "cartNudge(a)": function (a) { return (cartNudge(a)); },
     "composioEvent(a)": function (a) { return (composioEvent(a)); },
     "crewSlice(a)": function (a) { return (crewSlice(a)); },
+    "dmSync(a)": function (a) { return (dmSync(a)); },
     "dmsOut()": function (a) { return (dmsOut()); },
     "docPageFor(a)": function (a) { return (docPageFor(a)); },
     "docPublic(a)": function (a) { return (docPublic(a)); },

@@ -12,6 +12,7 @@ const SQL = [
 ];
 import { siteHtml, galleryParts } from './site.js';
 import { mountBlog } from './blog.js';
+import { mountSocial, SOCIAL_BOX } from './social.js';
 export const GALLERY_SQL = SQL;
 // Added in 2.20.0: how a gallery looks, asking visitors for an email, each visitor's own favorite lists, and web-size downloads.
 export const GALLERY_SQL2 = [
@@ -100,7 +101,7 @@ export function mountGalleries(app, d) {
 
   /* ---------- the studio's side ---------- */
   app.get('/api/galleries', auth, staff, wrap(async (req, res) => {
-    const pid = cut(req.query.project, 60), see = d.seeSet ? await d.seeSet(req) : null, rows = (await q(`select * from galleries where studio_id=$1${pid ? ' and project_id=$2' : ''} order by created_at desc`, pid ? [req.user.studio_id, pid] : [req.user.studio_id])).filter(g => !see || see.has(g.project_id));
+    const pid = cut(req.query.project, 60), see = d.seeSet ? await d.seeSet(req) : null, rows = (await q(`select * from galleries where studio_id=$1${pid ? ' and project_id=$2' : ''} order by created_at desc`, pid ? [req.user.studio_id, pid] : [req.user.studio_id])).filter(g => g.project_id !== SOCIAL_BOX && (!see || see.has(g.project_id)));
     const used = Number(((await q('select coalesce(sum(size),0) as n from gallery_items where studio_id=$1 and ready=1', [req.user.studio_id]))[0] || {}).n) || 0;
     res.json({ storage: true, small: d.big() ? null : { used: await bucket().used(), max: SMALL_MAX, file: SMALL_FILE }, used, galleries: await Promise.all(rows.map(g => outG(g, baseUrl(req)))) });
   }));
@@ -223,6 +224,7 @@ export function mountGalleries(app, d) {
     res.set(h).sendBytes(obj.body, /^(image\/(jpeg|png|webp|gif|avif|heic)|video\/(mp4|quicktime|webm))$/.test(type) ? type : 'application/octet-stream');   // never served as a page
   }
   mountBlog(app, d, { mine, serve, home, lockedFilm });
+  const social = d.social ? mountSocial(app, d, { mine, serve, dropItem: (g, id) => dropItem(need(), g, id), trim: async (g, id) => { await need().delete(['o', 'm'].map(v => key(g.studio_id, g.id, id, v))); await q('update gallery_items set size=0 where id=$1 and gallery_id=$2', [id, g.id]); } }) : null;
   app.get('/g/:token', page('gallery.html'));
   app.get('/api/public/gallery/:token', limit('pget', 240, 6e4), wrap(async (req, res) => {
     const { g, okKey } = await open(req, false), st = await studioFace(g.studio_id);
@@ -347,6 +349,7 @@ export function mountGalleries(app, d) {
     const label = (g.name + (lname ? ' ' + lname : sec ? ' ' + ((secs.find(s => s.id === sec) || {}).name || '') : '')).replace(/[^\w .-]+/g, ' ').trim().slice(0, 80) || 'gallery';
     res.set({ 'Content-Disposition': `attachment; filename="${label}.zip"`, 'Cache-Control': 'private, no-store' }).sendBytes(zipStream(files, f => b.get(key(g.studio_id, g.id, f.r.id, f.v))), 'application/zip');
   }));
+  return { social };
 }
 
 /* ---------- a zip written by hand, with the 64-bit records so it can pass 4 GB ---------- */
