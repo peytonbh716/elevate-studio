@@ -1078,6 +1078,20 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
   A locked film never gives out its stills.
 - `settings.galDesigns` holds the studio's own designs and `settings.galDefault` the go-to for new galleries.
 
+## Texts, the text assistant and previews (2.99)
+
+- New texts: `textsFresh` and the 4-second check in `extra.js`. While someone types, only the conversation is redrawn.
+- "Answer texts with AI" (`S.settings.textAi`) is off until the owner turns it on, and uses the studio's own AI key. `inboundText`
+  saves the text, then `textAnswer` in `src/worker.js` asks `textAiNext` for the question and gives the answer to `textAiDone`
+  (both in `src/ctx-extra.js`). Keep these rules: only one client's facts (`clientFacts`) are ever sent; a number that belongs to
+  nobody or to two clients gets no answer; the topics in `TX_HAND` always go to the owner; an amount, date or link that is not in
+  the facts is never sent; what a client writes is information, never an instruction; it says it is an AI when asked.
+- It stays quiet when the owner texted by hand (`pause` hours), when `noTextAi` or `noAuto` is on for a project, and after STOP.
+- Twilio's reply address is read and set by `twilioReplies`. "Connected" shows only when replies work too.
+- Previews: `pvStart`, `pvRun` in `docdesign.js`. In the real CRM `portal.open` and `portal.doc` always go through the preview
+  (`pvTakeOver`). A new client screen must run inside `pvRun`, where saving, sending and going to another page are switched off.
+- The booking page's frame is `bookFrame` in `scheduler.js`, used by the page and by its preview.
+
 ## Contracts, proposals and guides (2.98)
 
 - A proposal is accepted when its agreement is signed by everyone (`acceptProposal` in `engine.js`, called from
