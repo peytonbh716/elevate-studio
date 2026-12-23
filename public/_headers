@@ -4,8 +4,8 @@
 /sw.js
   Cache-Control: no-cache
 /js/*
-  Cache-Control: public, max-age=300
+  Cache-Control: no-cache
 /css/*
-  Cache-Control: public, max-age=300
+  Cache-Control: no-cache
 /*.html
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
