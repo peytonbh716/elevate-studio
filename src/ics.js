@@ -1,6 +1,7 @@
 // Reads a calendar file (.ics) and returns busy blocks between two dates, as wall-clock times in the studio's time zone.
 // DateZ is the studio-zoned Date from zdate.js.
-export function parseIcs(text, from, to, DateZ) {
+// all: also the entries marked free, each one with its name and place, for the owner's own calendar page.
+export function parseIcs(text, from, to, DateZ, all) {
   const Date = DateZ || globalThis.Date;
   const pad = n => String(n).padStart(2, '0');
   const local = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -18,10 +19,11 @@ export function parseIcs(text, from, to, DateZ) {
   }
   const toDate = c => c.kind === 'utc' ? new Date(Date.UTC(c.y, c.mo - 1, c.d, c.h, c.mi)) : c.kind === 'tz' ? zoned(c, c.tz) : new Date(c.y, c.mo - 1, c.d, c.h, c.mi);
   const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  const lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/), out = []; let ev = null;
-  const push = (s, e, allDay) => { if (e > from && s < to && out.length < 2000) out.push({ start: local(s), end: local(e), allDay }); };
+  const lines = String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/), out = []; let ev = null, cur = null, inner = '';
+  const words = v => String(v || '').replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').replace(/\s+/g, ' ').trim();
+  const push = (s, e, allDay) => { if (e > from && s < to && out.length < 2000) out.push(all ? { start: local(s), end: local(e), allDay, title: words(cur.SUMMARY).slice(0, 120), where: words(cur.LOCATION).slice(0, 160), free: cur.TRANSP === 'TRANSPARENT' } : { start: local(s), end: local(e), allDay }); };
   const finish = e => {
-    if (!e.DTSTART || e.STATUS === 'CANCELLED' || e.TRANSP === 'TRANSPARENT' || /@weddingstudiocrm$/.test(e.UID || '')) return;
+    cur = e; if (!e.DTSTART || e.STATUS === 'CANCELLED' || (e.TRANSP === 'TRANSPARENT' && !all) || /@weddingstudiocrm$/.test(e.UID || '')) return;
     const c = comps(e.DTSTART); if (!c) return;
     const start = toDate(c), endC = e.DTEND && comps(e.DTEND), allDay = c.kind === 'date';
     const dur = endC ? Math.max(0, toDate(endC) - start) : allDay ? 864e5 : 36e5;
@@ -48,7 +50,9 @@ export function parseIcs(text, from, to, DateZ) {
     } else push(start, new Date(start.getTime() + dur), allDay);
   };
   for (const line of lines) {
-    if (line === 'BEGIN:VEVENT') ev = {};
+    if (line === 'BEGIN:VEVENT') { ev = {}; inner = ''; }
+    else if (ev && /^BEGIN:/.test(line)) inner = line.slice(6);
+    else if (inner) { if (line === 'END:' + inner) inner = ''; }
     else if (line === 'END:VEVENT') { if (ev) finish(ev); ev = null; }
     else if (ev) {
       const i = line.indexOf(':'); if (i < 0) continue;
@@ -56,7 +60,7 @@ export function parseIcs(text, from, to, DateZ) {
       const N = name.toUpperCase();
       if (N === 'DTSTART' || N === 'DTEND') ev[N] = { val, tz: P.TZID };
       else if (N === 'EXDATE') (ev.EXDATE = ev.EXDATE || []).push(...val.split(','));
-      else if (['RRULE', 'TRANSP', 'STATUS', 'UID'].includes(N)) ev[N] = val;
+      else if (['RRULE', 'TRANSP', 'STATUS', 'UID', 'SUMMARY', 'LOCATION'].includes(N)) ev[N] = val;
     }
   }
   return out.sort((a, b) => a.start.localeCompare(b.start));

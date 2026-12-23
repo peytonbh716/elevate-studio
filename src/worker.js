@@ -750,6 +750,10 @@ async function squareReq(cfg, method, pathname, body) {
 }
 
 /* ---------- calendar: pull busy times from the studio's own calendar ---------- */
+/* What the owner's own calendar entries are called. Kept apart from the studio's lists on purpose: those lists travel to the booking page,
+   client pages and team logins, and only the owner may read these names (/api/calendar/mine). */
+const calKey = (sid, src) => `calnames:${sid}:${src}`;
+async function calNames(sid, src, list) { const v = JSON.stringify((list || []).slice(0, 900)); await q('insert into meta(key, val) values($1,$2) on conflict (key) do update set val=$2 where meta.val<>$2', [calKey(sid, src), v]); }
 // Busy times from one calendar address, for the next 120 days.
 async function readBusy(studioId, address) {
   const url = await checkHookUrl(address.replace(/^webcal:/i, 'https:')), r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'WeddingStudioCRM/1.0' } });
@@ -776,7 +780,8 @@ async function pullCalendar(studioId) {
     if (!r.ok) throw new Error(r.status >= 300 && r.status < 400 ? 'the address forwards somewhere else' : 'HTTP ' + r.status);
     const text = (await r.text()).slice(0, 3e6); if (!/BEGIN:VCALENDAR/.test(text)) throw new Error('not a calendar file');
     const tz = (await withStudio(studioId, null, api => api.zone.tz)).out;
-    const from = new Date(Date.now() - 864e5), list = parseIcs(text, from, new Date(Date.now() + 120 * 864e5), makeZonedDate({ tz })).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })).slice(0, 800);
+    const to = new Date(Date.now() + 120 * 864e5), all = parseIcs(text, new Date(Date.now() - 45 * 864e5), to, makeZonedDate({ tz }), true), Z = makeZonedDate({ tz }), y = new Z(Date.now() - 864e5), since = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}T${String(y.getHours()).padStart(2, '0')}:${String(y.getMinutes()).padStart(2, '0')}`, list = all.filter(e => !e.free && e.end > since).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })).slice(0, 800);
+    await calNames(studioId, 'ics', all);
     const r2 = await withStudio(studioId, null, api => api.call('setExternal(a)', list)); note = `${r2.out} busy times`;
   } catch (e) { note = 'Could not read that calendar: ' + String(e.message || e).slice(0, 100); }
   await putSecret(studioId, 'ics_at', new Date().toISOString()); await putSecret(studioId, 'ics_note', note);
@@ -953,6 +958,12 @@ app.get('/', wrap(async (req, res) => { if (siteFront.fn && await siteFront.fn(r
 // which sends someone who is not signed in to the login page and a crew login to /crew.
 app.get('/app', (req, res) => (cookies(req).sid ? res.sendFile('/app.html') : res.redirect('/login')));
 app.get('/crew', wrap(async (req, res) => ((await userOf(req)) ? res.sendFile('/crew.html') : res.redirect('/login'))));
+// The owner's own calendar, with names. Nobody else gets this, whatever their role.
+app.get('/api/calendar/mine', auth, owner, limit('calmine', 120, 6e5), wrap(async (req, res) => {
+  const sid = req.user.studio_id, cfg = await studioCfg(sid), g = cfg.composioKey ? (await withStudio(sid, null, api => api.call('!!S.settings.availability.gcalOn'))).out : false, rows = Object.fromEntries((await q('select key, val from meta where key in ($1,$2)', [calKey(sid, 'ics'), calKey(sid, 'gcal')])).map(r => [r.key.split(':')[2], r.val])), on = { ics: !!cfg.icsIn, gcal: !!g }; let list = [], wait = false;
+  for (const k of ['ics', 'gcal']) { if (on[k]) { if (rows[k] == null) wait = true; else try { list = list.concat(JSON.parse(rows[k])); } catch (e) { wait = true; } } else if (rows[k] != null) await q('delete from meta where key=$1', [calKey(sid, k)]); }   // disconnected: the names go
+  if (wait) bg(pullCalendar(sid).catch(e => console.error('calendar', e.message))); res.json({ on: on.ics || on.gcal, wait, list });
+}));
 app.get('/api/crew', auth, wrap(async (req, res) => { const r = await withStudio(req.user.studio_id, baseUrl(req), api => api.call('crewSlice(a)', req.user.email)); res.json(Object.assign(r.out, { email: req.user.email })); }));
 app.get('/cal/:studio/:token.ics', limit('cal', 240, 36e5), wrap(async (req, res) => {
   const cfg = await studioCfg(req.params.studio), a = Buffer.from(String(req.params.token)), b = Buffer.from(cfg.feedToken || '');
@@ -1420,8 +1431,10 @@ async function gcalSync(sid, cfg, pull, timer) {
     try { const d = await gcalCall(cfg, u, 'GOOGLECALENDAR_CREATE_EVENT', { calendar_id: 'primary', start_datetime: t.start, timezone: todo.tz || 'America/New_York', event_duration_hour: t.h, event_duration_minutes: t.m, summary: t.title, description: 'Booked in Elevate. Move or cancel it there.', location: t.where, create_meeting_room: false, send_updates: false }), e = gcalFind(d, x => typeof x.id === 'string' && (x.htmlLink || x.start || x.iCalUID)); if (e) { done.push({ id: t.id, made: e.id, stamp: t.stamp }); fresh.push(e.id); } else done.push({ id: t.id, skip: t.stamp }); }
     catch (e) { busy.push({ host: t.host, note: String(e.message || 'Google Calendar did not answer.').slice(0, 150) }); if (/said no/.test(e.message)) done.push({ id: t.id, skip: t.stamp }); break; } }
   if (pull) for (const h of todo.hosts.slice(0, 6)) {
-    try { const from = new Date(Date.now() - 864e5).toISOString().slice(0, 19) + 'Z', to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 19) + 'Z', d = await gcalCall(cfg, zoomUserFor(sid, h), 'GOOGLECALENDAR_EVENTS_LIST', { calendarId: 'primary', timeMin: from, timeMax: to, singleEvents: true, orderBy: 'startTime', maxResults: 1000 }), box = gcalFind(d, x => Array.isArray(x.items) || Array.isArray(x.events)); if (!box) throw new Error('Google Calendar sent back something Elevate could not read.');
-      const list = (box.items || box.events).filter(e => e && e.start && e.end && e.status !== 'cancelled' && e.transparency !== 'transparent' && !(e.attendees || []).some(a => a.self && a.responseStatus === 'declined') && !fresh.includes(e.id)).map(e => (e.start.dateTime ? { id: e.id, start: e.start.dateTime, end: e.end.dateTime } : { id: e.id, day: true, start: e.start.date, end: e.end.date })).slice(0, 1000); busy.push({ host: h, list }); }
+    try { const from = new Date(Date.now() - (h === 'me' ? 45 : 1) * 864e5).toISOString().slice(0, 19) + 'Z', to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 19) + 'Z', d = await gcalCall(cfg, zoomUserFor(sid, h), 'GOOGLECALENDAR_EVENTS_LIST', { calendarId: 'primary', timeMin: from, timeMax: to, singleEvents: true, orderBy: 'startTime', maxResults: 1000 }), box = gcalFind(d, x => Array.isArray(x.items) || Array.isArray(x.events)); if (!box) throw new Error('Google Calendar sent back something Elevate could not read.');
+      const mine = (box.items || box.events).filter(e => e && e.start && e.end && e.status !== 'cancelled' && !(e.attendees || []).some(a => a.self && a.responseStatus === 'declined') && !fresh.includes(e.id)), old = Date.now() - 864e5, at = x => String(x.dateTime || x.date || '');
+      if (h === 'me') { const z = makeZonedDate({ tz: todo.tz || 'America/New_York' }), pad = n => String(n).padStart(2, '0'), loc = v => { const d = new z(v); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }; await calNames(sid, 'gcal', mine.map(e => ({ id: String(e.id || ''), start: e.start.dateTime ? loc(e.start.dateTime) : at(e.start) + 'T00:00', end: e.end.dateTime ? loc(e.end.dateTime) : at(e.end) + 'T00:00', allDay: !e.start.dateTime, title: String(e.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120), where: String(e.location || '').replace(/\s+/g, ' ').trim().slice(0, 160), free: e.transparency === 'transparent', link: /^https:\/\/(www|calendar)\.google\.com\//.test(e.htmlLink || '') ? String(e.htmlLink).slice(0, 400) : '' }))); }
+      const list = mine.filter(e => e.transparency !== 'transparent' && Date.parse(at(e.end)) > old).map(e => (e.start.dateTime ? { id: e.id, start: e.start.dateTime, end: e.end.dateTime } : { id: e.id, day: true, start: e.start.date, end: e.end.date })).slice(0, 1000); busy.push({ host: h, list }); }
     catch (e) { busy.push({ host: h, note: String(e.message || 'Google Calendar did not answer.').slice(0, 150) }); } }
   if (done.length || busy.length) await withStudio(sid, null, api => api.call('gcalDone(a)', { done, busy }));
 }
