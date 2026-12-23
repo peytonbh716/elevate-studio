@@ -791,6 +791,20 @@ own upload (`ppUrl`), and a link must be https. A section with nothing in it is 
 - A picture someone uploads (often a finished design) is never cropped by itself: `socWhole` turns on "Fit with edges" when the post's own
   shape would cut it.
 
+## The post maker (carousels and reels)
+
+- `public/js/pmdraw.js` looks at pictures, chooses, lays out and draws. It has no screens. `public/js/postmaker.js` is the screens, the player and
+  the export. A design is plain data (`kind`, `tpl`, `look`, `slides`) kept in its post's body as `make` (60 KB at most). The calendar list only
+  says `made`; the design itself comes from `/api/social/:id/make` when someone opens it.
+- To add a carousel template, add an entry to `PM_CAR` (and to `PM_FIRST` in postmaker.js); a reel, to `PM_REEL` and `pmMoment`. Design our own:
+  never copy another product's or a designer's layout. Try it on dark photos, all upright, all wide, and a gallery of 10.
+- Everything runs in the browser, with rules. The studio's own AI is asked only when the owner ticked the box (`settings.social.aiPhotos`) and saved
+  a key. It gets numbered sheets of small copies: no names, dates or emails. Keep it that way.
+- A photo over two slides (`pan`) is used only when nothing important is in its middle (`pmPanOk`).
+- Reels are encoded with the browser's own video encoder (H.264 and AAC, what Instagram takes) and packed by `public/vendor/mp4-muxer.js` (MIT).
+  With only the space that comes with Elevate, the video is made small enough to fit (`GAL.small`).
+- Fixed paths under `/api/social/` (`pick`, `box`, `accounts`) must be added before `/api/social/:id`.
+
 ## The owner's own calendar, by name
 
 The studio's lists hold only start and end times (`availability.external`, `gcalBusy`), because those lists reach the booking page, client
