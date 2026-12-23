@@ -402,6 +402,9 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.0.1', [
+    ['The Editing board opens again', 'It stopped opening after the last update when a project had something to deliver.']
+  ]],
   ['3.0.0', [
     ['A library of your calls', 'Record a call from your browser, upload one, or bring them all over from Grain. Each one goes on the right client, with what was said beside the video. Pipeline, then Calls.'],
     ['Transcripts and notes', 'Cloudflare turns the call into text on your own account, about 3 hours a day free, and writes the key points and next steps. The owner turns it on once, from the Calls page.'],
