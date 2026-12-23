@@ -293,7 +293,7 @@ CHG['cz.set'] = (v, d) => { const c = czEdit(); if (v === '' || v == null) delet
 ACT['cz.fieldAdd'] = () => { const c = czEdit(); c.fields = c.fields || []; if (c.fields.length >= 30) return toast('That is the most fields you can add.', 'bad'); c.fields.push({ id: 'cf_' + uid('').replace(/\W/g, ''), label: 'New field', type: 'text', on: 'project', options: [] }); commit(); };
 CHG['cz.field'] = (v, d) => { const f = (czEdit().fields || [])[Number(d.i)]; if (!f) return; if (d.k === 'options') f.options = String(v).split(',').map(s => s.trim()).filter(Boolean); else if (d.k === 'label') f.label = String(v).trim().slice(0, 40) || 'Field'; else f[d.k] = v; commit(); };
 ACT['cz.fieldRm'] = d => confirmModal('Delete this field', 'The field is removed from every screen. Answers already saved are kept in your data but no longer shown.', 'cz.fieldRm2', { i: d.i }, 'Delete');
-ACT['cz.fieldRm2'] = d => { const c = czEdit(), f = (c.fields || [])[Number(d.i)]; if (f) { c.fields.splice(Number(d.i), 1); if (c.leadCols) c.leadCols = c.leadCols.filter(k => k !== f.id); if (c.card && c.card.fields) c.card.fields = c.card.fields.filter(k => k !== f.id); } closeModal(); commit(); };
+ACT['cz.fieldRm2'] = d => { const c = czEdit(), f = (c.fields || [])[Number(d.i)]; if (f) { c.fields.splice(Number(d.i), 1); if (c.leadCols) c.leadCols = c.leadCols.filter(k => k !== f.id); if (c.projCols) c.projCols = c.projCols.filter(k => k !== f.id); if (c.card && c.card.fields) c.card.fields = c.card.fields.filter(k => k !== f.id); } closeModal(); commit(); };
 CHG['cz.img'] = async (v, d, el) => {
   const f = el.files && el.files[0], lab = el.closest('label'); if (!f || typeof brandUpload !== 'function') return;
   if (lab) lab.lastChild.textContent = 'Uploading';

@@ -24,7 +24,7 @@ const icon = k => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" s
 /* Six places. Each one lists the screens inside it, shown as tabs across the top of the page. */
 const NAV = [
   ['home', 'Home', [['dashboard', 'Dashboard'], ['tasks', 'Tasks']]],
-  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['progress', 'Progress'], ['leads', 'Leads'], ['calls', 'Calls'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
+  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['projects', 'Projects'], ['progress', 'Progress'], ['leads', 'Leads'], ['calls', 'Calls'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
   ['calendar', 'Calendar', [['calendar', 'Calendar']]],
   ['messages', 'Messages', [['inbox', 'Emails']]],
   // The section is called Numbers: it opens on the rates and ad costs an owner checks most, with the money pages beside them. Its key stays 'money' (roles and saved menus use it).

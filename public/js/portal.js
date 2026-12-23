@@ -402,6 +402,13 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.1.0', [
+    ['All your booked projects in one table', 'Event date, editing stage, delivery deadline, deliverables, second shooters and their rates, at a glance. Press any detail to change it. Pipeline, then Projects.'],
+    ['Choose your own columns', 'Add, remove and reorder them, or make your own: text, a date, a number, a list or yes and no. Save a view with its filters and columns.'],
+    ['Editing stages and delivery deadlines', 'Use your own stages. Set a deadline rule once, like 12 weeks after the event, and it fills in for every project.'],
+    ['See your year', 'Events and deadlines month by month, so busy stretches show early.'],
+    ['Table, board or pipeline', 'Drag projects between editing stages on the board. Pipeline cards can show the same details: open Pipeline, then What cards show.']
+  ]],
   ['3.0.1', [
     ['The Editing board opens again', 'It stopped opening after the last update when a project had something to deliver.']
   ]],
