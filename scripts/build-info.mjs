@@ -22,6 +22,14 @@ export function withStorage(text) {
     if (!Array.isArray(now.r2_buckets) || now.r2_buckets.length !== 1) return ''; delete now.r2_buckets; return JSON.stringify(now) === JSON.stringify(was) && out.length < 7000 ? out : '';
   } catch (e) { return ''; }
 }
+/* The same for Cloudflare's AI (it turns calls into text): one line added, everything else word for word, checked the same way. */
+export function withAi(text) {
+  try {
+    const was = readJsonc(text); if (was.ai) return ''; const end = text.lastIndexOf('}'); if (end < 0) return '';
+    const head = text.slice(0, end).replace(/\s*$/, ''), out = head + (/,$/.test(head) ? '' : ',') + "\n  // Calls: turns recordings into text and writes the notes, with Cloudflare's own AI on your account.\n  \"ai\": { \"binding\": \"AI\" }\n}\n", now = readJsonc(out);
+    if (!now.ai || now.ai.binding !== 'AI') return ''; delete now.ai; return JSON.stringify(now) === JSON.stringify(was) && out.length < 7000 ? out : '';
+  } catch (e) { return ''; }
+}
 export function buildInfo(dir, env = {}) {
   const out = { ci: !!env.WORKERS_CI, repo: '', branch: 'main', auto: fs.existsSync(path.join(dir, '.github/workflows/update-elevate.yml')), flow: '' };
   try { out.flow = fs.readFileSync(path.join(dir, 'scripts/update-elevate.yml'), 'utf8'); } catch (e) { /* no spare copy: Status shows the steps without the button */ }
@@ -30,7 +38,7 @@ export function buildInfo(dir, env = {}) {
     const cfg = fs.readFileSync(path.join(dir, '.git/config'), 'utf8'), m = /\[remote "origin"\][^\[]*?url\s*=\s*\S*github\.com[:\/]([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\s*$/m.exec(cfg);
     if (m && (m[1] + '/' + m[2]).toLowerCase() !== SOURCE_REPO) out.repo = m[1] + '/' + m[2];
   } catch (e) { /* not a GitHub copy */ }
-  const own = ['wrangler.json', 'wrangler.jsonc'].find(f => fs.existsSync(path.join(dir, f))); if (own) { out.cfg = own; try { out.store = withStorage(fs.readFileSync(path.join(dir, own), 'utf8')); } catch (e) { out.store = ''; } }
+  const own = ['wrangler.json', 'wrangler.jsonc'].find(f => fs.existsSync(path.join(dir, f))); if (own) { out.cfg = own; try { const t = fs.readFileSync(path.join(dir, own), 'utf8'), st = withStorage(t); out.store = st ? withAi(st) || st : ''; out.ai = withAi(t); } catch (e) { out.store = ''; out.ai = ''; } }
   const b = String(env.WORKERS_CI_BRANCH || ''); if (/^[A-Za-z0-9._\/-]{1,80}$/.test(b) && !b.includes('..')) out.branch = b;
   return out;
 }

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 const PORT = 8791, B = `http://127.0.0.1:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-check-'));
 const WIN = process.platform === 'win32';
-const dev = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', dir, '--test-scheduled', '--show-interactive-dev-session=false'], { stdio: ['ignore', 'pipe', 'pipe'], shell: WIN, detached: !WIN });
+const dev = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', dir, '--test-scheduled', '--show-interactive-dev-session=false'], { stdio: ['ignore', 'pipe', 'pipe'], shell: WIN, detached: !WIN });
 let log = ''; dev.stdout.on('data', d => { log += d; }); dev.stderr.on('data', d => { log += d; });
 // Stop the test server and everything it started, so the next run finds the port free.
 const stop = code => { try { if (WIN) spawn('taskkill', ['/pid', String(dev.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-dev.pid, 'SIGTERM'); } catch (e) { /* already stopped */ } try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* leave it */ } process.exit(code); };
