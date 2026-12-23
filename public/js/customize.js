@@ -11,9 +11,9 @@ const simpleOn = () => czGet().simple === true;   // the full menu is the standa
 // Pages that only do something once a tool is connected stay out of the way until it is.
 const linked = k => typeof ME !== 'undefined' && ME && ME.config && !!ME.config[k];
 const textingOn = () => linked('twilio') || linked('sendblue') || linked('manychat');
-function tabMoreNow(sec) { const m = (simpleOn() && TAB_MORE[sec]) || []; return sec !== 'messages' ? m : m.filter(r => !(r === 'texts' && textingOn()) && !(r === 'instagram' && linked('manychat'))); }
+function tabMoreNow(sec) { const m = (simpleOn() && TAB_MORE[sec]) || []; return sec !== 'messages' ? m : m.filter(r => !(r === 'texts' && textingOn()) && !(r === 'instagram' && (linked('manychat') || linked('igdm'))) && !(r === 'texts' && linked('igdm'))); }
 // Pages for tools a solo studio may never use stay out of the menu until the tool is connected, a teammate is added, or the owner asks for the page.
-const QUIET = { ads: ['Ads', () => linked('metaAds') || linked('meta')], store: ['Store', () => { const st = (S.settings && S.settings.store) || {}; return !!st.on || (st.products || []).length > 0; }], instagram: ['Instagram', () => linked('manychat')], hub: ['Team hub', () => typeof ME !== 'undefined' && !!ME && (ME.team || []).length > 1], crew: ['Crew and pay', () => ((S.settings && S.settings.team) || []).length > 1] };
+const QUIET = { ads: ['Ads', () => linked('metaAds') || linked('meta')], store: ['Store', () => { const st = (S.settings && S.settings.store) || {}; return !!st.on || (st.products || []).length > 0; }], instagram: ['Instagram', () => linked('manychat') || linked('igdm')], hub: ['Team hub', () => typeof ME !== 'undefined' && !!ME && (ME.team || []).length > 1], crew: ['Crew and pay', () => ((S.settings && S.settings.team) || []).length > 1] };
 const quiet = r => !!QUIET[r] && simpleOn() && !QUIET[r][1]() && !(czGet().shown || {})[r] && !(typeof V !== 'undefined' && V.route === r);
 const quietList = () => Object.keys(QUIET).filter(quiet);
 const NAV_LOCK = ['dashboard', 'setup-home', 'customize', 'studio-settings', 'status', 's:setup', 's:home'];   // always shown, so nobody can lock themselves out

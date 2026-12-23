@@ -394,6 +394,9 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.94.0', [
+    'Social calendar, under Tools: plan posts with photos and films from your galleries. Instagram and Facebook post by themselves. TikTok and others send you a reminder with everything ready to share',
+    'Instagram messages without ManyChat: read and answer DMs here for free. Open Setup, Integrations, Instagram messages']],
   ['2.93.0', [
     'A new form builder. Your questions are on the left, the form is in the middle and the settings are on the right. New forms ask one question at a time. Your existing forms look the same as before',
     'Designs, under Tools: drag-and-drop proposals, contracts, pricing guides and brochures, with 15 templates to start from',
