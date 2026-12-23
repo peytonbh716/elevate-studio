@@ -466,6 +466,7 @@ function publicFormSubmit(token, raw, x) {
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
   if (p) formToList(f, a);
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
+  if (p) leadFormDone(p, f);
   // ruled: one of the form's own rules chose where this person goes. They are not shown the calendar (see cfMount in forms.js).
   const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '', ruled: !!go && formRuled(f, a) };
 }

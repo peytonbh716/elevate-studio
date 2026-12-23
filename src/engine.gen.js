@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "2.99.0";
+export const VERSION = "2.99.1";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -152,6 +152,8 @@ function applyBrand(asClient) {
   const lum = h => { const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]; };
   const con = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05), set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
   const bg = hex(b.bg), sf = hex(b.surface), ink = hex(b.ink), ac = hex(b.accent);
+  // A studio's own page colors: client pages drop the see-through cards and light buttons of the look, which only suit the look's own colors.
+  { const r = document.documentElement; if (onClientPage() && (bg || sf || ink)) r.dataset.branded = '1'; else delete r.dataset.branded; if (ac && (asClient || onClientPage())) { set('--hero', ac); set('--hero-ink', lum(ac) > 0.4 ? '#111111' : '#ffffff'); set('--hero-muted', lum(ac) > 0.4 ? 'rgba(17,17,17,.72)' : 'rgba(255,255,255,.8)'); } else ['--hero', '--hero-ink', '--hero-muted'].forEach(k => st.removeProperty(k)); }
   ['--bg', '--surface', '--ink', '--ink-2', '--muted', '--accent', '--btn-bg', '--accent-ink', '--accent-text', '--accent-soft', '--surface-2', '--font-display', '--font-body'].forEach(k => st.removeProperty(k));
   const css = getComputedStyle(document.documentElement), theme = k => { const v = css.getPropertyValue(k).trim(); return hex(v) || '#ffffff'; };
   set('--bg', bg); set('--surface', sf); if (bg || sf) set('--surface-2', `color-mix(in srgb, ${ink || theme('--ink')} 7%, ${sf || bg})`);
@@ -580,7 +582,7 @@ function markLost(p, reason) { const was = p.status; p.status = 'lost'; p.lostRe
 function ensureDeliverables(p) {
   if (p.deliverables && p.deliverables.length) return;
   p.deliverables = S.settings.deliverables.filter(r => r.svc === 'any' || p.services === 'both' || r.svc === p.services)
-    .map(r => ({ id: uid('d'), name: r.name, days: r.days, due: p.eventDate ? addDays(p.eventDate, r.days) : '', done: false, link: '' }));
+    .map(r => ({ id: uid('d'), name: r.name, days: r.days, due: p.eventDate || (S.settings.studio || {}).kind === 'other' ? addDays(p.eventDate || today(), r.days) : '', done: false, link: '' }));
 }
 function okItems() {
   const out = [], who = pid => coupleName(contactOf(proj(pid)));
@@ -985,6 +987,8 @@ function submitLeadForm(form, answers, opt = {}) {
   S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers });
   return p;
 }
+// A lead form was sent all the way: starts the workflows set to begin with this very form. (One set to "any form" is about questionnaires, as before.)
+function leadFormDone(p, form) { trigger('form_submitted', p, { formId: form.id, lead: true }); }
 // The rest of a form whose first page was saved when the calendar step was passed.
 function finishLeadForm(form, answers, fs) {
   const p = proj(fs.projectId), d = formLeadData(form, answers); fs.answers = answers; fs.submittedAt = nowISO(); delete fs.part; delete fs.resume;
@@ -1038,8 +1042,8 @@ function receiveMessage(p, body) {
 function leadOwnerNext() { const m = S.settings.meta || {}, to = m.leadsTo || ''; if (!to) return ''; if (to !== 'turns') return to; const who = (m.turnWho || []).filter(Boolean); if (!who.length) return ''; const i = (Number(m.turnAt) || 0) % who.length; m.turnAt = i + 1; return who[i]; }
 // Giving a lead to a person, or to nobody. Open tasks on that lead that were the old owner's go with it.
 function setOwner(p, id, name) { const was = p.ownerId || ''; id = id || ''; if (was === id) return false; if (id) p.ownerId = id; else delete p.ownerId; S.tasks.forEach(t => { if (t.projectId === p.id && !t.done && (t.who || '') === was) { if (id) t.who = id; else delete t.who; } }); log(p, 'edit', id ? 'Owner: ' + (name || 'changed') : 'Owner removed'); return true; }
-// Someone left the team: their leads and tasks go back to nobody, and they leave the rota for new leads.
-function personGone(id) { if (!id) return; S.projects.forEach(p => { if (p.ownerId === id) delete p.ownerId; }); S.tasks.forEach(t => { if (t.who === id) delete t.who; }); const m = S.settings.meta || {}; if (m.leadsTo === id) m.leadsTo = ''; if (m.turnWho) m.turnWho = m.turnWho.filter(x => x !== id); }
+// Someone left the team: their leads and tasks go to the person named (the same person's own login, or whoever the owner picked), or back to nobody.
+function personGone(id, to) { if (!id || id === to) return; S.projects.forEach(p => { if (p.ownerId === id) { if (to) p.ownerId = to; else delete p.ownerId; } }); S.tasks.forEach(t => { if (t.who === id) { if (to) t.who = to; else delete t.who; } }); const m = S.settings.meta || {}; if (m.leadsTo === id) m.leadsTo = to || ''; if (m.turnWho) m.turnWho = m.turnWho.filter(x => x !== id); }
 // A task on a lead is for that lead's owner unless it names someone else.
 function addTask(d) { const lead = d.projectId ? proj(d.projectId) : null, who = d.who != null ? d.who : (lead && lead.ownerId) || ''; const t = { id: uid('t'), title: d.title, projectId: d.projectId || '', due: d.due || '', done: false, auto: !!d.auto, created: nowISO(), notes: d.notes || '', remindAt: d.remindAt || '', repeat: d.repeat || '' }; if (who) t.who = who; S.tasks.push(t); return t; }
 /* Ticking off a repeating task adds the next one. */
@@ -1193,7 +1197,7 @@ function trigger(type, p, ctx = {}) {
   if (p && p.noAuto) return;   // an imported project stays quiet until the studio turns automation on for it
   S.workflows.filter(w => w.active && w.trigger.type === type && bookHit(w.trigger, type, ctx) && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)
     && (type !== 'tag_added' || !String(w.trigger.tag || '').trim() || String(w.trigger.tag).trim().toLowerCase() === String(ctx.tag || '').trim().toLowerCase())
-    && (type !== 'form_submitted' || !w.trigger.formId || w.trigger.formId === ctx.formId)).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId }));
+    && (type !== 'form_submitted' || (w.trigger.formId ? w.trigger.formId === ctx.formId : !ctx.lead))).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId }));
 }
 /* A workflow that starts on a standard stage also starts when a lead enters a stage of its own pipeline that means the same thing
    (once, not again when it moves between two stages of that meaning). */
@@ -1215,7 +1219,7 @@ function timeTriggers(td) {
 }
 function startRun(w, p, opt = {}) {
   if (!opt.force && S.runs.some(r => r.wfId === w.id && r.projectId === p.id && (!w.again || r.status === 'active'))) return null;   // once per client, unless the workflow is set to run again
-  const run = { id: uid('r'), wfId: w.id, name: w.name, onLost: w.trigger.type === 'marked_lost', stopWhenBooked: !!w.stopWhenBooked, stopOnReply: !!w.stopOnReply, why: (TRIGGERS[w.trigger.type] || '').toLowerCase(), stopOnLeave: !!w.stopOnLeave && w.trigger.type === 'stage_entered', stageId: opt.stageId || w.trigger.stageId || '', projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
+  const run = { id: uid('r'), wfId: w.id, name: w.name, onLost: w.trigger.type === 'marked_lost', stopWhenBooked: !!w.stopWhenBooked, stopOnReply: !!w.stopOnReply, why: (TRIGGERS[w.trigger.type] || '').toLowerCase(), stopOnLeave: !!w.stopOnLeave, stageId: opt.stageId || (w.trigger.type === 'stage_entered' && w.trigger.stageId) || (w.stopOnLeave ? p.stage : ''), projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
   if (opt.apptId) { run.apptId = opt.apptId; if (w.trigger.type === 'appointment_ended') run.afterCall = true; }
   S.runs.push(run); log(p, 'workflow', `Workflow started: ${w.name}`, opt.ts); if (!opt.ts) autoLog(p, `Started the workflow "${w.name}"`, TRIGGERS[w.trigger.type] || 'Started by hand'); return run;
 }
@@ -1391,7 +1395,7 @@ function tick(force) {
       if (s.status === 'approval') break;
       if (s.in && wfOffPath(run, s)) { s.status = 'skipped'; changed = true; continue; }
       if (run.stopWhenBooked && p.bookedAt) { run.status = 'stopped'; changed = true; break; }
-      if (run.stopOnLeave && run.stageId && p.stage !== run.stageId) { run.status = 'stopped'; changed = true; break; }   // the client moved on, so the sequence for that step ends
+      if (run.stopOnLeave && run.stageId && p.stage !== run.stageId && !(stage(run.stageId).role === 'call' && stage(p.stage).role === 'call')) { run.status = 'stopped'; changed = true; break; }   // the client moved on, so the sequence for that step ends (from one "call booked" stage to another, such as unconfirmed to confirmed, is not moving on)
       if (run.afterCall) { const a = S.appts.find(x => x.id === run.apptId); if (!a || a.status === 'cancelled' || a.outcome === 'noshow') { run.status = 'stopped'; log(p, 'workflow', `Workflow stopped, the call did not happen: ${run.name}`); changed = true; break; } }   // marked as missed before this step came round
       const anc = (s.delay || {}).anchor || 'after_prev';
       if (/_appt$/.test(anc) && !s.now && run.apptId && !runAppt(run, p)) { s.status = 'skipped'; s.doneAt = nowISO(); autoLog(p, 'Left out a step: ' + stepText(s), 'The booking it was about was cancelled'); changed = true; continue; }
@@ -2782,6 +2786,7 @@ function publicFormSubmit(token, raw, x) {
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
   if (p) formToList(f, a);
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
+  if (p) leadFormDone(p, f);
   // ruled: one of the form's own rules chose where this person goes. They are not shown the calendar (see cfMount in forms.js).
   const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '', ruled: !!go && formRuled(f, a) };
 }
