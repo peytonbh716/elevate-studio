@@ -394,6 +394,10 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.97.0', [
+    ['Twenty more website templates', 'Open Website, then Templates. They are sorted into Photo, Video, and Photo + video, 25 in all. Each one has every page built, its own look and its own wording.'],
+    ['Templates open more exactly', 'When you pick a template, every piece now lands where it was in the picture, with its full color.']
+  ]],
   ['2.96.0', [
     ['Make a carousel or a reel in one press', 'Social, Make a post. Pick a gallery and Elevate chooses the photos, designs three finished posts and lets you pick. Schedule one as it is, or change anything.'],
     ['Reels from photos or films', 'Elevate finds the shots in your film, cuts them to the beat of your song and saves a vertical video.'],
