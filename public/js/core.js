@@ -250,6 +250,8 @@ const stage = id => S.settings.stages.find(s => s.id === id) || S.settings.stage
 const stageIdx = id => S.settings.stages.findIndex(s => s.id === id);
 const stagesOn = () => S.settings.stages.filter(s => !s.off);   // the steps this studio uses, in order
 const signersOf = c => (c.signers && c.signers.length ? c.signers : null);
+// An offer can have a price now and an amount every month after that ("monthly"). pkgMoney says both in one line.
+const pkgMonthly = k => Math.max(0, Number(k && k.monthly) || 0), pkgMoney = k => money(k.price) + (pkgMonthly(k) ? ', then ' + money(pkgMonthly(k)) + ' a month' : '');
 const pkg = id => S.packages.find(x => x.id === id) || (/^cx/.test(id || '') ? S.proposals.flatMap(q => q.custom || []).find(x => x.id === id) : undefined);   // cx…: a price made for one proposal (from form answers), kept on that proposal
 const pkgLines = k => { const d = String((k && k.desc) || '').trim(); return (/\n/.test(d) ? d.split('\n') : k && k.own ? [d] : d.split(/,\s+/)).map(x => x.replace(/^[-•]\s*/, '').trim()).filter(Boolean); };
 const pkgFlat = k => pkgLines(k).join(', ');
