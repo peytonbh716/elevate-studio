@@ -1117,3 +1117,12 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
   switched off. Anything new a client can press must be safe to run there.
 - The booking page has four ready-made looks (`BOOK_LOOKS`). It still takes no custom code.
 
+
+## Files after an update, and starters the owner changed (2.99.2)
+
+- `public/_headers` sends `/js/*` and `/css/*` with `no-cache`: the browser asks for a newer copy on every load, so an update never mixes old
+  and new files. `mixedFiles(e)` in `public/js/ui.js` is the second net: a screen that fails with "is not defined" fetches every file fresh and
+  reloads once, at most every ten minutes. Leave both in place.
+- `own: true` on a workflow or an email template means the owner has saved it. `starterWf` and `starterMail` skip those, so "Delete starter
+  workflows" and "Use the new starter wording" never touch them. Set it wherever a new screen saves either one.
+- `offerStart(p)` in `views-b.js` decides what a new proposal has ticked for a business of kind `other`: the last offer made, else the first.
