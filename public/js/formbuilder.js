@@ -754,7 +754,7 @@ ACT['form.public'] = d => {
   const f = FB && FB.id === d.id ? FB : S.forms.find(x => x.id === d.id);
   openModal('Test: ' + f.name, `<p class="small muted" style="margin-bottom:10px">Sending this creates a real lead in your pipeline, so you can see the whole flow.${f.booking && f.booking.when ? ' The calendar step is left out of this test. Open the form by its link to see it.' : ''}</p><div id="cf-test"></div>`, { wide: true, noFocus: true });
   cfMount(document.getElementById('cf-test'), f, { shadow: true, look: cfLook(), formAttr: 'form.publicSubmit', params: cfParams(location.search, { page: location.href }), onSubmit: a => {
-    const saved = S.forms.find(x => x.id === f.id) || f, p = submitLeadForm(saved, a);
+    const saved = S.forms.find(x => x.id === f.id) || f, p = submitLeadForm(saved, a); leadFormDone(p, saved);
     openModal(S.settings.studio.name, `<div class="stack"><h2>${esc(f.thanks || 'Thank you!')}</h2>${f.redirect ? `<p class="small muted">On the live form, people are sent to ${esc(f.redirect)} instead of seeing this message.</p>` : ''}<div class="note">This added the contact and project, and sent your automatic reply.</div><div class="modal-foot"><button class="btn primary" data-act="form.seelead" data-to="project-${p.id}">Open the new lead</button></div></div>`, { noFocus: true });
     commit(); return { keep: true };
   } });

@@ -101,11 +101,11 @@ function portalFonts(st) {
 function portalCover(p, c, pv) {
   const st = S.settings.studio, ct = contactOf(p), td = today(), days = p.eventDate ? dayDiff(p.eventDate, td) : null, f = v => esc(fill(v, p)).replace(/\n/g, '<br>');
   const kind = ['photo', 'split', 'plain'].includes(c.cover) ? c.cover : 'band', img = kind === 'photo' || kind === 'split' ? portalPhoto(c.src) : '';
-  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}">${img ? `<img class="ph-img" src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${pv ? 'Payments from ' + esc(pv) + ' · ' : ''}${esc(fmtLong(p.eventDate))}${p.venue ? ' · ' + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
+  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}">${img ? `<img class="ph-img" src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${pv ? 'Payments from ' + esc(pv) + ' · ' : ''}${p.eventDate ? esc(fmtLong(p.eventDate)) : ''}${p.venue ? (p.eventDate ? ' · ' : '') + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
 }
 function portalHome(p) {
   const c = contactOf(p), st = S.settings.studio, cfg = portalCfg(p), todos = clientTodos(p), H = k => esc(portalLabel(cfg, k));
-  const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'), pv = S.settings.payerView || '', cs = S.contracts.filter(x => x.projectId === p.id && x.status !== 'draft' && (pv || !x.payerId)), fss = S.formSends.filter(x => x.projectId === p.id && x.status === 'submitted');
+  const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'), pv = S.settings.payerView || '', cs = S.contracts.filter(x => x.projectId === p.id && x.status !== 'draft' && (pv || !x.payerId)), fss = S.formSends.filter(x => x.projectId === p.id && x.status === 'submitted' && (S.forms.find(f => f.id === x.formId) || {}).kind !== 'lead');   // the form they first came in through is the studio's own record, not one of their documents
   const ms = S.messages.filter(m => m.projectId === p.id && (m.dir === 'in' || !['queued', 'failed'].includes(m.status))).sort((a, b) => a.ts.localeCompare(b.ts)).slice(-8);
   const links = p.deliverables.filter(d => d.done && d.link), ab = cfg.about || {}, abImg = portalPhoto(ab.src), own = (cfg.links || []).filter(x => x && x.q && /^https:\/\/[^\s"'<>]+$/i.test(x.a || '')).slice(0, 12);
   const sec = {
@@ -402,6 +402,15 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.99.1', [
+    ['No more mixed files after an update', 'A screen could say "hit a problem" for a few minutes after an update. Elevate now always loads the newest files, and repairs itself if one is out of date.'],
+    ['Start a workflow from a lead form', 'Pick any of your lead forms under "Starts when a form is submitted". It starts once the whole form is sent.'],
+    ['Sequences stop when the lead moves on', '"Stop if they move to another stage" now works for every kind of workflow, so someone who books a call stops getting emails about booking one.'],
+    ['Your colors on client pages', 'Dark or bold brand colors now read clearly on the client portal, proposals, contracts and invoices.'],
+    ['Removing a team member keeps their leads', 'Elevate asks who takes them. If the person has their own login, the leads stay with it.'],
+    ['Onboarding dates without an event date', 'For a business that is not weddings, the to-do dates count from the day the client joins.'],
+    ['Client portal', 'The form a client first came in through no longer shows among their documents.']
+  ]],
   ['2.99.0', [
     ['Preview everything', '"Preview as client" now works for the client portal, proposals, contracts, invoices, questionnaires, pricing guides, emails and the booking page. Look as a made-up client or a real one, on a computer or a phone. You can choose, sign, pay and book to the end. Nothing is saved, sent or charged.'],
     ['Texts show by themselves', 'A new text appears in the conversation within a few seconds, also while you are typing. Messages shows how many are waiting, and you see a note wherever you are in Elevate.'],

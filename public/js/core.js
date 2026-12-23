@@ -108,6 +108,8 @@ function applyBrand(asClient) {
   const lum = h => { const n = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * n[0] + 0.7152 * n[1] + 0.0722 * n[2]; };
   const con = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05), set = (k, v) => (v ? st.setProperty(k, v) : st.removeProperty(k));
   const bg = hex(b.bg), sf = hex(b.surface), ink = hex(b.ink), ac = hex(b.accent);
+  // A studio's own page colors: client pages drop the see-through cards and light buttons of the look, which only suit the look's own colors.
+  { const r = document.documentElement; if (onClientPage() && (bg || sf || ink)) r.dataset.branded = '1'; else delete r.dataset.branded; if (ac && (asClient || onClientPage())) { set('--hero', ac); set('--hero-ink', lum(ac) > 0.4 ? '#111111' : '#ffffff'); set('--hero-muted', lum(ac) > 0.4 ? 'rgba(17,17,17,.72)' : 'rgba(255,255,255,.8)'); } else ['--hero', '--hero-ink', '--hero-muted'].forEach(k => st.removeProperty(k)); }
   ['--bg', '--surface', '--ink', '--ink-2', '--muted', '--accent', '--btn-bg', '--accent-ink', '--accent-text', '--accent-soft', '--surface-2', '--font-display', '--font-body'].forEach(k => st.removeProperty(k));
   const css = getComputedStyle(document.documentElement), theme = k => { const v = css.getPropertyValue(k).trim(); return hex(v) || '#ffffff'; };
   set('--bg', bg); set('--surface', sf); if (bg || sf) set('--surface-2', `color-mix(in srgb, ${ink || theme('--ink')} 7%, ${sf || bg})`);

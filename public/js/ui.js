@@ -1,6 +1,16 @@
 'use strict';
 /* Shell, routing, dialogs and small HTML builders shared by every view. */
 const ACT = {}, FORM = {}, CHG = {}, VIEWS = {};
+/* Right after an update a browser can still hold one old file beside the new ones, and a screen then asks for something the old file
+   does not have. Fetch every file fresh and open the page again, at most once in ten minutes. True while that is happening. */
+let HEALING = false;
+function mixedFiles(e) {
+  if (!HOSTED || !/is not defined|is not a function/.test(String(e && e.message))) return false; if (HEALING) return true;
+  try { if (Date.now() - Number(sessionStorage.getItem('healed') || 0) < 6e5) return false; sessionStorage.setItem('healed', String(Date.now())); } catch (x) { return false; }
+  HEALING = true; const files = [...document.querySelectorAll('script[src],link[rel="stylesheet"][href]')].map(x => x.src || x.href).filter(u => u.startsWith(location.origin));
+  const saved = typeof flushNow === 'function' ? Promise.resolve().then(flushNow).catch(() => 0) : Promise.resolve();
+  Promise.race([saved, new Promise(r => setTimeout(r, 8000))]).then(() => Promise.all(files.map(u => fetch(u, { cache: 'reload' }).catch(() => 0)))).then(() => location.reload()); return true;
+}
 const ICON = {
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20H10v-6h4v6h4.5V9.5"/>',
   pipeline: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="6.5" rx="1.4"/>',
@@ -249,7 +259,7 @@ function render() {
     + (typeof hostedBanners === 'function' ? hostedBanners() : '')
     + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
   let html;
-  try { html = (VIEWS[V.route] || VIEWS.dashboard)(); } catch (e) { console.error(e); html = `<div class="card">${empty('This screen hit a problem', e.message)}</div>`; }
+  try { html = (VIEWS[V.route] || VIEWS.dashboard)(); } catch (e) { console.error(e); html = mixedFiles(e) ? `<div class="card">${empty('Finishing an update', 'One moment. This page reloads by itself.')}</div>` : `<div class="card">${empty('This screen hit a problem', e.message)}</div>`; }
   const top = sub + (typeof pageTip === 'function' && !/<h1>This screen hit/.test(html) ? pageTip(V.route) : '');
   c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', top) : top + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
   const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;

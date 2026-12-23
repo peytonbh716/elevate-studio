@@ -203,7 +203,7 @@ function markLost(p, reason) { const was = p.status; p.status = 'lost'; p.lostRe
 function ensureDeliverables(p) {
   if (p.deliverables && p.deliverables.length) return;
   p.deliverables = S.settings.deliverables.filter(r => r.svc === 'any' || p.services === 'both' || r.svc === p.services)
-    .map(r => ({ id: uid('d'), name: r.name, days: r.days, due: p.eventDate ? addDays(p.eventDate, r.days) : '', done: false, link: '' }));
+    .map(r => ({ id: uid('d'), name: r.name, days: r.days, due: p.eventDate || (S.settings.studio || {}).kind === 'other' ? addDays(p.eventDate || today(), r.days) : '', done: false, link: '' }));
 }
 function okItems() {
   const out = [], who = pid => coupleName(contactOf(proj(pid)));
@@ -608,6 +608,8 @@ function submitLeadForm(form, answers, opt = {}) {
   S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers });
   return p;
 }
+// A lead form was sent all the way: starts the workflows set to begin with this very form. (One set to "any form" is about questionnaires, as before.)
+function leadFormDone(p, form) { trigger('form_submitted', p, { formId: form.id, lead: true }); }
 // The rest of a form whose first page was saved when the calendar step was passed.
 function finishLeadForm(form, answers, fs) {
   const p = proj(fs.projectId), d = formLeadData(form, answers); fs.answers = answers; fs.submittedAt = nowISO(); delete fs.part; delete fs.resume;
@@ -661,8 +663,8 @@ function receiveMessage(p, body) {
 function leadOwnerNext() { const m = S.settings.meta || {}, to = m.leadsTo || ''; if (!to) return ''; if (to !== 'turns') return to; const who = (m.turnWho || []).filter(Boolean); if (!who.length) return ''; const i = (Number(m.turnAt) || 0) % who.length; m.turnAt = i + 1; return who[i]; }
 // Giving a lead to a person, or to nobody. Open tasks on that lead that were the old owner's go with it.
 function setOwner(p, id, name) { const was = p.ownerId || ''; id = id || ''; if (was === id) return false; if (id) p.ownerId = id; else delete p.ownerId; S.tasks.forEach(t => { if (t.projectId === p.id && !t.done && (t.who || '') === was) { if (id) t.who = id; else delete t.who; } }); log(p, 'edit', id ? 'Owner: ' + (name || 'changed') : 'Owner removed'); return true; }
-// Someone left the team: their leads and tasks go back to nobody, and they leave the rota for new leads.
-function personGone(id) { if (!id) return; S.projects.forEach(p => { if (p.ownerId === id) delete p.ownerId; }); S.tasks.forEach(t => { if (t.who === id) delete t.who; }); const m = S.settings.meta || {}; if (m.leadsTo === id) m.leadsTo = ''; if (m.turnWho) m.turnWho = m.turnWho.filter(x => x !== id); }
+// Someone left the team: their leads and tasks go to the person named (the same person's own login, or whoever the owner picked), or back to nobody.
+function personGone(id, to) { if (!id || id === to) return; S.projects.forEach(p => { if (p.ownerId === id) { if (to) p.ownerId = to; else delete p.ownerId; } }); S.tasks.forEach(t => { if (t.who === id) { if (to) t.who = to; else delete t.who; } }); const m = S.settings.meta || {}; if (m.leadsTo === id) m.leadsTo = to || ''; if (m.turnWho) m.turnWho = m.turnWho.filter(x => x !== id); }
 // A task on a lead is for that lead's owner unless it names someone else.
 function addTask(d) { const lead = d.projectId ? proj(d.projectId) : null, who = d.who != null ? d.who : (lead && lead.ownerId) || ''; const t = { id: uid('t'), title: d.title, projectId: d.projectId || '', due: d.due || '', done: false, auto: !!d.auto, created: nowISO(), notes: d.notes || '', remindAt: d.remindAt || '', repeat: d.repeat || '' }; if (who) t.who = who; S.tasks.push(t); return t; }
 /* Ticking off a repeating task adds the next one. */
@@ -816,7 +818,7 @@ function trigger(type, p, ctx = {}) {
   if (p && p.noAuto) return;   // an imported project stays quiet until the studio turns automation on for it
   S.workflows.filter(w => w.active && w.trigger.type === type && bookHit(w.trigger, type, ctx) && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)
     && (type !== 'tag_added' || !String(w.trigger.tag || '').trim() || String(w.trigger.tag).trim().toLowerCase() === String(ctx.tag || '').trim().toLowerCase())
-    && (type !== 'form_submitted' || !w.trigger.formId || w.trigger.formId === ctx.formId)).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId }));
+    && (type !== 'form_submitted' || (w.trigger.formId ? w.trigger.formId === ctx.formId : !ctx.lead))).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId }));
 }
 /* A workflow that starts on a standard stage also starts when a lead enters a stage of its own pipeline that means the same thing
    (once, not again when it moves between two stages of that meaning). */
@@ -838,7 +840,7 @@ function timeTriggers(td) {
 }
 function startRun(w, p, opt = {}) {
   if (!opt.force && S.runs.some(r => r.wfId === w.id && r.projectId === p.id && (!w.again || r.status === 'active'))) return null;   // once per client, unless the workflow is set to run again
-  const run = { id: uid('r'), wfId: w.id, name: w.name, onLost: w.trigger.type === 'marked_lost', stopWhenBooked: !!w.stopWhenBooked, stopOnReply: !!w.stopOnReply, why: (TRIGGERS[w.trigger.type] || '').toLowerCase(), stopOnLeave: !!w.stopOnLeave && w.trigger.type === 'stage_entered', stageId: opt.stageId || w.trigger.stageId || '', projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
+  const run = { id: uid('r'), wfId: w.id, name: w.name, onLost: w.trigger.type === 'marked_lost', stopWhenBooked: !!w.stopWhenBooked, stopOnReply: !!w.stopOnReply, why: (TRIGGERS[w.trigger.type] || '').toLowerCase(), stopOnLeave: !!w.stopOnLeave, stageId: opt.stageId || (w.trigger.type === 'stage_entered' && w.trigger.stageId) || (w.stopOnLeave ? p.stage : ''), projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
   if (opt.apptId) { run.apptId = opt.apptId; if (w.trigger.type === 'appointment_ended') run.afterCall = true; }
   S.runs.push(run); log(p, 'workflow', `Workflow started: ${w.name}`, opt.ts); if (!opt.ts) autoLog(p, `Started the workflow "${w.name}"`, TRIGGERS[w.trigger.type] || 'Started by hand'); return run;
 }
@@ -1014,7 +1016,7 @@ function tick(force) {
       if (s.status === 'approval') break;
       if (s.in && wfOffPath(run, s)) { s.status = 'skipped'; changed = true; continue; }
       if (run.stopWhenBooked && p.bookedAt) { run.status = 'stopped'; changed = true; break; }
-      if (run.stopOnLeave && run.stageId && p.stage !== run.stageId) { run.status = 'stopped'; changed = true; break; }   // the client moved on, so the sequence for that step ends
+      if (run.stopOnLeave && run.stageId && p.stage !== run.stageId && !(stage(run.stageId).role === 'call' && stage(p.stage).role === 'call')) { run.status = 'stopped'; changed = true; break; }   // the client moved on, so the sequence for that step ends (from one "call booked" stage to another, such as unconfirmed to confirmed, is not moving on)
       if (run.afterCall) { const a = S.appts.find(x => x.id === run.apptId); if (!a || a.status === 'cancelled' || a.outcome === 'noshow') { run.status = 'stopped'; log(p, 'workflow', `Workflow stopped, the call did not happen: ${run.name}`); changed = true; break; } }   // marked as missed before this step came round
       const anc = (s.delay || {}).anchor || 'after_prev';
       if (/_appt$/.test(anc) && !s.now && run.apptId && !runAppt(run, p)) { s.status = 'skipped'; s.doneAt = nowISO(); autoLog(p, 'Left out a step: ' + stepText(s), 'The booking it was about was cancelled'); changed = true; continue; }
