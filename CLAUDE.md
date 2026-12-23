@@ -1092,6 +1092,13 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
   (`pvTakeOver`). A new client screen must run inside `pvRun`, where saving, sending and going to another page are switched off.
 - The booking page's frame is `bookFrame` in `scheduler.js`, used by the page and by its preview.
 
+## Workflows from lead forms (2.99.1)
+
+- `leadFormDone` starts workflows whose trigger is `form_submitted` with that form's id, once the whole form is sent. A workflow set to
+  "Any questionnaire" does not start on lead forms. People a form's rule sends away still become leads: gate the workflow with "Gave this exact answer".
+- `stopOnLeave` works for every trigger. Moving between two "Call booked" stages does not count as leaving.
+- Client pages in the studio's own colors get `data-branded` on `<html>` (`applyBrand`), which switches off the see-through cards.
+
 ## Contracts, proposals and guides (2.98)
 
 - A proposal is accepted when its agreement is signed by everyone (`acceptProposal` in `engine.js`, called from
