@@ -1126,3 +1126,15 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
 - `own: true` on a workflow or an email template means the owner has saved it. `starterWf` and `starterMail` skip those, so "Delete starter
   workflows" and "Use the new starter wording" never touch them. Set it wherever a new screen saves either one.
 - `offerStart(p)` in `views-b.js` decides what a new proposal has ticked for a business of kind `other`: the last offer made, else the first.
+
+## Contracts brought in from a PDF, and offers with a monthly amount (2.99.3)
+
+- `pdfContract(file)` in `public/js/extra.js` reads a contract PDF in the browser (PDF.js, nothing is uploaded) into the editor's own marks, and
+  leaves out page footers, a signing service's audit page and, in a signed copy, what was typed over the blank lines. `contractBlanks(text)` turns
+  "______" into blanks and the signing block into `{{sign.all}}`. Word files and pasted text go through `contractBlanks` too.
+- A blank can start itself: `auto` is `package`, `price` or `plan` (`blankAuto` in `engine.js`). A proposal never asks for those.
+- A package may have `contractTplId` (its own contract) and `monthly` (an amount every month after the price). A proposal whose `contractTplId` is
+  `'__offer'` uses the contract of the package the client picks (`offerTpl`). `invoice.monthly` is shown to the client. When the proposal is accepted,
+  `acceptProposal` sets `invoice.recur` with its own `items`, so the copies are the monthly amount and not the first price. Use `recurTotal(inv)` for
+  what a copy comes to and `pkgMoney(k)` to show a price. All amounts come from the studio's own records.
+- The trigger `contract_sent` starts a workflow when a contract goes out (not for amendments, addenda or a payer's agreement).
