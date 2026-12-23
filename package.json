@@ -1,11 +1,11 @@
 {
   "name": "wedding-studio-crm",
-  "version": "2.99.3",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --local",
     "deploy": "wrangler deploy && node scripts/lock-keys.mjs --auto",
     "check": "node scripts/check.mjs",
     "lock-keys": "node scripts/lock-keys.mjs",

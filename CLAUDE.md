@@ -158,6 +158,8 @@ that way.
 | Lead owners and who a task is for | `peopleAll` and the helpers under it in `public/js/ui.js` (who the people are), `leadOwnerNext`, `setOwner`, `personGone` in `public/js/engine.js`, the "Lead owners" card in `public/js/views-c.js`, `alertsTo` in `src/worker.js` (a reminder goes to that person) |
 | Starter content: stages, packages, email and contract templates | `public/js/seed.js` (new studios only) |
 | Server routes, payments, email sending, the every-minute job | `src/worker.js` |
+| Notes on a project, opening files, the offline copy | `public/js/notes.js`, `src/notes.js`, `public/sw.js` |
+| Calls: the library, recording, transcripts, sharing, Grain and Google Meet | `public/js/calls.js`, `public/js/call-page.js`, `public/js/rec-worklet.js`, `src/calls.js` |
 | Gmail: sending (SMTP) and reading replies (IMAP) | `src/mail.js` |
 | Notifications on a phone or computer | `public/js/push.js` (the button and this device), `public/sw.js` (shows the notification), "notifications on a phone or computer" in `src/worker.js` (sending), `ownerAlerts` in `src/ctx-extra.js` (which events) |
 | What the server lets a client see or do | `src/ctx-extra.js` |
@@ -1138,3 +1140,25 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
   `acceptProposal` sets `invoice.recur` with its own `items`, so the copies are the monthly amount and not the first price. Use `recurTotal(inv)` for
   what a copy comes to and `pkgMoney(k)` to show a price. All amounts come from the studio's own records.
 - The trigger `contract_sent` starts a workflow when a contract goes out (not for amendments, addenda or a payer's agreement).
+
+## Names, notes, files and calls (3.0.0)
+
+- **Names.** Use `projLabel(p)` wherever a lead or project is named on a screen, never `p.name` or the contact's name. A typed or imported name is
+  shown as it is; a name made from the contact is drawn by `S.settings.naming`. `projWho(p)` is the contact when the name does not already say it.
+- **Notes** (`src/notes.js`, `public/js/notes.js`) live in the table `notes`, not in `docs`, and are read one project at a time. The body is HTML:
+  every drawing goes through `noteClean`, whoever wrote it. Saving sends `rev`; a note changed elsewhere answers 409 and nothing is lost.
+- **Opening a file** (`file.see`) fetches it and draws it with our own code. `sendFile` still always sends the attachment header, and `?see=1` only names
+  pictures, sound and video as what they are. Never add HTML, SVG or PDF to `SEE_TYPES`, and never put an uploaded file in a frame.
+- **Offline copy**: a page with no code in it, kept in the browser's cache `elevate-offline`. `sw.js` shows it only when a page cannot be reached. Signing
+  out deletes it. Never cache the app itself or any `/api/` answer.
+- **Calls** (`src/calls.js`, `public/js/calls.js`): the video is in the R2 bucket of the galleries under `STUDIO/calls/ID/v`, the words in `call_text`.
+  `pass` and `can` hold the team-role limits; every new call route needs `pass`. A shared link reads one call and never the client or the notes.
+  Deleting a project deletes its notes and calls.
+- Speech to text and the notes use the `AI` binding (Workers AI). A copy without it still works: `aiOn()` says so. `scripts/build-info.mjs` writes the
+  owner's settings file with that one line added (`withAi`). `npm run dev` and the health check use `--local`, because the AI binding otherwise needs a
+  Cloudflare sign-in. Tests use `CF_AI_URL` and `GRAIN_API_URL` as stand-ins.
+- The browser does the heavy work: it finds the sound in an MP4 (`mp4Sound`), cuts it at quiet moments (`Cutter`) and sends 30-second pieces. While
+  recording, `rec-worklet.js` hears the two sides apart, which is how the transcript knows who spoke. Never record without the reminder window.
+- The Grain key is kept with the other keys and is never sent to the address a recording is downloaded from.
+- **A date question** opens our own small calendar when `form.pickDate` is on. The browser's own cannot open inside a frame on another website.
+

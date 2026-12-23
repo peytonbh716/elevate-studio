@@ -20,5 +20,7 @@
   "d1_databases": [{ "binding": "DB", "database_name": "elevate" }],
   // Runs workflows, reminders, autopay and the email queue every minute, even with the CRM closed.
   "triggers": { "crons": ["* * * * *"] },
+  // Turns recorded calls into text and writes the notes, with Cloudflare's own AI on your account. Part of the free plan, up to a daily amount.
+  "ai": { "binding": "AI" },
   "observability": { "enabled": true }
 }
