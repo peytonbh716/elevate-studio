@@ -25,8 +25,8 @@
     const base = '/api/public/portal/' + encodeURIComponent(KEY);
     PORTAL_FILES_BASE = base + '/files';
     render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || ''; content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}${foot()}</div>`; afterRender(); };
-    selectProposal = (pr, packageId, addonIds) => { OPS.push({ op: 'select', id: pr.id, packageId, addonIds }); };
-    signContract = (c, sig) => { OPS.push({ op: 'sign', id: c.id, sig }); };
+    selectProposal = (pr, packageId, addonIds, o) => { OPS.push({ op: 'select', id: pr.id, packageId, addonIds, planId: (o || {}).planId || '' }); };
+    signContract = (c, sig, o) => { OPS.push({ op: 'sign', id: c.id, sig, fills: (o || {}).fills || {} }); };
     payPart = (inv, partId) => { OPS.push({ op: 'payTest', invoiceId: inv.id, partId }); };
     saidPaid = (inv, partId) => { OPS.push({ op: 'saidPaid', invoiceId: inv.id, partId }); };
     submitForm = (fs, answers) => { OPS.push({ op: 'form', id: fs.id, answers }); };
@@ -96,7 +96,9 @@
     render = () => {
       document.title = 'Book with ' + S.settings.studio.name;
       const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">A confirmation is on its way to your email.</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
-      content().innerHTML = `${head()}<div class="doc book-doc">${body}</div>${foot()}`; sized();
+      const L = (S.settings.studio || {}).book || {}, st = EMBED || !L.photo ? '' : L.style, hi = `<h1 class="bkp-h">${esc(L.title || 'Book a time')}</h1>${L.line ? `<p class="bkp-l">${esc(L.line)}</p>` : ''}`, plain = !(S.missing || BK.done || mine), main = plain ? `${st && st !== 'full' ? '' : hi}<div style="margin-top:${st === "full" ? 20 : st ? 0 : 12}px">${bookingBody()}</div>` : body;
+      document.body.dataset.bkp = st || 'plain'; if (L.color) { document.body.style.setProperty('--bkc', L.color); const n = parseInt(L.color.slice(1), 16); document.body.style.setProperty('--bkt', ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#1b1b1f' : '#ffffff'); document.body.dataset.bkc = '1'; }
+      content().innerHTML = st ? `<div class="bkp bkp-${st}"><div class="bkp-pic"><img src="${esc(L.photo)}" alt=""><div class="bkp-over">${head()}${plain ? hi : ''}</div></div><div class="bkp-main"><div class="doc book-doc">${main}</div>${foot()}</div></div>` : `${head()}<div class="doc book-doc">${main}</div>${foot()}`; sized();
     };
     openBooking = () => { if (!OPS.length) render(); };   // while a booking is on its way to the server, wait for the answer before showing it
     ACT['bk.pick'] = () => { picking = true; Object.assign(BK, { type: mine.typeId, only: true, move: mine.id, date: null, month: '', done: null }); render(); };

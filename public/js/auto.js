@@ -109,7 +109,7 @@ function quoteMake(run, s, p) {
 }
 // Marks it sent and emails the client their link. False when it must not go out yet.
 function quoteSend(run, s, p) {
-  const pr = quoteMake(run, s, p); if (!pr || quotePacks({ packageIds: pr.packageIds }, p).some(k => k.example)) return false; if (pr.status !== 'draft') return true;
+  const pr = quoteMake(run, s, p); if (!pr || quotePacks({ packageIds: pr.packageIds }, p).some(k => k.example)) return false; if (pr.status !== 'draft') return true; if (proposalMissing(pr).length) return false;   // its contract has a blank only the owner can fill
   sendProposal(pr); pr.via = 'email'; const t = S.emailTpls.find(x => x.key === 'proposal') || { subject: 'Your proposal is ready', body: 'Hi {{client.firstName}},\n\nYour proposal is ready here: {{portal.link}}\n\n{{studio.owner}}' };
   sendEmail(p, { subject: fill(t.subject, p), body: fill(t.body, p) }, { auto: true, quiet: true }); return true;
 }

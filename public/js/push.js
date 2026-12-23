@@ -53,7 +53,14 @@ ACT['push.off'] = async () => {
   try { if (PUSH.sub) { await api('POST', '/api/push/unsubscribe', { endpoint: PUSH.sub.endpoint }); await PUSH.sub.unsubscribe(); } } catch (e) { }
   PUSH.sub = null; PUSH.state = 'off'; toast('Notifications are off for this device'); pushShow();
 };
-ACT['push.test'] = async () => { try { await api('POST', '/api/push/test', {}); toast('Test sent. It should appear in a few seconds.'); } catch (e) { toast(e.message, 'bad'); } };
+/* The test says what happened, step by step: refused by the notification service, never arrived, or arrived but this computer is not showing it.
+   A device whose address went stale (a new browser profile, cleared data) signs up again by itself, once. */
+ACT['push.test'] = async (d, el) => { if (el) { el.disabled = true; el.textContent = 'Sending…'; } const mac = /Mac/.test(navigator.platform), where = mac ? 'System Settings, Notifications, then your browser' : /Win/.test(navigator.platform) ? 'Settings, System, Notifications, then your browser' : 'your device settings, Notifications, then this app'; let got = false; const hear = e => { if (e.data && e.data.crmPush) got = true; };
+  navigator.serviceWorker.addEventListener('message', hear);
+  try { try { await api('POST', '/api/push/test', {}); } catch (e) { if (!PUSH.reg || !PUSH.key || Notification.permission !== 'granted') throw e; if (PUSH.sub) await PUSH.sub.unsubscribe().catch(() => { }); PUSH.sub = await PUSH.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushBytes(PUSH.key) }); await api('POST', '/api/push/subscribe', PUSH.sub.toJSON()); await api('POST', '/api/push/test', {}); }
+    for (let i = 0; i < 24 && !got; i++) await new Promise(r => setTimeout(r, 500));
+    openModal(got ? 'It arrived' : 'It was sent, but has not arrived', got ? `<div class="stack"><p>This device got the test. You should have seen a notification just now.</p><p class="small muted">Saw nothing? The device is hiding them. Turn them on in ${where}, and check that Do Not Disturb or Focus is off.</p></div>` : `<div class="stack"><p>The notification service took the test, but it did not reach this browser within 12 seconds.</p><ol class="howto"><li>Check that Do Not Disturb or Focus is off, and that notifications are allowed in ${where}.</li><li>Press Turn off, then Turn on notifications, and test again.</li><li>A VPN, a work network or a private window can block notifications. Try without it.</li></ol></div>`, { noFocus: true }); }
+  catch (e) { toast(e.message, 'bad'); } finally { navigator.serviceWorker.removeEventListener('message', hear); if (el && el.isConnected) { el.disabled = false; el.textContent = 'Send a test'; } } };
 // Signing out on this device stops its notifications.
 { const out = ACT['h.logout']; ACT['h.logout'] = async () => { try { if (PUSH.sub) await PUSH.sub.unsubscribe(); } catch (e) { } return out(); }; }
 // Tapping a notification while the CRM is open goes to the page it is about.
