@@ -590,7 +590,7 @@ async function galSend(g, file, sec, pos, onPart) {
     if (clean) { if (clean !== mid) await galPut(g.id, meta.id, 'o', clean, 'image/jpeg'); }
     else if (big) await galBig(g, meta.id, file, type, onPart); else await galTry(() => galPut(g.id, meta.id, 'o', file, type), 2); }
   catch (e) { api('DELETE', '/api/galleries/' + g.id + '/items/' + meta.id).catch(() => { }); throw e; }
-  return { kind, id: meta.id };
+  return { kind, id: meta.id, w, h };
 }
 CHG['gal.files'] = async (v, d, el) => {
   // Files keep the order of their names (IMG_0009 before IMG_0010), whichever finishes sending first.

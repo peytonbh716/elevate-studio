@@ -394,6 +394,11 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.95.0', [
+    ['Your calendar shows what is on it', 'Events from Google, Apple or Outlook now show by name on the Calendar page, not just as Busy. Press one for the time and place. Only the account owner sees the names. Clients never do.'],
+    ['Drop finished posts on the social calendar', 'Drag files from your computer onto a day, or press Upload. Several files can be one post or separate posts spread over your posting times.'],
+    ['Designs are never cropped without asking', 'A finished design you upload is shown whole. Choose a shape if you want it cropped.'],
+  ]],
   ['2.94.0', [
     'Social calendar, under Tools: plan posts with photos and films from your galleries. Instagram and Facebook post by themselves. TikTok and others send you a reminder with everything ready to share',
     'Instagram messages without ManyChat: read and answer DMs here for free. Open Setup, Integrations, Instagram messages']],

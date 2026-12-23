@@ -355,13 +355,25 @@ ACT['contact.del'] = d => { S.contacts = S.contacts.filter(c => c.id !== d.id); 
 ACT['contact.export'] = () => saveSheet('contacts', ([['Name', 'Partner', 'Email', 'Phone', 'Company', 'Website', 'Social', 'Address', 'Tags']].concat(S.contacts.map(c => [c.name, c.partnerName, c.email, c.phone, c.company || '', c.website || '', c.social || '', c.address || '', (c.tags || []).join('; ')]))));
 
 /* ---------- calendar ---------- */
+// The owner's own Google, Apple or Outlook calendar. Its names come from an address only the owner can read, and are never saved in the
+// studio's lists. Until they arrive, and for everyone else, the same times show as Busy.
+const CALX = { list: null, at: 0, busy: false, tries: 0 };
+function calMine() {
+  const av = S.settings.availability, on = (av.external || []).length || (av.gcalBusy || []).length || av.gcalOn, own = typeof HOSTED !== 'undefined' && HOSTED && typeof ME === 'object' && ME && ME.user && ME.user.role === 'owner';
+  if (own && !CALX.busy && Date.now() - CALX.at > 3e5) calPull();
+  if (own && CALX.list) { const mine = new Set(S.appts.map(a => a.gcal).filter(Boolean)); return CALX.list.filter(e => !e.id || !mine.has(e.id)); } return on ? (av.external || []).concat(av.gcalBusy || []) : [];
+}
+async function calPull() { CALX.busy = true; CALX.at = Date.now(); try { const r = await api('GET', '/api/calendar/mine'); if (r.wait && CALX.tries++ < 5) setTimeout(() => { if (V.route === 'calendar') calPull(); else CALX.at = 0; }, 5000); if (!r.wait) CALX.tries = 0; const was = JSON.stringify(CALX.list); CALX.list = r.wait && !r.list.length ? null : r.on ? r.list : null; if (V.route === 'calendar' && JSON.stringify(CALX.list) !== was && !document.querySelector('.modal')) render(); } catch (e) { /* the times still show as Busy */ } CALX.busy = false; }
+ACT['cal.ext'] = d => { const e = calMine()[Number(d.id)]; if (!e) return; const t = x => hm12(hm(x.slice(11))), a = e.start.slice(0, 10), z = e.allDay && e.end > e.start ? addDays(e.end.slice(0, 10), -1) : e.end.slice(0, 10), when = e.allDay ? (z > a ? `${fmtLong(a)} to ${fmtLong(z)}` : `${fmtLong(a)}, all day`) : z > a ? `${fmtLong(a)}, ${t(e.start)} to ${fmtLong(z)}, ${t(e.end)}` : `${fmtLong(a)}, ${t(e.start)} to ${t(e.end)}`;
+  openModal(e.title || 'Busy', `<div class="stack"><p>${esc(when)}</p>${e.where ? `<p class="small muted">${esc(e.where)}</p>` : ''}<p class="small muted">${e.free ? 'Marked free in your calendar, so clients can still book this time.' : 'Clients cannot book this time. They never see what it is.'} To change it, change it in your own calendar.</p>${e.link ? `<div class="row"><a class="btn" href="${esc(e.link)}" target="_blank" rel="noopener">Open in Google Calendar</a></div>` : ''}</div>`); };
 function calItems() {
   const items = {}; const add = (d, o) => { if (d) (items[d] = items[d] || []).push(o); };
   activeProjects().forEach(p => { if (p.eventDate) add(p.eventDate, { cls: p.bookedAt ? 'wed' : 'task', text: (p.bookedAt ? '' : 'Lead: ') + coupleName(contactOf(p)), to: 'project-' + p.id }); (p.deliverables || []).filter(d => !d.done && d.due).forEach(d => add(d.due, { cls: 'deliv', text: `${d.name}: ${first(contactOf(p).name)}`, to: 'project-' + p.id, tab: 'deliverables' })); });
   S.appts.filter(a => a.status === 'confirmed').forEach(a => add(a.start.slice(0, 10), { cls: 'appt', text: `${hm12(hm(a.start.slice(11))).replace(':00', '')} ${a.title}`, to: a.projectId ? 'project-' + a.projectId : 'scheduler' }));
   openParts().forEach(x => add(x.part.due, { cls: 'pay', text: `${money(x.part.amount)} due: ${first(contactOf(x.p).name)}`, to: 'project-' + x.p.id, tab: 'payments' }));
   S.tasks.filter(t => !t.done && t.due).forEach(t => add(t.due, { cls: 'task', text: t.title, to: 'tasks' }));
-  (S.settings.availability.external || []).concat(S.settings.availability.gcalBusy || []).forEach(e => add(e.start.slice(0, 10), { cls: 'task', text: e.allDay ? 'Busy all day (your calendar)' : `${hm12(hm(e.start.slice(11))).replace(':00', '')} Busy (your calendar)`, to: 'scheduler' }));
+  calMine().forEach((e, n) => { const t = e.title || 'Busy', days = []; let d = e.start.slice(0, 10); const last = e.end > e.start ? (e.end.slice(11) === '00:00' ? addDays(e.end.slice(0, 10), -1) : e.end.slice(0, 10)) : d; do { days.push(d); d = addDays(d, 1); } while (d <= last && days.length < 60);
+    days.forEach((x, i) => add(x, { cls: 'ext', text: e.allDay || i ? t : `${hm12(hm(e.start.slice(11))).replace(':00', '')} ${t}`, act: 'cal.ext', id: String(n) })); });
   (S.settings.availability.own || []).forEach(e => add(e.start.slice(0, 10), { cls: 'own', text: e.allDay ? e.title : `${hm12(hm(e.start.slice(11))).replace(':00', '')} ${e.title}`, act: 'cal.own', id: e.id }));
   return items;
 }
@@ -369,7 +381,7 @@ VIEWS.calendar = () => {
   const cur = V.calMonth || today().slice(0, 7), [y, m] = cur.split('-').map(Number), firstDay = new Date(y, m - 1, 1), start = new Date(y, m - 1, 1 - firstDay.getDay()), all = calItems(), td = today();
   // The legend names only the kinds this calendar holds, and a press on one hides or shows it.
   const hide = S.settings.meta.calHide || [], coach = (S.settings.studio || {}).kind === 'other', have = new Set(); Object.values(all).forEach(l => l.forEach(o => have.add(o.cls)));
-  const kinds = [['own', 'Your own event'], ['wed', coach ? 'Client start date' : 'Event'], ['appt', coach ? 'Call' : 'Call or session'], ['pay', 'Payment due'], ['deliv', 'Deliverable'], ['task', coach || !activeProjects().some(p => p.eventDate && !p.bookedAt) ? 'Task' : 'Task, or a lead\'s date']].filter(k => k[0] === 'own' || have.has(k[0]));
+  const kinds = [['own', 'Your own event'], ['ext', 'Synced calendar'], ['wed', coach ? 'Client start date' : 'Event'], ['appt', coach ? 'Call' : 'Call or session'], ['pay', 'Payment due'], ['deliv', 'Deliverable'], ['task', coach || !activeProjects().some(p => p.eventDate && !p.bookedAt) ? 'Task' : 'Task, or a lead\'s date']].filter(k => k[0] === 'own' || have.has(k[0]));
   const items = {}; Object.keys(all).forEach(d => { const l = all[d].filter(o => !hide.includes(o.cls)); if (l.length) items[d] = l; });
   let cells = ''; for (let i = 0; i < 42; i++) { const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), ds = ymd(d); if (i >= 35 && d.getMonth() !== m - 1) break;
     const its = items[ds] || []; cells += `<div class="day ${d.getMonth() !== m - 1 ? 'out' : ''} ${ds === td ? 'today' : ''}" data-act="cal.day" data-d="${ds}" role="button" tabindex="0" aria-label="${esc(fmtLong(ds))}: ${its.length ? its.length + ' on this day. ' : ''}Open to add something"><span class="dn">${d.getDate()}</span><span class="day-add" aria-hidden="true">+</span>${its.slice(0, 4).map(o => calEv(o)).join('')}${its.length > 4 ? `<span class="xs muted">+${its.length - 4} more</span>` : ''}</div>`; }
