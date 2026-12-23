@@ -394,6 +394,13 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['2.96.0', [
+    ['Make a carousel or a reel in one press', 'Social, Make a post. Pick a gallery and Elevate chooses the photos, designs three finished posts and lets you pick. Schedule one as it is, or change anything.'],
+    ['Reels from photos or films', 'Elevate finds the shots in your film, cuts them to the beat of your song and saves a vertical video.'],
+    ['22 templates, and your own', 'Colors can come from your photos. Move the words, swap photos, change the layout, then save it as your own template for next time.'],
+    ['Clips, several galleries, and both ways', 'Put a clip inside a carousel, mix photos from several galleries, or turn a carousel into a reel and back.'],
+    ['Your own AI can choose, if you want', 'Connect it, switch it on, and type what you are after. It is optional and off until the owner turns it on.'],
+  ]],
   ['2.95.0', [
     ['Your calendar shows what is on it', 'Events from Google, Apple or Outlook now show by name on the Calendar page, not just as Busy. Press one for the time and place. Only the account owner sees the names. Clients never do.'],
     ['Drop finished posts on the social calendar', 'Drag files from your computer onto a day, or press Upload. Several files can be one post or separate posts spread over your posting times.'],
