@@ -1,4 +1,4 @@
-# Elevate
+# Elevate by Peyton Helm
 
 A free CRM for wedding photographers and videographers. You run your own copy on Cloudflare, so there is no monthly
 subscription to anyone. Your clients get their own portal link to choose a package, sign the contract and pay.

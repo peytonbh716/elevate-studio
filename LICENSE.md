@@ -1,8 +1,8 @@
-# Elevate licence
+# Elevate by Peyton Helm: licence
 
 Copyright (c) 2026 Peyton Helm Productions, LLC. All rights reserved.
 
-Elevate is free to use. This licence says what "use" covers.
+Elevate by Peyton Helm ("Elevate") is free to use. This licence says what "use" covers.
 
 ## You may
 
@@ -13,7 +13,7 @@ Elevate is free to use. This licence says what "use" covers.
 
 - Sell, rent or license Elevate, or any changed version of it, to anyone else.
 - Offer Elevate, or any changed version of it, to other people as a hosted service.
-- Remove or change the Elevate name or the "by Peyton Helm" credit and present it as your own product.
+- Remove or change the "Elevate by Peyton Helm" name and present it as your own product.
 - Publish or pass on copies of the code, changed or not, except by pointing people to the official page.
 
 ## No warranty

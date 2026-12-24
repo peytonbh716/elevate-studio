@@ -159,6 +159,11 @@ that way.
 | Starter content: stages, packages, email and contract templates | `public/js/seed.js` (new studios only) |
 | Server routes, payments, email sending, the every-minute job | `src/worker.js` |
 | Projects table and board, editing stages, delivery deadlines | `public/js/projects.js` |
+| Money in chart, the yearly goal | `public/js/money.js`, `moneyLines` in `public/js/engine.js` |
+| A project's Team tab, messages to the team, the Team files page, the storage bar | `public/js/team.js` |
+| The file browser and uploader for team files | `public/js/teamfiles.js` (screens), `src/teamfiles.js` (server) |
+| What a team member sees | `public/js/crew.js` (with a login), `public/js/job.js` (by link), `public/js/jobface.js` (one job) |
+| Sales room (in person sales) | `public/js/ips.js` |
 | Notes on a project, opening files, the offline copy | `public/js/notes.js`, `src/notes.js`, `public/sw.js` |
 | Calls: the library, recording, transcripts, sharing, Grain and Google Meet | `public/js/calls.js`, `public/js/call-page.js`, `public/js/rec-worklet.js`, `src/calls.js` |
 | Gmail: sending (SMTP) and reading replies (IMAP) | `src/mail.js` |
@@ -447,7 +452,7 @@ and films, marks favorites and downloads them. Server: `src/gallery.js`. Studio 
 - Galleries are on for everyone. Without R2, `smallStore` in `src/gallery.js` keeps one 2048 px copy and a thumbnail of each photo in
   the studio's own database (`gallery_blobs`, 200 MB at most, because a free database holds 500 MB and the CRM needs room too).
 - For films, originals and more room, the owner adds R2 (bound as `GALLERY`): Cloudflare wants a card on file, the first 10 GB a month
-  is free, then about 1.5 cents per GB a month. In a folder: `npm run galleries`, then check and deploy. New files then go to R2, and
+  is free, then about 1.9 cents per GB a month. In a folder: `npm run galleries`, then check and deploy. New files then go to R2, and
   photos already in the database keep working (`bothStores`). `carry-over.mjs` keeps the setting on update.
 - Designs live in `settings.galDesigns` as `{ id, name, site, live, only }`. `site` is the working copy, `live` is what clients see and
   only "Save for clients" changes it. A gallery points at one with `design.page`; with none, or a deleted one, it shows the simple page.
@@ -1173,3 +1178,24 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
 - A second shooter's rate is `team[].rate` with `per` (day or hour); what they get for one project is `project.crewPay[id].amount`.
 - An input for a typed date must save on leaving the box, not on `change`: a browser sends `change` at every digit.
 
+## Team files, team messages, money and the sales room (3.2.0)
+
+- Team files live in the studio's R2 bucket under `team/<studio>/<folder>/<file>`, never in the database. `ctx()` in `src/teamfiles.js` decides
+  who is asking: staff, a crew login (only folders of projects they are on, or folders they were added to) or a share link (one folder). Every
+  address goes through `space()` or `file()`, which check it again. Files come back as pictures, film, sound or downloads, never as a page.
+- A file goes up in 64 MB parts straight through to storage, and each part is noted in `team_parts`, so choosing the same file again carries on.
+  Keep parts under 95 MB (Cloudflare's limit for one request) and all but the last the same size.
+- Nothing deletes footage unless the owner ticked "Delete the files by themselves" on that folder, and a task comes first (`sweep`). Deleting a
+  project leaves its folder.
+- Storage costs are an estimate from `GB_PRICE` and `FREE_GB` in `src/teamfiles.js`. If Cloudflare changes its price, change it there. Never call the
+  storage free or unlimited: it has no size limit, and it costs the owner money.
+- `/job/<link>` opens one job for one person: `jobSlice` must never send prices, payments, contracts, client emails or client notes, and the client's
+  phone only when the owner ticked it. Taking someone off a project ends their link. `/share/<link>` opens one folder and ends on its date.
+- Messages to the team have no `projectId` (they have `team` and `jobId`), so they never show in a client's conversation. `teamSend` is the only way to send one.
+- Team reminders (`settings.teamRemind`) and "opened" on emails (`settings.email.track`) are off until the owner turns them on.
+- "Delivered" is never guessed: Resend says so, or a Gmail inbox check after sending found no failure (`mailCame`). Outlook only shows Sent.
+- The Sales room never makes up a price: a size without one says so. The invoice is an ordinary draft made with `newInvoice`.
+- `/api/money/all` sends days, amounts and states for businesses the person owns or manages. Never add names to it.
+- Versions of an edit share `team_files.stack`; `ver` counts up as each one finishes (`settle`). A version can be cleared (`gone`) to save space: the row
+  and its notes stay, the video does not. Clearing a folder by its date does the same for anything with versions. This review is for the team only. Clients
+  review films in a gallery, which is separate.
