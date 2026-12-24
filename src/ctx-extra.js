@@ -532,12 +532,37 @@ function autopayResult(d, outcome, why) {
   if (part.apFails >= 3) { p.autopay.on = false; log(p, 'payment', 'Autopay turned off after three failed attempts'); }
 }
 
-/* Team members with a crew login see only the weddings they are assigned to, with no money or client notes. */
-function crewSlice(email) {
-  const m = S.settings.team.find(t => t.email && t.email.toLowerCase() === String(email).toLowerCase()), td = addDays(today(), -2);
-  const list = m ? S.projects.filter(p => p.status === 'active' && p.bookedAt && p.eventDate && p.eventDate >= td && (p.team || []).includes(m.id)).sort((a, b) => a.eventDate.localeCompare(b.eventDate)) : [];
-  return { studio: S.settings.studio.name, look: clientLook(), member: m ? m.name : '', role: m ? m.role : '', projects: list.map(p => { const c = contactOf(p); return { id: p.id, couple: coupleName(c), phone: c.phone || '', eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, timeline: (p.timeline || []).slice().sort((a, b) => a.time.localeCompare(b.time)), shots: p.shots || [], vendors: p.vendors || [], crew: S.settings.team.filter(t => (p.team || []).includes(t.id)).map(t => `${t.name} (${t.role})`) }; }) };
+/* What a team member sees. crewSlice: everything they are on, for someone who signs in. jobSlice: one job, for the holder of that person's own link.
+   Neither ever carries a price, a payment, a contract or a client note; the only amount is that person's own pay. */
+const crewMe = email => S.settings.team.find(t => t.email && t.email.toLowerCase() === String(email || '').toLowerCase()) || null;
+const crewOn = m => S.projects.filter(p => p.status !== 'lost' && ((p.team || []).includes(m.id) || (p.deliverables || []).some(d => d.who === m.id)));
+function teamOf(email) { const m = crewMe(email); return m ? { id: m.id, name: m.name, projects: crewOn(m).map(p => p.id) } : null; }
+function jobFace(p, m, link) {
+  const c = contactOf(p), pay = (p.crewPay || {})[m.id], on = (p.team || []).includes(m.id), amount = on ? jobPay(p, m) : 0, seePhone = !link || p.teamPhone === true;
+  return { id: p.id, couple: projLabel(p), phone: seePhone ? c.phone || '' : '', eventDate: p.eventDate || '', venue: p.venue || '', city: p.city || '', services: p.services, on, note: String(p.teamNote || '').slice(0, 4000),
+    timeline: (p.timeline || []).slice().sort((a, b) => String(a.time).localeCompare(String(b.time))), shots: p.shots || [], vendors: (p.vendors || []).map(v => ({ role: v.role, name: v.name, contact: v.contact })),
+    crew: onJob(p).map(t => ({ name: t.name, role: t.role, phone: t.id === m.id ? '' : t.phone || '' })), ans: ((p.jobs || {})[m.id] || {}).ans || '', pay: S.settings.teamPay === false || !amount ? null : { amount: money(amount), per: pay ? '' : m.per === 'hour' ? 'an hour' : '', paid: pay ? pay.paidAt || '' : '' },
+    delivs: (p.deliverables || []).filter(d => d.who === m.id).map(d => ({ id: d.id, name: d.name, due: d.due || '', state: d.done ? 'done' : d.state || 'todo', revs: d.revs || 0 })), deadline: p.deadline || '' };
 }
+function crewSlice(a) {
+  const m = crewMe(a.email), old = addDays(today(), -365), list = m ? crewOn(m).filter(p => p.status === 'active' && (!p.eventDate || p.eventDate >= old || (p.deliverables || []).some(d => d.who === m.id && !d.done))).sort((a, b) => String(a.eventDate || '9').localeCompare(String(b.eventDate || '9'))) : [];
+  return { studio: S.settings.studio.name, look: clientLook(), member: m ? m.name : '', role: m ? m.role : '', off: m ? m.off || [] : [], today: today(), projects: list.map(p => jobFace(p, m)), tasks: m ? S.tasks.filter(t => !t.done && !t.hidden && (t.who === m.id || t.who === a.uid)).slice(0, 60).map(t => ({ id: t.id, title: t.title, due: t.due || '', notes: t.notes || '', project: t.projectId && proj(t.projectId) ? projLabel(proj(t.projectId)) : '' })) : [] };
+}
+// The few things a crew login may change: their answer, their days off, their own edits and their own tasks.
+function crewDo(a) {
+  const m = crewMe(a.email); if (!m) return 'Your login is not linked to a team member yet.'; const p = a.pid ? crewOn(m).find(x => x.id === a.pid) : null;
+  if (a.op === 'answer') { if (!p || !(p.team || []).includes(m.id)) return 'That job was not found.'; jobAnswer(p, m.id, !!a.yes); return ''; }
+  if (a.op === 'off') { m.off = [...new Set((Array.isArray(a.days) ? a.days : []).filter(x => /^\d{4}-\d\d-\d\d$/.test(x)))].sort().slice(0, 400); return ''; }
+  if (a.op === 'deliv') { const d = p && (p.deliverables || []).find(x => x.id === a.row && x.who === m.id); if (!d || d.done || !['todo', 'doing', 'review'].includes(a.state)) return 'That edit was not found.'; d.state = a.state; log(p, 'note', `${m.name} moved ${d.name} to ${{ todo: 'Not started', doing: 'Editing', review: 'Ready to look at' }[a.state]}`); if (a.state === 'review') addTask({ title: `${d.name} is ready to look at: ${projLabel(p)}`, projectId: p.id, due: today(), auto: true }); return ''; }
+  if (a.op === 'task') { const t = S.tasks.find(x => x.id === a.id && (x.who === m.id || x.who === a.uid)); if (!t) return 'That task was not found.'; setTaskDone(t, !!a.done); return ''; }
+  return 'Nothing to change.';
+}
+function jobFind(key) { for (const p of S.projects) for (const id of Object.keys(p.jobs || {})) if (p.jobs[id].k === key) return { p, m: tmOf(id) }; return null; }
+function jobSlice(key) { const x = key && key.length >= 32 ? jobFind(key) : null; if (!x || !x.m || x.p.status === 'lost' || !(x.p.team || []).includes(x.m.id) || (x.p.eventDate && x.p.eventDate < addDays(today(), -60))) return null; const f = jobFace(x.p, x.m, true); delete f.id; delete f.delivs; return Object.assign(f, { studio: S.settings.studio.name, look: clientLook(), member: first(x.m.name), from: S.settings.studio.owner || '', studioPhone: S.settings.studio.phone || '' }); }
+function jobSay(a) { const x = jobFind(String(a.key || '')); if (!x || !x.m || !(x.p.team || []).includes(x.m.id)) return false; jobAnswer(x.p, x.m.id, !!a.yes); return true; }
+// Files arrived, a note was left, or footage is due to be cleared (src/teamfiles.js).
+function teamTold(a) { const p = proj(a.projectId); if (p && a.n) log(p, 'note', `${str(a.who, 80)} added ${a.n} file${a.n === 1 ? '' : 's'} to ${str(a.space, 120)}`); return true; }
+function teamClear(a) { const gb = a.bytes >= 1e9 ? (a.bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(a.bytes / 1e6)) + ' MB'; addTask({ title: `${a.auto ? 'Files will be deleted' : 'Time to clear files'}: ${str(a.name, 120)}`, projectId: proj(a.projectId) ? a.projectId : '', due: a.on, auto: true, notes: a.auto ? `${gb} of team files are deleted by themselves after ${fmtD(a.on)}. Download anything you still need, or change the date under Team, Team files.` : `${gb} of team files are still stored. Delete them under Team, Team files, to stop paying for the space.` }); }
 
 /* Calendar feed other calendars can subscribe to: weddings, calls and sessions, and delivery deadlines. */
 function icsFeed() {
@@ -574,6 +599,15 @@ function apiList(kind) {
 /* ---------- Gmail: replies from clients, and alerts to the studio ---------- */
 function contactEmails() { return S.contacts.map(c => String(c.email || '').toLowerCase()).filter(e => e && !/@example\.(com|org|net)$/.test(e)); }
 // Files each new email under the client it came from. The same email is never added twice.
+// Whether an email arrived. mailCame: Gmail's own delivery failures, and "nothing came back" for mail sent before the last check.
+const mailTo = m => String(m.to || '').trim().toLowerCase(), mailOut = () => S.messages.filter(m => m.dir === 'out' && m.status === 'sent' && !m.dl);
+function mailCame(a) { let n = 0; const old = new Date(Date.now() - 4 * 6e4).toISOString(), far = new Date(Date.now() - 4 * 864e5).toISOString();
+  (a.bounces || []).forEach(b => { const m = S.messages.filter(x => x.dir === 'out' && x.status === 'sent' && x.dl !== 'bounced' && mailTo(x) === b.to && x.ts > far).pop(); if (!m) return; mailBad(m, b.why); n++; });
+  if (a.whole && S.settings.email.mode === 'live') mailOut().forEach(m => { if (m.ts < old && m.ts > far) { m.dl = 'delivered'; n++; } }); return n; }
+function mailBad(m, why) { m.dl = 'bounced'; m.dlWhy = str(why, 160); const p = proj(m.projectId); if (p) { log(p, 'email', `Not delivered to ${m.to}: ${m.dlWhy}`); addTask({ title: `Email did not reach ${coupleName(contactOf(p))}`, projectId: p.id, due: today(), auto: true, notes: `"${m.subject}" to ${m.to}. ${m.dlWhy} Check the address and send it again.` }); } }
+function mailAsk(a) { const now = Date.now(); return mailOut().filter(m => m.mid && (now - Date.parse(m.ts) < 12e5 || (a.slow && now - Date.parse(m.ts) < 2 * 864e5))).slice(-6).map(m => ({ id: m.id, mid: m.mid })); }
+function mailTold(a) { const m = S.messages.find(x => x.id === a.id); if (!m) return; if (a.na) { m.dl = 'na'; return; } if (a.ev === 'bounced' || a.ev === 'suppressed') mailBad(m, 'Their mail service could not take it.'); else if (['delivered', 'opened', 'clicked', 'complained'].includes(a.ev)) m.dl = 'delivered'; }
+function mailSeen(a) { const m = S.messages.find(x => x.id === a.id); if (!m || !m.ok || m.ok !== a.ok || Date.now() - Date.parse(m.ts) < 5000) return; const t = nowISO(); if (!m.openAt) { m.openAt = t; m.openLast = t; m.opens = 1; } else if (Date.parse(t) - Date.parse(m.openLast || m.openAt) > 6e5) { m.openLast = t; m.opens = Math.min(999, (m.opens || 1) + 1); } }
 function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
@@ -644,7 +678,7 @@ function serverTidy() {
   const live = SERVER_LIVE, b = baseState();
   KEYS.forEach(k => { if (S[k] == null) S[k] = b[k]; });
   S.settings = Object.assign(b.settings, S.settings);
-  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000) };   // the mode is the server's to decide; the signature is the studio's
+  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000), track: !!(S.settings.email || {}).track };   // the mode is the server's to decide; the signature is the studio's
   S.settings.payments = Object.assign({ link: '' }, S.settings.payments);
   b.emailTpls.filter(t => t.key && !S.emailTpls.some(x => x.key === t.key)).forEach(t => S.emailTpls.push(t));
   return (S.settings.studio && S.settings.studio.tz) || '';

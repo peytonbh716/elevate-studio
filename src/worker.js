@@ -16,6 +16,7 @@ import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } 
 import { smtpSend, imapNew } from './mail.js';
 import { mountNotes, NOTES_SQL } from './notes.js';
 import { mountCalls, CALLS_SQL } from './calls.js';
+import { mountTeamFiles, TEAM_SQL } from './teamfiles.js';
 
 let VARS = {};                                     // settings and bindings Cloudflare hands to each request
 const als = new AsyncLocalStorage();               // lets background work outlive the response that started it
@@ -126,7 +127,9 @@ const MIGRATIONS = [
   // 2.94.0: the social calendar
   { v: 21, sql: SOCIAL_SQL },
   // 3.0.0: long notes on a project, and the call library
-  { v: 22, sql: NOTES_SQL.concat(CALLS_SQL) }
+  { v: 22, sql: NOTES_SQL.concat(CALLS_SQL) },
+  // Added in 3.2.0: team files, with notes and share links.
+  { v: 23, sql: TEAM_SQL }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -387,7 +390,7 @@ const imapHost = cfg => ({ user: cfg.gmailUser, pass: cfg.gmailPass, tls: !VARS.
 async function sendOne(cfg, st, m) {
   const fromName = String(st.name).replace(/[<>"\r\n]/g, ''), subject = String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300);
   // Every email goes out twice in one message: as plain text, and as the designed version (bold, links, images) made from the same text.
-  const text = emailPlain(m.body), html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>`;
+  const text = emailPlain(m.body), html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>${m.pixel ? `<img src="${m.pixel}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}`;
   if (cfg.outlook) return outlookSend(cfg, st, { to: m.to, subject, html });
   if (cfg.gmail) {
     try { await smtpSend(smtpHost(cfg), { fromName, to: m.to, subject, text, html }); return { status: 'sent', error: '' }; }
@@ -397,7 +400,7 @@ async function sendOne(cfg, st, m) {
     const res = await fetch(RESEND_URL() + '/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.resendKey, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
       body: JSON.stringify({ from: `${fromName} <${cfg.fromEmail}>`, to: [m.to], subject, text, html, ...(isEmail(st.email) ? { reply_to: st.email } : {}) }) });
     const j = await res.json().catch(() => ({}));
-    return res.ok ? { status: 'sent', error: '' } : { status: 'failed', error: 'The email service refused it: ' + String(j.message || res.status).slice(0, 160) };
+    return res.ok ? { status: 'sent', error: '', mid: String(j.id || '').slice(0, 80) } : { status: 'failed', error: 'The email service refused it: ' + String(j.message || res.status).slice(0, 160) };
   } catch (e) { return { status: 'failed', error: 'The email service could not be reached. Try again.' }; }
 }
 /* ---------- notifications on a phone or computer (Web Push) ----------
@@ -516,14 +519,20 @@ async function pullMail(studioId) {
     const r = await imapNew(imapHost(cfg), state, wanted, { to: leadAddress(cfg.gmailUser), from: own, forms: forms.filter(x => !own.includes(x)) });
     if (r.messages.length) await withStudio(studioId, null, api => api.call('inboundEmail(a)', r.messages));
     if (r.leads && r.leads.length) await withStudio(studioId, null, api => api.call('inboundLeads(a)', r.leads));
+    if ((r.bounces || []).length || r.whole) await withStudio(studioId, null, api => api.call('mailCame(a)', { bounces: r.bounces || [], whole: !!r.whole }));
     await putSecret(studioId, 'mail_state', JSON.stringify(r.state));
   } catch (e) { note = 'Could not check Gmail for replies: ' + String(e.message || e).slice(0, 120); }
   await putSecret(studioId, 'mail_at', new Date().toISOString()); await putSecret(studioId, 'mail_note', note);
 }
+// With Resend, the mail service itself knows whether an email arrived. Asked a few at a time, soon after sending and then every ten minutes for two days.
+async function mailWatch(api, slow) {
+  if (!api.cfg.resendKey || api.cfg.gmail || api.cfg.outlook) return; const list = api.call('mailAsk(a)', { slow: !!slow }); if (!list.length) return;
+  for (const m of list) { let ev = '', na = false; try { const r = await fetch(RESEND_URL() + '/emails/' + encodeURIComponent(m.mid), { headers: { Authorization: 'Bearer ' + api.cfg.resendKey }, signal: AbortSignal.timeout(8000) }); if (r.status === 401 || r.status === 403) na = true; else if (r.ok) ev = String((await r.json()).last_event || ''); } catch (e) { continue; } api.call('mailTold(a)', { id: m.id, ev, na }); if (na) break; }   // a key that may only send cannot answer this
+}
 /* An email is claimed in the database before it is handed to the mail service, and the result is written next to the claim.
    If this run has to start again, or two runs overlap, the second one reads that result and does not send the email again. */
 async function sendOnce(api, st, m) {
-  const sid = api.studio.id, done = r => ({ status: r.status, error: r.error }), key = m.id + '#' + (m.n || 0);   // each new try of a failed email is its own claim
+  const sid = api.studio.id, done = r => ({ status: r.status, error: r.error, mid: r.mid || '' }), key = m.id + '#' + (m.n || 0);   // each new try of a failed email is its own claim
   const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, key]);
   if (!mine) {
     const [row] = await q('select status, error, at from sent where studio_id=$1 and id=$2', [sid, key]);
@@ -536,17 +545,17 @@ async function sendOnce(api, st, m) {
   return r;
 }
 async function deliverMail(api) {
-  const list = api.call("S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))");
+  const list = api.call("S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => { if (S.settings.email.track && !m.team && !m.ok) m.ok = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); return { id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body, ok: m.ok || '' }; })");
   if (!list.length) return;
-  const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })');
+  const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), base = api.call('PORTAL_BASE') || '';
   for (const m of list) {
-    let r;
-    if (!isEmail(m.to)) r = { status: 'failed', error: 'No valid email address for this client.' };
+    let r; if (m.ok && base) m.pixel = `${base}/api/public/seen/${api.studio.id}.${m.id}.${m.ok}.gif`;
+    if (!isEmail(m.to)) r = { status: 'failed', error: 'No valid email address for this person.' };
     else if (/@example\.(com|org|net)$/i.test(m.to)) r = { status: 'logged', error: '' };
     else if (!api.cfg.email) r = { status: 'failed', error: 'Email sending is not set up yet. Add it in Settings.' };
     else r = await sendOnce(api, st, m);
     if (!r) continue;   // another run is sending this one right now
-    api.call("(m => { if (m) { m.status = a.status; m.error = a.error; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))", Object.assign({ id: m.id }, r));
+    api.call("(m => { if (m) { m.status = a.status; m.error = a.error; if (a.mid) m.mid = a.mid; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))", Object.assign({ id: m.id }, r));
   }
 }
 
@@ -980,7 +989,14 @@ app.get('/api/calendar/mine', auth, owner, limit('calmine', 120, 6e5), wrap(asyn
   for (const k of ['ics', 'gcal']) { if (on[k]) { if (rows[k] == null) wait = true; else try { list = list.concat(JSON.parse(rows[k])); } catch (e) { wait = true; } } else if (rows[k] != null) await q('delete from meta where key=$1', [calKey(sid, k)]); }   // disconnected: the names go
   if (wait) bg(pullCalendar(sid).catch(e => console.error('calendar', e.message))); res.json({ on: on.ics || on.gcal, wait, list });
 }));
-app.get('/api/crew', auth, wrap(async (req, res) => { const r = await withStudio(req.user.studio_id, baseUrl(req), api => api.call('crewSlice(a)', req.user.email)); res.json(Object.assign(r.out, { email: req.user.email })); }));
+app.get('/api/crew', auth, wrap(async (req, res) => { const r = await withStudio(req.user.studio_id, baseUrl(req), api => api.call('crewSlice(a)', { email: req.user.email, uid: req.user.id })); res.json(Object.assign(r.out, { email: req.user.email, storage: !!VARS.GALLERY })); }));
+app.post('/api/crew', auth, sameSite, limit('crewdo', 300, 36e5), wrap(async (req, res) => { const b = req.body || {}, r = await withStudio(req.user.studio_id, baseUrl(req), api => api.call('crewDo(a)', { op: String(b.op || ''), pid: String(b.pid || ''), id: String(b.id || ''), row: String(b.row || ''), state: String(b.state || ''), yes: !!b.yes, done: !!b.done, days: b.days, email: req.user.email, uid: req.user.id })); if (r.out) throw new HttpError(400, r.out); res.json({ ok: true }); }));
+// One job, for one person on the team, by their own link. It opens nothing else.
+const jobKey = v => { const m = /^(s[a-f0-9]{14})\.([a-f0-9]{32})$/.exec(String(v || '')); if (!m) throw new HttpError(404, 'This link is not valid.'); return m; };
+app.get('/job/:token', page('job.html'));
+app.get('/share/:token', page('job.html'));
+app.get('/api/public/job/:token', limit('job', 240, 6e4), wrap(async (req, res) => { const m = jobKey(req.params.token), r = await withStudio(m[1], baseUrl(req), api => api.call('jobSlice(a)', m[2])).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link has ended. Ask the studio for a new one.'); res.json(r.out); }));
+app.post('/api/public/job/:token', sameSite, limit('jobsay', 30, 36e5), wrap(async (req, res) => { const m = jobKey(req.params.token), r = await withStudio(m[1], baseUrl(req), api => api.call('jobSay(a)', { key: m[2], yes: !!(req.body || {}).yes })); if (!r.out) throw new HttpError(404, 'This link has ended.'); res.json({ ok: true }); }));
 app.get('/cal/:studio/:token.ics', limit('cal', 240, 36e5), wrap(async (req, res) => {
   const cfg = await studioCfg(req.params.studio), a = Buffer.from(String(req.params.token)), b = Buffer.from(cfg.feedToken || '');
   if (!cfg.feedToken || a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(404, 'Calendar not found.');
@@ -1316,6 +1332,12 @@ app.post('/api/brands', auth, owner, sameSite, limit('brand', 10, 36e5), wrap(as
   const id = newId('s'); await q('insert into studios(id, slug, name) values($1,$2,$3)', [id, slug, name]); await q('insert into memberships(user_id, studio_id, role) values($1,$2,$3)', [req.user.id, id, 'owner']);
   await seedStudio(id, baseUrl(req), { name, owner: req.user.name || 'Your Name', email: req.user.email, tz, look }, false);
   await q('update sessions set studio_id=$1 where id=$2', [id, req.user.session_id]); res.json({ ok: true });
+}));
+// Money across every business this person owns or manages: days, amounts and states only, no names. Each business is checked against their own login.
+app.get('/api/money/all', auth, staff, limit('moneyall', 120, 36e5), wrap(async (req, res) => {
+  const list = await q("select s.id, s.name from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 and m.role in ('owner','manager') order by s.name limit 25", [req.user.id]), out = [];
+  for (const s of list) { const r = await withStudio(s.id, null, api => api.call("({ currency: S.settings.currency || 'USD', lines: moneyLines(true) })")); out.push({ id: s.id, name: s.name, currency: r.out.currency, lines: r.out.lines }); }
+  res.json({ list: out });
 }));
 app.post('/api/switch', auth, sameSite, wrap(async (req, res) => {
   const id = String((req.body || {}).studio || ''); if (!(await q('select 1 from memberships where user_id=$1 and studio_id=$2', [req.user.id, id])).length) throw new HttpError(403, 'You do not have access to that business.');
@@ -1744,7 +1766,7 @@ app.post('/api/files/:id/share', auth, staff, sameSite, wrap(async (req, res) =>
 app.delete('/api/files/project/:pid', auth, staff, sameSite, wrap(async (req, res) => {
   const sid = req.user.studio_id, pid = String(req.params.pid).slice(0, 60); await seeGate(req, pid, true);
   await q('delete from file_chunks where file_id in (select id from files where studio_id=$1 and project_id=$2)', [sid, pid]); await q('delete from files where studio_id=$1 and project_id=$2', [sid, pid]);
-  await q('delete from autopay where studio_id=$1 and project_id=$2', [sid, pid]); await NOTES.purge(sid, pid); await CALLS.purge(sid, pid); res.json({ ok: true });
+  await q('delete from autopay where studio_id=$1 and project_id=$2', [sid, pid]); await NOTES.purge(sid, pid); await CALLS.purge(sid, pid); await TEAMF.purge(sid, pid); res.json({ ok: true });
 }));
 app.delete('/api/files/:id', auth, staff, sameSite, wrap(async (req, res) => {
   const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id);
@@ -2149,6 +2171,13 @@ const ASSET_MAX = 1.6e6, ASSET_QUOTA = 250e6, ASSET_TYPES = ['image/jpeg', 'imag
    page may load it, because the locked form page counts as another site. `font-src 'self'` in the headers allows only this. */
 const FONT_TYPES = ['font/woff2', 'font/woff', 'font/ttf', 'font/otf'];
 const fontBytes = (type, b) => { const h = b && b.length > 12 ? String.fromCharCode(b[0], b[1], b[2], b[3]) : ''; return type === 'font/woff2' ? h === 'wOF2' : type === 'font/woff' ? h === 'wOFF' : h === 'OTTO' || h === 'true' || h === '\x00\x01\x00\x00'; };
+// The one-pixel picture in an email, only when the owner turned "Show when a client opens an email" on. It answers the same whatever was asked, and notes the time on that one email.
+const DOT = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+app.get('/api/public/seen/:key', limit('seen', 600, 36e5), wrap(async (req, res) => {
+  const m = /^(s[a-f0-9]{14})\.(\w{4,20})\.([a-f0-9]{24})\.gif$/.exec(String(req.params.key)), mine = m && await userOf(req).catch(() => null);
+  if (m && !mine) await withStudio(m[1], null, api => api.call('mailSeen(a)', { id: m[2], ok: m[3] })).catch(() => { });
+  res.set('Cache-Control', 'no-store, private').type('image/gif').send(DOT);
+}));
 app.post('/api/assets', auth, staff, sameSite, raw({ limit: ASSET_MAX }), wrap(async (req, res) => {
   const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), sid = req.user.studio_id; const font = FONT_TYPES.includes(type); if (!font && !ASSET_TYPES.includes(type)) throw new HttpError(400, 'Photos must be JPEG, PNG or WebP.');
   if (!req.body || !req.body.length) throw new HttpError(400, font ? 'That font file was empty.' : 'That photo was empty.');
@@ -2411,6 +2440,16 @@ const GALS = mountGalleries(app, { bg, social: { cfg: studioCfg, run: composioAs
   selection: async (sid, base, d) => (await withStudio(sid, base, api => api.call('gallerySelection(a)', d))).out,
   proofed: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryProof(a)', d))).out });
 const storeNow = () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; };
+const TEAMF = mountTeamFiles(app, { q, sameSite, limit, wrap, HttpError, rid, bucket: () => VARS.GALLERY || null, userOf, accessOf, seeSet, baseUrl,
+  teamOf: async (sid, email) => (await withStudio(sid, null, api => api.call('teamOf(a)', email))).out, projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
+  face: async sid => (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, look: clientLook() })'))).out,
+  told: async (sid, a) => { if (a.n) await withStudio(sid, null, api => api.call('teamTold(a)', a)); await teamNote(sid, { title: a.n ? `${a.who} added ${a.n} file${a.n === 1 ? '' : 's'}` : a.note ? `${a.who} left a note on ${a.file}` : `${a.who}: ${a.file} is ${{ review: 'ready to look at', changes: 'back for changes', approved: 'approved' }[a.stage] || 'changed'}`, body: a.note || a.space || '', url: '/app#teamfiles-' + a.id }); },
+  clearing: (sid, a) => withStudio(sid, null, api => api.call('teamClear(a)', a)),
+  // The studio asked for changes or approved: the person who uploaded that version hears by email, if they have a login here.
+  tellMaker: async (sid, a) => { const uid = /^u:(.+)$/.exec(a.by || ''), [u] = uid ? await q('select u.email, u.name, m.role from users u join memberships m on m.user_id = u.id where u.id=$1 and m.studio_id=$2', [uid[1], sid]) : []; if (!u) return false; const cfg = await studioCfg(sid); if (!cfg.email) return false; const st = (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'))).out, base = (await getMeta('base_url')) || '';
+    const r = await sendOne(cfg, st, { to: u.email, subject: a.stage === 'approved' ? `Approved: ${a.file}` : `Changes asked for: ${a.file}`, body: `Hi ${String(u.name || 'there').split(' ')[0]},\n\n${a.stage === 'approved' ? `${a.who} approved ${a.file}.` : `${a.who} went through ${a.file}${a.notes ? ` and left ${a.notes} note${a.notes === 1 ? '' : 's'}` : ''}.`}${base ? `\n\nOpen it here:\n${base}/${u.role === 'crew' ? 'crew#files-' : 'app#teamfiles-'}${a.id}` : ''}` }); return !!r && r.status === 'sent'; } });
+// Tells everyone who runs the studio, on their phones, or by email when nobody has notifications on.
+async function teamNote(sid, note) { const cfg = await studioCfg(sid), subs = await q("select p.id, p.endpoint, p.p256dh, p.auth from push_subs p join memberships m on m.user_id = p.user_id and m.studio_id = p.studio_id where p.studio_id=$1 and m.role in ('owner','manager') order by p.at desc limit 20", [sid]); let v = null; try { v = JSON.parse(cfg.vapid); } catch (e) { v = null; } if (v && subs.length && (await pushTo(v, subs, note)).ok) return; if (!cfg.email) return; const st = (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'))).out, base = (await getMeta('base_url')) || ''; await sendAlerts(cfg, st, [{ to: st.email, subject: note.title, body: note.body + (base ? '\n\nOpen it: ' + base + note.url : '') }]); }
 const NOTES = mountNotes(app, { q, auth, staff, sameSite, limit, wrap, HttpError, rid, seeGate, projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out });
 const CALLS = mountCalls(app, { q, auth, staff, owner, sameSite, limit, raw, wrap, HttpError, baseUrl, page, rid, access: accessOf, seeSet, tokenOk, studioOfToken, cfgOf: studioCfg, keep: putSecret, aiWrite, vars: () => VARS, big: () => VARS.GALLERY || null, bucket: storeNow,
   match: async (sid, a) => (await withStudio(sid, null, api => api.call('callMatch(a)', a))).out, added: async (sid, base, a) => (await withStudio(sid, base, api => api.call('callAdded(a)', a))).out, face: async sid => (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name })'))).out,
@@ -2440,8 +2479,9 @@ async function everyMinute(when) {
   await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today
-    const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); await deliverCampaigns(api); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
+    const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
     if (pull) await pullCalendar(s.id).catch(() => { });
+    if (pull) await TEAMF.sweep(s.id).catch(e => console.error('team files', e.message));
     if (mail) await pullMail(s.id).catch(() => { });
   }
   if (Date.now() - cronNoted > 4 * 6e4) { cronNoted = Date.now(); await setMeta('cron_at', new Date().toISOString()); }   // shown on the Status page

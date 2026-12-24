@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.1.0";
+export const VERSION = "3.2.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -15,7 +15,7 @@ const fmtStrip = t => String(t ?? '').replace(FMT_RX, '').replace(/^(#\+ |## ?|#
 function emailInline(s) {   // s is already HTML-escaped
   s = fmtMarks(s);
   const keep = [], hold = h => { keep.push(h); return '\u0001' + (keep.length - 1) + '\u0002'; }, url = '(?:(?!&quot;|&#39;|&lt;|&gt;)[^\\s<)\\u0001])+';
-  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="max-width:100%;height:auto;border:0">`); });
+  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="${w ? `width:${w[2]}px;` : ''}max-width:100%;height:auto;border:0">`); });
   s = s.replace(new RegExp('\\[([^\\]\\n]+)\\]\\(((?:https?:\\/\\/|mailto:)' + url + ')\\)', 'g'), (m, t, u) => hold(`<a href="${u}">${t}</a>`));
   s = s.replace(new RegExp('https?:\\/\\/' + url, 'g'), u => { const end = /[.,;:!?]+$/.exec(u), clean = end ? u.slice(0, -end[0].length) : u; return hold(`<a href="${clean}">${clean}</a>`) + (end ? end[0] : ''); });
   s = s.replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '<b>$1</b>').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '<u>$1</u>').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '<i>$1</i>');
@@ -25,15 +25,18 @@ function emailInline(s) {   // s is already HTML-escaped
 export function emailHtml(text) {
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
   const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
-  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); out.push(emailInline(E(l)) + '<br>'); } });
-  flush(); const all = out.join('').replace(/(<br>)+$/, ''), at = all.indexOf('{side}'); if (at < 0) return all;
+  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); const al = /^\{al:(center|right)\}(.*)$/.exec(l); out.push(al ? `<div align="${al[1]}" style="text-align:${al[1]}">${emailInline(E(al[2])) || '<br>'}</div>` : emailInline(E(l.replace(/^\{al:\w+\}/, ''))) + '<br>'); } });
+  flush(); const all = out.join('').replace(/(<br>)+$/, ''), mid = all.indexOf('{mid}');
+  // Everything after {mid} is centered, with the first picture on a line of its own at the top.
+  if (mid >= 0) { const rest = all.slice(mid + 5).replace(/^(<br>)+/, ''), pic = /<img [^>]*>/.exec(rest); return all.slice(0, mid) + `<table width="100%" cellpadding="0" cellspacing="0" border="0" data-mid="1"><tr><td align="center" style="text-align:center">${pic ? pic[0] + '<br>' + rest.replace(pic[0], '').replace(/^(<br>)+/, '') : rest}</td></tr></table>`; }
+  const at = all.indexOf('{side}'); if (at < 0) return all;
   // Side by side: the first picture after {side} goes on the left, the words after it on the right. A table, because mail apps ignore anything newer.
   const rest = all.slice(at + 6).replace(/^(<br>)+/, ''), img = /<img [^>]*>/.exec(rest); if (!img) return all.slice(0, at) + rest;
   return all.slice(0, at) + `<table cellpadding="0" cellspacing="0" border="0" data-side="1"><tr><td valign="middle" style="padding:0 16px 0 0">${img[0]}</td><td valign="middle">${rest.replace(img[0], '').replace(/^(<br>)+|(<br>)+$/g, '')}</td></tr></table>`;
 }
 // The same email with the markup taken out, for mail apps that show plain text.
 export function emailPlain(text) {
-  return fmtStrip(text).replace(/\{side\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+  return fmtStrip(text).replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 
@@ -56,7 +59,7 @@ const fmtStrip = t => String(t ?? '').replace(FMT_RX, '').replace(/^(#\+ |## ?|#
 function emailInline(s) {   // s is already HTML-escaped
   s = fmtMarks(s);
   const keep = [], hold = h => { keep.push(h); return '\u0001' + (keep.length - 1) + '\u0002'; }, url = '(?:(?!&quot;|&#39;|&lt;|&gt;)[^\\s<)\\u0001])+';
-  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="max-width:100%;height:auto;border:0">`); });
+  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="${w ? `width:${w[2]}px;` : ''}max-width:100%;height:auto;border:0">`); });
   s = s.replace(new RegExp('\\[([^\\]\\n]+)\\]\\(((?:https?:\\/\\/|mailto:)' + url + ')\\)', 'g'), (m, t, u) => hold(`<a href="${u}">${t}</a>`));
   s = s.replace(new RegExp('https?:\\/\\/' + url, 'g'), u => { const end = /[.,;:!?]+$/.exec(u), clean = end ? u.slice(0, -end[0].length) : u; return hold(`<a href="${clean}">${clean}</a>`) + (end ? end[0] : ''); });
   s = s.replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '<b>$1</b>').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '<u>$1</u>').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '<i>$1</i>');
@@ -66,15 +69,18 @@ function emailInline(s) {   // s is already HTML-escaped
 function emailHtml(text) {
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
   const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
-  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); out.push(emailInline(E(l)) + '<br>'); } });
-  flush(); const all = out.join('').replace(/(<br>)+$/, ''), at = all.indexOf('{side}'); if (at < 0) return all;
+  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); const al = /^\{al:(center|right)\}(.*)$/.exec(l); out.push(al ? `<div align="${al[1]}" style="text-align:${al[1]}">${emailInline(E(al[2])) || '<br>'}</div>` : emailInline(E(l.replace(/^\{al:\w+\}/, ''))) + '<br>'); } });
+  flush(); const all = out.join('').replace(/(<br>)+$/, ''), mid = all.indexOf('{mid}');
+  // Everything after {mid} is centered, with the first picture on a line of its own at the top.
+  if (mid >= 0) { const rest = all.slice(mid + 5).replace(/^(<br>)+/, ''), pic = /<img [^>]*>/.exec(rest); return all.slice(0, mid) + `<table width="100%" cellpadding="0" cellspacing="0" border="0" data-mid="1"><tr><td align="center" style="text-align:center">${pic ? pic[0] + '<br>' + rest.replace(pic[0], '').replace(/^(<br>)+/, '') : rest}</td></tr></table>`; }
+  const at = all.indexOf('{side}'); if (at < 0) return all;
   // Side by side: the first picture after {side} goes on the left, the words after it on the right. A table, because mail apps ignore anything newer.
   const rest = all.slice(at + 6).replace(/^(<br>)+/, ''), img = /<img [^>]*>/.exec(rest); if (!img) return all.slice(0, at) + rest;
   return all.slice(0, at) + `<table cellpadding="0" cellspacing="0" border="0" data-side="1"><tr><td valign="middle" style="padding:0 16px 0 0">${img[0]}</td><td valign="middle">${rest.replace(img[0], '').replace(/^(<br>)+|(<br>)+$/g, '')}</td></tr></table>`;
 }
 // The same email with the markup taken out, for mail apps that show plain text.
 function emailPlain(text) {
-  return fmtStrip(text).replace(/\{side\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+  return fmtStrip(text).replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 /* email-markup:end */
@@ -679,6 +685,11 @@ function nextInvNumber() { const n = (S.settings.invoiceSeq || 1000) + 1; S.sett
 /* Money and leads from an old CRM do not always say when. Those are kept, and left out of every "this month" and "this year" number:
    guessing a date (above all today's) makes six years of income look like one good month. All time still counts them. */
 const payDated = (inv, x) => !x.undated && !(inv.imp && x.label === 'Paid before import' && !x.dated);
+// Every payment as one line: its day, amount and where it stands. The money chart and the yearly goal read this, here and on the server.
+function moneyLines(bare) {
+  const td = today(), now = nowISO(), out = []; S.invoices.forEach(inv => { if (inv.status === 'draft') return; const p = proj(inv.projectId);
+    inv.schedule.forEach(x => { const a = Number(x.amount) || 0; if (!a) return; let d, k; if (x.paidAt) { if (!payDated(inv, x)) return; d = dayOf(x.paidAt); k = 'paid'; } else { if (!p || p.status === 'lost' || !x.due) return; d = x.due; k = x.apWait && x.apWait > now ? 'wait' : d < td ? 'late' : 'next'; }
+      out.push(bare ? { d, a, k } : { d, a, k, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
 let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
 function leadDated(p) {
   if (p.books || p.undated) return false; if (!p.imp || p.dated) return true;
@@ -1696,6 +1707,36 @@ function draftTimeline(ceremony, services, type) {
   const rows = [[-240, 'Arrive and scout the light', 'Details: rings, invitation suite, florals, attire'], [-180, 'Getting ready coverage', 'Both sides if a second shooter is booked'], [-105, 'First look', 'Private location, 10 to 15 minutes'], [-90, 'Couple portraits', ''], [-55, 'Wedding party portraits', ''], [-30, 'Guests arrive', 'Couple out of sight; ceremony site details' + (v ? '; mic the officiant and groom' : '')], [0, 'Ceremony', ''], [30, 'Family formals', 'Work from the shot list, largest groups first'], [55, 'Cocktail hour candids', 'Reception room details before guests enter'], [90, 'Grand entrance and first dance', ''], [110, 'Toasts and dinner', v ? 'Audio feed from the DJ board' : ''], [170, 'Golden hour portraits', 'Adjust to sunset: aim for 20 minutes before'], [200, 'Cake cutting and open dancing', ''], [300, 'Grand exit', 'Confirm sparklers or send-off plan with the planner']];
   return rows.map(([off, title, notes]) => ({ id: uid('tl'), time: hmStr(Math.max(0, Math.min(1439, c + off))), title, notes }));
 }
+
+/* ---------- the team on a project: messages, their own page for the job, and yes or no ----------
+   p.jobs[memberId] = { k: the secret part of that person's link, sent, ans: 'yes' | 'no', at, rem }. The link opens that one job and
+   nothing else (jobSlice in src/ctx-extra.js). Messages to the team go through the same email and text queues as everything else, but
+   with no projectId, so they never land in the client's conversation. */
+const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
+const tmOf = id => (S.settings.team || []).find(t => t.id === id) || null, onJob = p => (p.team || []).map(tmOf).filter(Boolean);
+const jobOf = (p, id) => { const j = p.jobs = p.jobs || {}; if (!j[id]) j[id] = { k: hex(16), sent: '', ans: '', at: '' }; return j[id]; };
+const jobUrl = (p, id, sid) => `${PORTAL_BASE}/job/${sid}.${jobOf(p, id).k}`;
+const jobPay = (p, t) => { const c = (p.crewPay || {})[t.id]; return c ? Number(c.amount) || 0 : Number(t.rate) || 0; };
+const JOB_WORDS = { ask: ['Can you work {event} on {date}?', 'Hi {first},\n\nCan you work {event} on {date}{place}? Everything about the day is here, and you can answer yes or no on the page:\n\n{link}\n\nThank you,\n{me}'], info: ['Details for {event}, {date}', 'Hi {first},\n\nHere is everything for {event} on {date}{place}: the timeline, the must-have list and who is on the team.\n\n{link}\n\nThe page always shows the latest version.\n\n{me}'], remind: ['Reminder: {event} on {date}', 'Hi {first},\n\nA reminder that you are working {event} on {date}{place}. The timeline and all the details are here:\n\n{link}\n\n{me}'], own: ['{event}', 'Hi {first},\n\n'] };
+function jobFill(text, p, t, sid) { const v = { first: first(t.name), event: projLabel(p), date: p.eventDate ? fmtLong(p.eventDate) : 'a date to be set', place: p.venue ? ' at ' + p.venue : '', link: jobUrl(p, t.id, sid), me: S.settings.studio.owner || S.settings.studio.name, venue: p.venue || '' }; return String(text || '').replace(/\{(first|event|date|place|link|me|venue)\}/g, (m, k) => v[k]); }
+// how: 'email', 'text' or 'both'. Returns who it went to and who has no address for it.
+function teamSend(p, ids, how, subject, body, o = {}) {
+  const sid = o.sid || STUDIO_REF(), sent = [], none = [], made = [], live = S.settings.email.mode === 'live' || S.settings.email.mode === 'gmail', ts = nowISO();
+  ids.map(tmOf).filter(Boolean).forEach(t => { let ok = 0; const say = jobFill(body, p, t, sid).slice(0, 6000);
+    if (how !== 'text' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email || '')) { const m = { id: uid('m'), projectId: '', team: t.id, jobId: p.id, dir: 'out', to: t.email, subject: jobFill(subject, p, t, sid).slice(0, 200) || projLabel(p), body: say, ts, auto: !!o.auto, status: live ? 'sending' : 'logged', read: true }; S.messages.push(m); made.push(m.id); ok++; }
+    if (how !== 'email' && phoneE164(t.phone)) { const x = { id: uid('x'), projectId: '', team: t.id, jobId: p.id, dir: 'out', to: phoneE164(t.phone), body: say.slice(0, 1200), ts, auto: !!o.auto, status: 'sending', error: '' }; if (o.via === 'sb') x.via = 'sb'; (S.texts = S.texts || []).push(x); made.push(x.id); ok++; }
+    if (ok) { sent.push(t.id); jobOf(p, t.id).sent = ts; } else none.push(t.id); });
+  if (sent.length) { p.teamMsgs = [{ id: uid('tw'), at: ts, by: o.by || '', how, to: sent, subject: String(subject || '').slice(0, 200), body: String(body || '').slice(0, 2000), ids: made }].concat(p.teamMsgs || []).slice(0, 30); log(p, 'note', `${o.auto ? 'Reminder sent' : 'Message sent'} to ${sent.map(id => tmOf(id).name).join(', ')}`); }
+  return { sent, none };
+}
+// A yes or a no from someone on the team. A no becomes a task, because the day needs someone else.
+function jobAnswer(p, id, yes) { const t = tmOf(id), j = jobOf(p, id), a = yes ? 'yes' : 'no'; if (!t || j.ans === a) return; j.ans = a; j.at = nowISO(); log(p, 'note', `${t.name} said ${a} to ${p.eventDate ? fmtD(p.eventDate) : 'the job'}`); if (!yes) addTask({ title: `${t.name} cannot work ${projLabel(p)}`, projectId: p.id, due: today(), auto: true, notes: 'Find someone else for the day. Crew and pay shows who is free.' }); }
+// Reminders to the team before a job. Off until the owner turns them on under Team hub, People.
+function teamTick(sid) {
+  const c = S.settings.teamRemind || {}; if (!c.on || autoPaused()) return 0; const td = today(), end = addDays(td, Math.max(1, Math.min(60, Number(c.days) || 7))); let n = 0;
+  S.projects.forEach(p => { if (n >= 5 || p.status !== 'active' || !p.bookedAt || !p.eventDate || p.eventDate < td || p.eventDate > end) return; const ids = onJob(p).filter(t => t.id !== 'tm1' && jobOf(p, t.id).rem !== p.eventDate && jobOf(p, t.id).ans !== 'no').map(t => t.id); if (!ids.length) return; ids.forEach(id => { jobOf(p, id).rem = p.eventDate; }); teamSend(p, ids, c.how || 'email', JOB_WORDS.remind[0], JOB_WORDS.remind[1], { auto: true, sid }); n++; }); return n;
+}
+const STUDIO_REF = () => (typeof STUDIO_ID === 'string' ? STUDIO_ID : '');
 
 /* ===== public/js/auto.js ===== */
 'use strict';
@@ -2897,12 +2938,37 @@ function autopayResult(d, outcome, why) {
   if (part.apFails >= 3) { p.autopay.on = false; log(p, 'payment', 'Autopay turned off after three failed attempts'); }
 }
 
-/* Team members with a crew login see only the weddings they are assigned to, with no money or client notes. */
-function crewSlice(email) {
-  const m = S.settings.team.find(t => t.email && t.email.toLowerCase() === String(email).toLowerCase()), td = addDays(today(), -2);
-  const list = m ? S.projects.filter(p => p.status === 'active' && p.bookedAt && p.eventDate && p.eventDate >= td && (p.team || []).includes(m.id)).sort((a, b) => a.eventDate.localeCompare(b.eventDate)) : [];
-  return { studio: S.settings.studio.name, look: clientLook(), member: m ? m.name : '', role: m ? m.role : '', projects: list.map(p => { const c = contactOf(p); return { id: p.id, couple: coupleName(c), phone: c.phone || '', eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, timeline: (p.timeline || []).slice().sort((a, b) => a.time.localeCompare(b.time)), shots: p.shots || [], vendors: p.vendors || [], crew: S.settings.team.filter(t => (p.team || []).includes(t.id)).map(t => `${t.name} (${t.role})`) }; }) };
+/* What a team member sees. crewSlice: everything they are on, for someone who signs in. jobSlice: one job, for the holder of that person's own link.
+   Neither ever carries a price, a payment, a contract or a client note; the only amount is that person's own pay. */
+const crewMe = email => S.settings.team.find(t => t.email && t.email.toLowerCase() === String(email || '').toLowerCase()) || null;
+const crewOn = m => S.projects.filter(p => p.status !== 'lost' && ((p.team || []).includes(m.id) || (p.deliverables || []).some(d => d.who === m.id)));
+function teamOf(email) { const m = crewMe(email); return m ? { id: m.id, name: m.name, projects: crewOn(m).map(p => p.id) } : null; }
+function jobFace(p, m, link) {
+  const c = contactOf(p), pay = (p.crewPay || {})[m.id], on = (p.team || []).includes(m.id), amount = on ? jobPay(p, m) : 0, seePhone = !link || p.teamPhone === true;
+  return { id: p.id, couple: projLabel(p), phone: seePhone ? c.phone || '' : '', eventDate: p.eventDate || '', venue: p.venue || '', city: p.city || '', services: p.services, on, note: String(p.teamNote || '').slice(0, 4000),
+    timeline: (p.timeline || []).slice().sort((a, b) => String(a.time).localeCompare(String(b.time))), shots: p.shots || [], vendors: (p.vendors || []).map(v => ({ role: v.role, name: v.name, contact: v.contact })),
+    crew: onJob(p).map(t => ({ name: t.name, role: t.role, phone: t.id === m.id ? '' : t.phone || '' })), ans: ((p.jobs || {})[m.id] || {}).ans || '', pay: S.settings.teamPay === false || !amount ? null : { amount: money(amount), per: pay ? '' : m.per === 'hour' ? 'an hour' : '', paid: pay ? pay.paidAt || '' : '' },
+    delivs: (p.deliverables || []).filter(d => d.who === m.id).map(d => ({ id: d.id, name: d.name, due: d.due || '', state: d.done ? 'done' : d.state || 'todo', revs: d.revs || 0 })), deadline: p.deadline || '' };
 }
+function crewSlice(a) {
+  const m = crewMe(a.email), old = addDays(today(), -365), list = m ? crewOn(m).filter(p => p.status === 'active' && (!p.eventDate || p.eventDate >= old || (p.deliverables || []).some(d => d.who === m.id && !d.done))).sort((a, b) => String(a.eventDate || '9').localeCompare(String(b.eventDate || '9'))) : [];
+  return { studio: S.settings.studio.name, look: clientLook(), member: m ? m.name : '', role: m ? m.role : '', off: m ? m.off || [] : [], today: today(), projects: list.map(p => jobFace(p, m)), tasks: m ? S.tasks.filter(t => !t.done && !t.hidden && (t.who === m.id || t.who === a.uid)).slice(0, 60).map(t => ({ id: t.id, title: t.title, due: t.due || '', notes: t.notes || '', project: t.projectId && proj(t.projectId) ? projLabel(proj(t.projectId)) : '' })) : [] };
+}
+// The few things a crew login may change: their answer, their days off, their own edits and their own tasks.
+function crewDo(a) {
+  const m = crewMe(a.email); if (!m) return 'Your login is not linked to a team member yet.'; const p = a.pid ? crewOn(m).find(x => x.id === a.pid) : null;
+  if (a.op === 'answer') { if (!p || !(p.team || []).includes(m.id)) return 'That job was not found.'; jobAnswer(p, m.id, !!a.yes); return ''; }
+  if (a.op === 'off') { m.off = [...new Set((Array.isArray(a.days) ? a.days : []).filter(x => /^\d{4}-\d\d-\d\d$/.test(x)))].sort().slice(0, 400); return ''; }
+  if (a.op === 'deliv') { const d = p && (p.deliverables || []).find(x => x.id === a.row && x.who === m.id); if (!d || d.done || !['todo', 'doing', 'review'].includes(a.state)) return 'That edit was not found.'; d.state = a.state; log(p, 'note', `${m.name} moved ${d.name} to ${{ todo: 'Not started', doing: 'Editing', review: 'Ready to look at' }[a.state]}`); if (a.state === 'review') addTask({ title: `${d.name} is ready to look at: ${projLabel(p)}`, projectId: p.id, due: today(), auto: true }); return ''; }
+  if (a.op === 'task') { const t = S.tasks.find(x => x.id === a.id && (x.who === m.id || x.who === a.uid)); if (!t) return 'That task was not found.'; setTaskDone(t, !!a.done); return ''; }
+  return 'Nothing to change.';
+}
+function jobFind(key) { for (const p of S.projects) for (const id of Object.keys(p.jobs || {})) if (p.jobs[id].k === key) return { p, m: tmOf(id) }; return null; }
+function jobSlice(key) { const x = key && key.length >= 32 ? jobFind(key) : null; if (!x || !x.m || x.p.status === 'lost' || !(x.p.team || []).includes(x.m.id) || (x.p.eventDate && x.p.eventDate < addDays(today(), -60))) return null; const f = jobFace(x.p, x.m, true); delete f.id; delete f.delivs; return Object.assign(f, { studio: S.settings.studio.name, look: clientLook(), member: first(x.m.name), from: S.settings.studio.owner || '', studioPhone: S.settings.studio.phone || '' }); }
+function jobSay(a) { const x = jobFind(String(a.key || '')); if (!x || !x.m || !(x.p.team || []).includes(x.m.id)) return false; jobAnswer(x.p, x.m.id, !!a.yes); return true; }
+// Files arrived, a note was left, or footage is due to be cleared (src/teamfiles.js).
+function teamTold(a) { const p = proj(a.projectId); if (p && a.n) log(p, 'note', `${str(a.who, 80)} added ${a.n} file${a.n === 1 ? '' : 's'} to ${str(a.space, 120)}`); return true; }
+function teamClear(a) { const gb = a.bytes >= 1e9 ? (a.bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(a.bytes / 1e6)) + ' MB'; addTask({ title: `${a.auto ? 'Files will be deleted' : 'Time to clear files'}: ${str(a.name, 120)}`, projectId: proj(a.projectId) ? a.projectId : '', due: a.on, auto: true, notes: a.auto ? `${gb} of team files are deleted by themselves after ${fmtD(a.on)}. Download anything you still need, or change the date under Team, Team files.` : `${gb} of team files are still stored. Delete them under Team, Team files, to stop paying for the space.` }); }
 
 /* Calendar feed other calendars can subscribe to: weddings, calls and sessions, and delivery deadlines. */
 function icsFeed() {
@@ -2939,6 +3005,15 @@ function apiList(kind) {
 /* ---------- Gmail: replies from clients, and alerts to the studio ---------- */
 function contactEmails() { return S.contacts.map(c => String(c.email || '').toLowerCase()).filter(e => e && !/@example\.(com|org|net)$/.test(e)); }
 // Files each new email under the client it came from. The same email is never added twice.
+// Whether an email arrived. mailCame: Gmail's own delivery failures, and "nothing came back" for mail sent before the last check.
+const mailTo = m => String(m.to || '').trim().toLowerCase(), mailOut = () => S.messages.filter(m => m.dir === 'out' && m.status === 'sent' && !m.dl);
+function mailCame(a) { let n = 0; const old = new Date(Date.now() - 4 * 6e4).toISOString(), far = new Date(Date.now() - 4 * 864e5).toISOString();
+  (a.bounces || []).forEach(b => { const m = S.messages.filter(x => x.dir === 'out' && x.status === 'sent' && x.dl !== 'bounced' && mailTo(x) === b.to && x.ts > far).pop(); if (!m) return; mailBad(m, b.why); n++; });
+  if (a.whole && S.settings.email.mode === 'live') mailOut().forEach(m => { if (m.ts < old && m.ts > far) { m.dl = 'delivered'; n++; } }); return n; }
+function mailBad(m, why) { m.dl = 'bounced'; m.dlWhy = str(why, 160); const p = proj(m.projectId); if (p) { log(p, 'email', `Not delivered to ${m.to}: ${m.dlWhy}`); addTask({ title: `Email did not reach ${coupleName(contactOf(p))}`, projectId: p.id, due: today(), auto: true, notes: `"${m.subject}" to ${m.to}. ${m.dlWhy} Check the address and send it again.` }); } }
+function mailAsk(a) { const now = Date.now(); return mailOut().filter(m => m.mid && (now - Date.parse(m.ts) < 12e5 || (a.slow && now - Date.parse(m.ts) < 2 * 864e5))).slice(-6).map(m => ({ id: m.id, mid: m.mid })); }
+function mailTold(a) { const m = S.messages.find(x => x.id === a.id); if (!m) return; if (a.na) { m.dl = 'na'; return; } if (a.ev === 'bounced' || a.ev === 'suppressed') mailBad(m, 'Their mail service could not take it.'); else if (['delivered', 'opened', 'clicked', 'complained'].includes(a.ev)) m.dl = 'delivered'; }
+function mailSeen(a) { const m = S.messages.find(x => x.id === a.id); if (!m || !m.ok || m.ok !== a.ok || Date.now() - Date.parse(m.ts) < 5000) return; const t = nowISO(); if (!m.openAt) { m.openAt = t; m.openLast = t; m.opens = 1; } else if (Date.parse(t) - Date.parse(m.openLast || m.openAt) > 6e5) { m.openLast = t; m.opens = Math.min(999, (m.opens || 1) + 1); } }
 function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
@@ -3009,7 +3084,7 @@ function serverTidy() {
   const live = SERVER_LIVE, b = baseState();
   KEYS.forEach(k => { if (S[k] == null) S[k] = b[k]; });
   S.settings = Object.assign(b.settings, S.settings);
-  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000) };   // the mode is the server's to decide; the signature is the studio's
+  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000), track: !!(S.settings.email || {}).track };   // the mode is the server's to decide; the signature is the studio's
   S.settings.payments = Object.assign({ link: '' }, S.settings.payments);
   b.emailTpls.filter(t => t.key && !S.emailTpls.some(x => x.key === t.key)).forEach(t => S.emailTpls.push(t));
   return (S.settings.studio && S.settings.studio.tz) || '';
@@ -3581,14 +3656,17 @@ function composioEvent(a) {
     "(S = baseState(), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)": function (a) { return ((S = baseState(), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)); },
     "(ensureTokens(mkToken), EVENTS.length = 0, true)": function (a) { return ((ensureTokens(mkToken), EVENTS.length = 0, true)); },
     "(ensureTokens(mkToken), tick(), true)": function (a) { return ((ensureTokens(mkToken), tick(), true)); },
-    "(m => { if (m) { m.status = a.status; m.error = a.error; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))": function (a) { return ((m => { if (m) { m.status = a.status; m.error = a.error; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))); },
+    "(m => { if (m) { m.status = a.status; m.error = a.error; if (a.mid) m.mid = a.mid; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))": function (a) { return ((m => { if (m) { m.status = a.status; m.error = a.error; if (a.mid) m.mid = a.mid; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))); },
     "(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))": function (a) { return ((p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))); },
     "(p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))": function (a) { return ((p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))); },
+    "({ currency: S.settings.currency || 'USD', lines: moneyLines(true) })": function (a) { return (({ currency: S.settings.currency || 'USD', lines: moneyLines(true) })); },
     "({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })": function (a) { return (({ e: (S.settings.alerts || {}).byEmail !== false, p: (S.settings.alerts || {}).byPush !== false })); },
     "({ name: S.settings.studio.name })": function (a) { return (({ name: S.settings.studio.name })); },
     "({ name: S.settings.studio.name, email: S.settings.studio.email })": function (a) { return (({ name: S.settings.studio.name, email: S.settings.studio.email })); },
+    "({ name: S.settings.studio.name, look: clientLook() })": function (a) { return (({ name: S.settings.studio.name, look: clientLook() })); },
     "({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })": function (a) { return (({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })); },
-    "S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))": function (a) { return (S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => ({ id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body }))); },
+    "PORTAL_BASE": function (a) { return (PORTAL_BASE); },
+    "S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => { if (S.settings.email.track && !m.team && !m.ok) m.ok = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); return { id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body, ok: m.ok || '' }; })": function (a) { return (S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => { if (S.settings.email.track && !m.team && !m.ok) m.ok = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); return { id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body, ok: m.ok || '' }; })); },
     "agreementSend(a)": function (a) { return (agreementSend(a)); },
     "agreementSign(a)": function (a) { return (agreementSign(a)); },
     "agreementSlice(a)": function (a) { return (agreementSlice(a)); },
@@ -3613,6 +3691,7 @@ function composioEvent(a) {
     "campaignMark(a)": function (a) { return (campaignMark(a)); },
     "cartNudge(a)": function (a) { return (cartNudge(a)); },
     "composioEvent(a)": function (a) { return (composioEvent(a)); },
+    "crewDo(a)": function (a) { return (crewDo(a)); },
     "crewSlice(a)": function (a) { return (crewSlice(a)); },
     "dmSync(a)": function (a) { return (dmSync(a)); },
     "dmsOut()": function (a) { return (dmsOut()); },
@@ -3639,7 +3718,13 @@ function composioEvent(a) {
     "inboundEmail(a)": function (a) { return (inboundEmail(a)); },
     "inboundLeads(a)": function (a) { return (inboundLeads(a)); },
     "inboundText(a)": function (a) { return (inboundText(a)); },
+    "jobSay(a)": function (a) { return (jobSay(a)); },
+    "jobSlice(a)": function (a) { return (jobSlice(a)); },
     "lookInfo()": function (a) { return (lookInfo()); },
+    "mailAsk(a)": function (a) { return (mailAsk(a)); },
+    "mailCame(a)": function (a) { return (mailCame(a)); },
+    "mailSeen(a)": function (a) { return (mailSeen(a)); },
+    "mailTold(a)": function (a) { return (mailTold(a)); },
     "markPaid(a.d.invoiceId, a.d.partId, a.d.amount, \"Autopay, \" + a.d.card, a.ref)": function (a) { return (markPaid(a.d.invoiceId, a.d.partId, a.d.amount, "Autopay, " + a.d.card, a.ref)); },
     "markPaid(a.inv, a.part, a.amount, \"Card (Stripe)\", a.ref)": function (a) { return (markPaid(a.inv, a.part, a.amount, "Card (Stripe)", a.ref)); },
     "markPaid(a.p.invoice_id, a.p.part_id, a.p.amount, a.method, a.ref)": function (a) { return (markPaid(a.p.invoice_id, a.p.part_id, a.p.amount, a.method, a.ref)); },
@@ -3669,6 +3754,10 @@ function composioEvent(a) {
     "siteData()": function (a) { return (siteData()); },
     "siteData(true)": function (a) { return (siteData(true)); },
     "subscribeOp(a)": function (a) { return (subscribeOp(a)); },
+    "teamClear(a)": function (a) { return (teamClear(a)); },
+    "teamOf(a)": function (a) { return (teamOf(a)); },
+    "teamTick(a)": function (a) { return (teamTick(a)); },
+    "teamTold(a)": function (a) { return (teamTold(a)); },
     "textAiDone(a)": function (a) { return (textAiDone(a)); },
     "textAiNext(a)": function (a) { return (textAiNext(a)); },
     "textDone(a)": function (a) { return (textDone(a)); },

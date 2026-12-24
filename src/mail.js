@@ -81,6 +81,14 @@ export function parseMail(raw, whole) {
   return { from: from.toLowerCase(), subject: words(h.subject).slice(0, 300), date: isNaN(when) ? '' : when.toISOString(), mid: (h['message-id'] || '').slice(0, 300), text: text.slice(0, 8000) };
 }
 
+// Which addresses a delivery failure is about, and the reason in plain words. A "delayed" notice is not a failure.
+export function bouncedTo(raw) {
+  const t = raw.replace(/\r?\n[ \t]+/g, ' '), out = new Set(); if (/^Action:\s*(delayed|delivered|relayed)/im.test(t) && !/^Action:\s*failed/im.test(t)) return [];
+  for (const m of t.matchAll(/^X-Failed-Recipients:\s*(.+)$/gim)) m[1].split(',').forEach(a => out.add(a.trim().toLowerCase())); for (const m of t.matchAll(/^(?:Final|Original)-Recipient:\s*rfc822;\s*<?([^\s<>]+)/gim)) out.add(m[1].toLowerCase());
+  const st = (/^Status:\s*(\d\.\d+\.\d+)/im.exec(t) || [])[1] || '', why = /^5\.1\./.test(st) ? 'That address does not exist.' : /^5\.2\.2/.test(st) ? 'Their mailbox is full.' : /^5\.7\./.test(st) ? 'Their mail service refused it.' : 'It came back undelivered.';
+  return [...out].filter(a => /^[^@\s]+@[^@\s]+$/.test(a)).slice(0, 10).map(to => ({ to, why }));
+}
+
 // Looks for mail that arrived since last time. Only messages from an address in `wanted` are read; the rest are skipped.
 // state: { v, last } from the previous run (or null the first time, which just marks "start from now").
 // `lead`: { to, from }: mail the owner forwarded to their own +lead address becomes a lead. Only their own addresses count.
@@ -105,10 +113,11 @@ export function imapNew(cfg, state, wanted, lead) {
     if (!state || state.v !== v || !(state.last >= 0)) return done({ state: { v, last: next - 1 }, messages: [] });
     const found = (await cmd(`UID SEARCH UID ${state.last + 1}:*`)).map(i => (/^\* SEARCH(.*)$/i.exec(i.text) || [])[1] || '').join(' ');
     const uids = found.split(/\s+/).map(Number).filter(n => n > state.last).sort((a, b) => a - b).slice(0, 40);
-    if (!uids.length) return done({ state, messages: [] });
-    const want = new Set(wanted), hits = [], fwd = [], leads = [];
+    if (!uids.length) return done({ state, messages: [], whole: true });
+    const want = new Set(wanted), hits = [], fwd = [], leads = [], back = [], bounces = [];
     for (const it of await cmd(`UID FETCH ${uids.join(',')} (UID BODY.PEEK[HEADER.FIELDS (FROM TO CC DELIVERED-TO)])`)) {
       const uid = Number((/\bUID (\d+)/i.exec(it.text.replace(/\{\d+\}/g, '')) || [])[1]), hd = headers(it.data[0] || ''), from = (/<([^<>\s]+@[^<>\s]+)>/.exec(hd.from || '') || /([^\s<>":]+@[^\s<>"]+)/.exec(hd.from || '') || [])[1];
+      if (uid && from && /^(mailer-daemon|postmaster)@/i.test(from)) { back.push(uid); continue; }   // a delivery failure
       if (uid && from && lead && lead.from.includes(from.toLowerCase()) && [hd.to, hd.cc, hd['delivered-to']].join(' ').toLowerCase().includes(lead.to)) { fwd.push(uid); continue; }
       if (uid && from && lead && (lead.forms || []).includes(from.toLowerCase())) { fwd.push(uid); continue; }   // the address the owner's website form writes from
       if (uid && from && want.has(from.toLowerCase())) hits.push(uid);
@@ -116,6 +125,7 @@ export function imapNew(cfg, state, wanted, lead) {
     const messages = [];
     for (const uid of hits.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) messages.push(parseMail(it.data[0])); }
     for (const uid of fwd.slice(0, 10)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.60000>)`)).find(i => i.data.length); if (it) { const x = parseMail(it.data[0], true); if (lead && (lead.forms || []).includes(x.from)) x.form = true; leads.push(x); } }
-    return done({ state: { v, last: uids[uids.length - 1] }, messages, leads });
+    for (const uid of back.slice(0, 8)) { const it = (await cmd(`UID FETCH ${uid} (UID BODY.PEEK[]<0.40000>)`)).find(i => i.data.length); if (it) bounces.push(...bouncedTo(it.data[0])); }
+    return done({ state: { v, last: uids[uids.length - 1] }, messages, leads, bounces, whole: uids.length < 40 });
   })());
 }
