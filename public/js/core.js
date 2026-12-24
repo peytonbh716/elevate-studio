@@ -12,7 +12,7 @@ const fmtStrip = t => String(t ?? '').replace(FMT_RX, '').replace(/^(#\+ |## ?|#
 function emailInline(s) {   // s is already HTML-escaped
   s = fmtMarks(s);
   const keep = [], hold = h => { keep.push(h); return '\u0001' + (keep.length - 1) + '\u0002'; }, url = '(?:(?!&quot;|&#39;|&lt;|&gt;)[^\\s<)\\u0001])+';
-  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="max-width:100%;height:auto;border:0">`); });
+  s = s.replace(new RegExp('!\\[([^\\]\\n]*)\\]\\((https:\\/\\/' + url + ')\\)', 'g'), (m, alt, u) => { const w = /^(.*)\|(\d{2,4})$/.exec(alt); return hold(`<img src="${u}" alt="${w ? w[1] : alt}"${w ? ` width="${w[2]}"` : ''} style="${w ? `width:${w[2]}px;` : ''}max-width:100%;height:auto;border:0">`); });
   s = s.replace(new RegExp('\\[([^\\]\\n]+)\\]\\(((?:https?:\\/\\/|mailto:)' + url + ')\\)', 'g'), (m, t, u) => hold(`<a href="${u}">${t}</a>`));
   s = s.replace(new RegExp('https?:\\/\\/' + url, 'g'), u => { const end = /[.,;:!?]+$/.exec(u), clean = end ? u.slice(0, -end[0].length) : u; return hold(`<a href="${clean}">${clean}</a>`) + (end ? end[0] : ''); });
   s = s.replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '<b>$1</b>').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '<u>$1</u>').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '<i>$1</i>');
@@ -22,15 +22,18 @@ function emailInline(s) {   // s is already HTML-escaped
 function emailHtml(text) {
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
   const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
-  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); out.push(emailInline(E(l)) + '<br>'); } });
-  flush(); const all = out.join('').replace(/(<br>)+$/, ''), at = all.indexOf('{side}'); if (at < 0) return all;
+  String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); const al = /^\{al:(center|right)\}(.*)$/.exec(l); out.push(al ? `<div align="${al[1]}" style="text-align:${al[1]}">${emailInline(E(al[2])) || '<br>'}</div>` : emailInline(E(l.replace(/^\{al:\w+\}/, ''))) + '<br>'); } });
+  flush(); const all = out.join('').replace(/(<br>)+$/, ''), mid = all.indexOf('{mid}');
+  // Everything after {mid} is centered, with the first picture on a line of its own at the top.
+  if (mid >= 0) { const rest = all.slice(mid + 5).replace(/^(<br>)+/, ''), pic = /<img [^>]*>/.exec(rest); return all.slice(0, mid) + `<table width="100%" cellpadding="0" cellspacing="0" border="0" data-mid="1"><tr><td align="center" style="text-align:center">${pic ? pic[0] + '<br>' + rest.replace(pic[0], '').replace(/^(<br>)+/, '') : rest}</td></tr></table>`; }
+  const at = all.indexOf('{side}'); if (at < 0) return all;
   // Side by side: the first picture after {side} goes on the left, the words after it on the right. A table, because mail apps ignore anything newer.
   const rest = all.slice(at + 6).replace(/^(<br>)+/, ''), img = /<img [^>]*>/.exec(rest); if (!img) return all.slice(0, at) + rest;
   return all.slice(0, at) + `<table cellpadding="0" cellspacing="0" border="0" data-side="1"><tr><td valign="middle" style="padding:0 16px 0 0">${img[0]}</td><td valign="middle">${rest.replace(img[0], '').replace(/^(<br>)+|(<br>)+$/g, '')}</td></tr></table>`;
 }
 // The same email with the markup taken out, for mail apps that show plain text.
 function emailPlain(text) {
-  return fmtStrip(text).replace(/\{side\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+  return fmtStrip(text).replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 /* email-markup:end */

@@ -1,0 +1,14 @@
+'use strict';
+/* One job as a team member sees it: used on a crew login's page and on the page behind a job link. The server decides what is in it (jobFace). */
+const jfWhere = p => [p.venue, p.city].filter(Boolean).join(', ');
+function jobHead(p) { const w = jfWhere(p); return `<div class="row top nowrap">${dateBlock(p.eventDate)}<div class="grow"><h2>${esc(p.couple)}</h2><p class="muted">${p.eventDate ? esc(fmtLong(p.eventDate)) : 'Date to be set'}${w ? ` · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(w)}" target="_blank" rel="noopener">${esc(w)}</a>` : ''}</p>${p.phone ? `<p class="small">Client: <a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a></p>` : ''}</div></div>`; }
+const jobAsk = (p, id) => (p.on === false ? '' : `<div class="jb-ask"><b>${p.ans === 'yes' ? 'You said yes' : p.ans === 'no' ? 'You said you cannot work this' : 'Can you work this?'}</b><div class="row"><button class="btn${p.ans === 'yes' ? '' : ' primary'}" data-jb="yes" data-id="${esc(id || '')}" ${p.ans === 'yes' ? 'disabled' : ''}>Yes, I can</button><button class="btn" data-jb="no" data-id="${esc(id || '')}" ${p.ans === 'no' ? 'disabled' : ''}>No, I cannot</button></div></div>`);
+function jobBody(p) {
+  const h = (t, b) => `<h3 style="margin:18px 0 6px">${t}</h3>${b}`, none = t => `<p class="small muted">${t}</p>`;
+  return `${p.note ? `<div class="note" style="margin-top:12px"><span style="white-space:pre-line">${esc(p.note)}</span></div>` : ''}${p.pay ? h('Your pay', `<p>${esc(p.pay.amount)}${p.pay.per ? ' ' + esc(p.pay.per) : ''}${p.pay.paid ? ' · Paid ' + esc(fmtD(String(p.pay.paid).slice(0, 10))) : ''}</p>`) : ''}
+    ${h('Timeline', p.timeline.map(t => `<div class="tl"><time>${hm12(hm(t.time))}</time><div><b>${esc(t.title)}</b>${t.notes ? `<div class="small muted">${esc(t.notes)}</div>` : ''}</div><span></span></div>`).join('') || none('Not written yet.'))}
+    ${h('Must-have list', p.shots.map(s => `<div class="small" style="padding:3px 0">${s.done ? '✓ ' : '• '}${esc(s.text)}</div>`).join('') || none('None listed.'))}
+    ${p.crew.length ? h('Who is on this', p.crew.map(t => `<div class="small" style="padding:3px 0"><b>${esc(t.name)}</b> <span class="muted">${esc(t.role)}</span>${t.phone ? ` <a href="tel:${esc(t.phone.replace(/[^\d+]/g, ''))}">${esc(t.phone)}</a>` : ''}</div>`).join('')) : ''}
+    ${h('Vendors and key people', p.vendors.map(v => `<div class="small" style="padding:3px 0"><span class="tag">${esc(v.role)}</span> ${esc(v.name)} <span class="muted">${esc(v.contact)}</span></div>`).join('') || none('None listed.'))}`;
+}
+const pageTop = (name, right) => `<div class="pub-head"><div class="brand-mark">${esc((name || 'S').charAt(0).toUpperCase())}</div><b style="font-family:var(--font-display);font-size:17px">${esc(name)}</b><span class="grow"></span>${right || ''}</div>`;

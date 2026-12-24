@@ -284,6 +284,11 @@ function nextInvNumber() { const n = (S.settings.invoiceSeq || 1000) + 1; S.sett
 /* Money and leads from an old CRM do not always say when. Those are kept, and left out of every "this month" and "this year" number:
    guessing a date (above all today's) makes six years of income look like one good month. All time still counts them. */
 const payDated = (inv, x) => !x.undated && !(inv.imp && x.label === 'Paid before import' && !x.dated);
+// Every payment as one line: its day, amount and where it stands. The money chart and the yearly goal read this, here and on the server.
+function moneyLines(bare) {
+  const td = today(), now = nowISO(), out = []; S.invoices.forEach(inv => { if (inv.status === 'draft') return; const p = proj(inv.projectId);
+    inv.schedule.forEach(x => { const a = Number(x.amount) || 0; if (!a) return; let d, k; if (x.paidAt) { if (!payDated(inv, x)) return; d = dayOf(x.paidAt); k = 'paid'; } else { if (!p || p.status === 'lost' || !x.due) return; d = x.due; k = x.apWait && x.apWait > now ? 'wait' : d < td ? 'late' : 'next'; }
+      out.push(bare ? { d, a, k } : { d, a, k, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
 let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
 function leadDated(p) {
   if (p.books || p.undated) return false; if (!p.imp || p.dated) return true;
@@ -1301,3 +1306,33 @@ function draftTimeline(ceremony, services, type) {
   const rows = [[-240, 'Arrive and scout the light', 'Details: rings, invitation suite, florals, attire'], [-180, 'Getting ready coverage', 'Both sides if a second shooter is booked'], [-105, 'First look', 'Private location, 10 to 15 minutes'], [-90, 'Couple portraits', ''], [-55, 'Wedding party portraits', ''], [-30, 'Guests arrive', 'Couple out of sight; ceremony site details' + (v ? '; mic the officiant and groom' : '')], [0, 'Ceremony', ''], [30, 'Family formals', 'Work from the shot list, largest groups first'], [55, 'Cocktail hour candids', 'Reception room details before guests enter'], [90, 'Grand entrance and first dance', ''], [110, 'Toasts and dinner', v ? 'Audio feed from the DJ board' : ''], [170, 'Golden hour portraits', 'Adjust to sunset: aim for 20 minutes before'], [200, 'Cake cutting and open dancing', ''], [300, 'Grand exit', 'Confirm sparklers or send-off plan with the planner']];
   return rows.map(([off, title, notes]) => ({ id: uid('tl'), time: hmStr(Math.max(0, Math.min(1439, c + off))), title, notes }));
 }
+
+/* ---------- the team on a project: messages, their own page for the job, and yes or no ----------
+   p.jobs[memberId] = { k: the secret part of that person's link, sent, ans: 'yes' | 'no', at, rem }. The link opens that one job and
+   nothing else (jobSlice in src/ctx-extra.js). Messages to the team go through the same email and text queues as everything else, but
+   with no projectId, so they never land in the client's conversation. */
+const hex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
+const tmOf = id => (S.settings.team || []).find(t => t.id === id) || null, onJob = p => (p.team || []).map(tmOf).filter(Boolean);
+const jobOf = (p, id) => { const j = p.jobs = p.jobs || {}; if (!j[id]) j[id] = { k: hex(16), sent: '', ans: '', at: '' }; return j[id]; };
+const jobUrl = (p, id, sid) => `${PORTAL_BASE}/job/${sid}.${jobOf(p, id).k}`;
+const jobPay = (p, t) => { const c = (p.crewPay || {})[t.id]; return c ? Number(c.amount) || 0 : Number(t.rate) || 0; };
+const JOB_WORDS = { ask: ['Can you work {event} on {date}?', 'Hi {first},\n\nCan you work {event} on {date}{place}? Everything about the day is here, and you can answer yes or no on the page:\n\n{link}\n\nThank you,\n{me}'], info: ['Details for {event}, {date}', 'Hi {first},\n\nHere is everything for {event} on {date}{place}: the timeline, the must-have list and who is on the team.\n\n{link}\n\nThe page always shows the latest version.\n\n{me}'], remind: ['Reminder: {event} on {date}', 'Hi {first},\n\nA reminder that you are working {event} on {date}{place}. The timeline and all the details are here:\n\n{link}\n\n{me}'], own: ['{event}', 'Hi {first},\n\n'] };
+function jobFill(text, p, t, sid) { const v = { first: first(t.name), event: projLabel(p), date: p.eventDate ? fmtLong(p.eventDate) : 'a date to be set', place: p.venue ? ' at ' + p.venue : '', link: jobUrl(p, t.id, sid), me: S.settings.studio.owner || S.settings.studio.name, venue: p.venue || '' }; return String(text || '').replace(/\{(first|event|date|place|link|me|venue)\}/g, (m, k) => v[k]); }
+// how: 'email', 'text' or 'both'. Returns who it went to and who has no address for it.
+function teamSend(p, ids, how, subject, body, o = {}) {
+  const sid = o.sid || STUDIO_REF(), sent = [], none = [], made = [], live = S.settings.email.mode === 'live' || S.settings.email.mode === 'gmail', ts = nowISO();
+  ids.map(tmOf).filter(Boolean).forEach(t => { let ok = 0; const say = jobFill(body, p, t, sid).slice(0, 6000);
+    if (how !== 'text' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email || '')) { const m = { id: uid('m'), projectId: '', team: t.id, jobId: p.id, dir: 'out', to: t.email, subject: jobFill(subject, p, t, sid).slice(0, 200) || projLabel(p), body: say, ts, auto: !!o.auto, status: live ? 'sending' : 'logged', read: true }; S.messages.push(m); made.push(m.id); ok++; }
+    if (how !== 'email' && phoneE164(t.phone)) { const x = { id: uid('x'), projectId: '', team: t.id, jobId: p.id, dir: 'out', to: phoneE164(t.phone), body: say.slice(0, 1200), ts, auto: !!o.auto, status: 'sending', error: '' }; if (o.via === 'sb') x.via = 'sb'; (S.texts = S.texts || []).push(x); made.push(x.id); ok++; }
+    if (ok) { sent.push(t.id); jobOf(p, t.id).sent = ts; } else none.push(t.id); });
+  if (sent.length) { p.teamMsgs = [{ id: uid('tw'), at: ts, by: o.by || '', how, to: sent, subject: String(subject || '').slice(0, 200), body: String(body || '').slice(0, 2000), ids: made }].concat(p.teamMsgs || []).slice(0, 30); log(p, 'note', `${o.auto ? 'Reminder sent' : 'Message sent'} to ${sent.map(id => tmOf(id).name).join(', ')}`); }
+  return { sent, none };
+}
+// A yes or a no from someone on the team. A no becomes a task, because the day needs someone else.
+function jobAnswer(p, id, yes) { const t = tmOf(id), j = jobOf(p, id), a = yes ? 'yes' : 'no'; if (!t || j.ans === a) return; j.ans = a; j.at = nowISO(); log(p, 'note', `${t.name} said ${a} to ${p.eventDate ? fmtD(p.eventDate) : 'the job'}`); if (!yes) addTask({ title: `${t.name} cannot work ${projLabel(p)}`, projectId: p.id, due: today(), auto: true, notes: 'Find someone else for the day. Crew and pay shows who is free.' }); }
+// Reminders to the team before a job. Off until the owner turns them on under Team hub, People.
+function teamTick(sid) {
+  const c = S.settings.teamRemind || {}; if (!c.on || autoPaused()) return 0; const td = today(), end = addDays(td, Math.max(1, Math.min(60, Number(c.days) || 7))); let n = 0;
+  S.projects.forEach(p => { if (n >= 5 || p.status !== 'active' || !p.bookedAt || !p.eventDate || p.eventDate < td || p.eventDate > end) return; const ids = onJob(p).filter(t => t.id !== 'tm1' && jobOf(p, t.id).rem !== p.eventDate && jobOf(p, t.id).ans !== 'no').map(t => t.id); if (!ids.length) return; ids.forEach(id => { jobOf(p, id).rem = p.eventDate; }); teamSend(p, ids, c.how || 'email', JOB_WORDS.remind[0], JOB_WORDS.remind[1], { auto: true, sid }); n++; }); return n;
+}
+const STUDIO_REF = () => (typeof STUDIO_ID === 'string' ? STUDIO_ID : '');

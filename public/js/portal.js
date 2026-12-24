@@ -402,6 +402,17 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.2.0', [
+    ['Team files', 'Footage, RAW photos and project files for you, your second shooters and your editors, with notes on each file. No limit on size. Uploads carry on if the connection drops. Team, then Team files.'],
+    ['Review edits with your editor', 'Your editor uploads version 1, you leave notes at exact moments, and they upload version 2. Compare two versions side by side, ask for changes or approve. The notes stay when the video is deleted.'],
+    ['Message the team about a job', 'Email or text everyone on a project. Each person gets their own page with the day on it, and answers yes or no. Open a project, then Team.'],
+    ['See what storage costs', 'Team files and Galleries show how much space you use and about what Cloudflare charges for it each month.'],
+    ['Sales room', 'Sell wall art and albums in person: choose photos together, see them on a wall at true size, compare collections and make the invoice. Galleries, then Sales room.'],
+    ['A new money chart and a yearly goal', 'Paid, overdue and upcoming by month, for one business or all of them. Set a goal for the year on Home.'],
+    ['Did my email arrive?', 'Sent emails show Sent, then Delivered. If one comes back, you get a task.'],
+    ['Email signature', 'Center it, make the photo a circle, and pick any size.'],
+    ['Fixes', 'Date boxes fit on iPhones. A task on Home opens its project. Reading or answering an email under Messages clears its badge.']
+  ]],
   ['3.1.0', [
     ['All your booked projects in one table', 'Event date, editing stage, delivery deadline, deliverables, second shooters and their rates, at a glance. Press any detail to change it. Pipeline, then Projects.'],
     ['Choose your own columns', 'Add, remove and reorder them, or make your own: text, a date, a number, a list or yes and no. Save a view with its filters and columns.'],
