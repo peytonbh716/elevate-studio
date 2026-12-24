@@ -1,7 +1,7 @@
 // Switches on galleries (photo and film delivery). Run it once, in this folder:   npm run galleries
 // It makes a storage bucket in your own Cloudflare account and connects it to the CRM. Then deploy.
 // Cloudflare asks for a card before storage can be used. The first 10 GB each month is free; after that it is about
-// 1.5 cents per GB a month, and sending pictures to clients is free.
+// 1.9 cents per GB a month, and sending pictures to clients is free.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
