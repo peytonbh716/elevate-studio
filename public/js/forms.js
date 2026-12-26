@@ -10,11 +10,13 @@ const CF_TYPES = [
   ['hidden', 'Hidden field', 't']
 ];
 const CF_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'divider', 'pagebreak'];           // shown, never answered
+// The choices ticked in one answer. They are kept as one line with commas between; a choice that has a comma of its own stays whole. The same function is in core.js.
+function optPicks(v, opts) { let s = String(v == null ? '' : v); const out = [], l = (opts || []).map(String).filter(Boolean).sort((a, b) => b.length - a.length); while (s) { const hit = l.find(o => s === o || s.startsWith(o + ', ')); if (hit) { out.push(hit); s = s.slice(hit.length + 2); } else { const i = s.indexOf(', '); if (i < 0) { out.push(s); s = ''; } else { if (i) out.push(s.slice(0, i)); s = s.slice(i + 2); } } } return out; }
 /* Pages and logic. A "New page" field splits a form into pages. A choice question can carry rules: if the answer is X,
    end the form there (nothing is sent) or jump ahead to a page. The server walks the same path (formPath in ctx-extra.js). */
 function cfPages(form) { const pages = [[]]; (form.fields || []).forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else pages[pages.length - 1].push(fl); }); return pages; }
 function cfNext(form, a, i) {
-  const pages = cfPages(form); for (const fl of pages[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (!r || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) continue; if (r.then === 'end' || r.then === 'endurl') return 'end'; const to = Number(r.then) - 1; if (to > i && to < pages.length) return to; }
+  const pages = cfPages(form); for (const fl of pages[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (!r || !r.is || !(fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) continue; if (r.then === 'end' || r.then === 'endurl') return 'end'; const to = Number(r.then) - 1; if (to > i && to < pages.length) return to; }
   if (cfEndRule(form, a, i)) return 'end';
   for (const r of form.rules || []) { if (!r || r.then !== 'page') continue; const to = Number(r.to) - 1; if (to > i && to < pages.length && cfHome(r, form) === i && cfHit(r, form, a)) return to; }
   return i + 1;
@@ -24,13 +26,13 @@ function cfHome(rule, form) { const pages = cfPages(form); let h = -1; (rule.whe
 // Does a rule's set of conditions match these answers? The same test the server runs (formRuleHit in engine.js).
 function cfHit(rule, form, a) {
   const when = (rule.when || []).filter(c => c && c.f), low = v => String(v == null ? '' : v).trim().toLowerCase();
-  const ok = c => { const fl = (form.fields || []).find(x => x.id === c.f); if (!fl) return false; const raw = low((a || {})[c.f]), list = fl.type === 'checks' ? raw.split(', ').filter(Boolean) : [raw], v = low(c.v); return c.op === 'filled' ? !!raw : c.op === 'empty' ? !raw : c.op === 'has' ? !!v && raw.includes(v) : c.op === 'not' ? !list.includes(v) : list.includes(v); };
+  const ok = c => { const fl = (form.fields || []).find(x => x.id === c.f); if (!fl) return false; const raw = low((a || {})[c.f]), list = fl.type === 'checks' ? optPicks(raw, (fl.options || []).map(low)) : [raw], v = low(c.v); return c.op === 'filled' ? !!raw : c.op === 'empty' ? !raw : c.op === 'has' ? !!v && raw.includes(v) : c.op === 'not' ? !list.includes(v) : list.includes(v); };
   return !!when.length && (rule.any ? when.some(ok) : when.every(ok));
 }
 // A rule on several answers that ends the form. It is only looked at once every question it reads has been shown (page i or earlier).
 function cfEndRule(form, a, i) { const seen = {}; cfPages(form).slice(0, i + 1).forEach(pg => pg.forEach(fl => { seen[fl.id] = 1; })); (form.fields || []).forEach(fl => { if (fl.type === 'hidden') seen[fl.id] = 1; }); return (form.rules || []).find(r => r && r.then === 'end' && (r.when || []).filter(c => c && c.f).every(c => seen[c.f]) && cfHit(r, form, a)) || null; }
 // What to show, and where to send them, when the form ends on page i.
-function cfEnding(form, a, i) { for (const fl of cfPages(form)[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && (r.then === 'end' || r.then === 'endurl') && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return { msg: '', url: r.then === 'endurl' ? r.url || '' : '' }; } const r = cfEndRule(form, a, i); return r ? { msg: r.msg || '', url: r.url || '' } : { msg: '', url: '' }; }
+function cfEnding(form, a, i) { for (const fl of cfPages(form)[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && (r.then === 'end' || r.then === 'endurl') && (fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) return { msg: '', url: r.then === 'endurl' ? r.url || '' : '' }; } const r = cfEndRule(form, a, i); return r ? { msg: r.msg || '', url: r.url || '' } : { msg: '', url: '' }; }
 function cfPath(form, a) { const pages = cfPages(form), seen = []; let i = 0; while (i < pages.length) { seen.push(i); const n = cfNext(form, a, i); if (n === 'end') return { pages: seen, ended: true }; i = n; } return { pages: seen, ended: false }; }
 /* "One question at a time": each page is shown a question at a time. Text, images and hidden fields stay with the question
    after them. Pages and rules are unchanged, so cfPath above and the server's formPath still agree. */
@@ -225,7 +227,7 @@ function cfFieldHTML(fl, val, opt) {
   if (fl.type === 'textarea') return wrap(`${label}<textarea class="cf-input" id="${id}" name="${id}"${ph}${req}>${cfEsc(v)}</textarea>${help}`);
   if (fl.type === 'select') return wrap(`${label}<select class="cf-input" id="${id}" name="${id}"${req}><option value="">${cfEsc(fl.placeholder || 'Choose one')}</option>${(fl.options || []).map(x => `<option value="${cfEsc(x)}"${String(x) === String(v) ? ' selected' : ''}>${cfEsc(x)}${fl.priced && Number((fl.prices || [])[(fl.options || []).indexOf(x)]) && cfShows(o.cfForm || {}) ? ' (' + cfEsc(cfMoney(fl.prices[(fl.options || []).indexOf(x)], o.cfForm)) + ')' : ''}</option>`).join('')}</select>${help}`);
   if (fl.type === 'radio' || fl.type === 'checks') {
-    const multi = fl.type === 'checks', picked = multi ? String(v).split(', ') : [String(v)];
+    const multi = fl.type === 'checks', picked = multi ? optPicks(v, fl.options) : [String(v)];
     return wrap(`<legend class="cf-label"${o.cfNum ? ` data-n="${o.cfNum}"` : ''}>${cfEsc(fl.label)}${star}</legend><div class="cf-opts ${cfOptClass(cfOptLook(o.cfForm, fl, o.cfSteps))}"${multi && fl.required ? ' data-need="1"' : ''}>${(fl.options || []).map((x, i) => `<label class="cf-opt"><input type="${multi ? 'checkbox' : 'radio'}" name="${id}" id="${id}${i ? '_' + i : ''}" value="${cfEsc(x)}"${picked.includes(String(x)) ? ' checked' : ''}${!multi && fl.required ? ' required' : ''}><span>${cfEsc(x)}</span>${fl.priced && Number((fl.prices || [])[i]) && cfShows(o.cfForm || {}) ? `<b class="cf-pr">${cfEsc(cfMoney(fl.prices[i], o.cfForm))}</b>` : ''}</label>`).join('')}</div>${help}`, 'fieldset');
   }
   if (fl.type === 'checkbox') { const one = `<label class="cf-opt"><input type="checkbox" id="${id}" name="${id}" value="Yes"${v ? ' checked' : ''}${req}><span>${cfEsc(fl.label)}${star}</span></label>`, L = cfOptLook(o.cfForm, null, o.cfSteps);
@@ -242,7 +244,7 @@ const cfFieldsHTML = (form, answers, opt) => { const o = opt || {}; opt = Object
 const cfHasPrices = form => (form.fields || []).some(fl => fl.priced && (fl.prices || []).some(n => Number(n)));
 const cfCur = form => form.cur || (typeof moneySign === 'function' && typeof S === 'object' && S.settings ? moneySign() : '$');
 const cfMoney = (n, form) => cfCur(form) + (Number(n) || 0).toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
-function cfTotal(form, a) { let n = 0; (form.fields || []).forEach(fl => { if (!fl.priced) return; const v = String((a || {})[fl.id] || ''); if (!v) return; if (fl.type === 'checkbox') { n += Number((fl.prices || [])[0]) || 0; return; } const l = fl.type === 'checks' ? v.split(', ') : [v]; (fl.options || []).forEach((o, i) => { if (l.includes(o)) n += Number((fl.prices || [])[i]) || 0; }); }); return Math.round(n * 100) / 100; }
+function cfTotal(form, a) { let n = 0; (form.fields || []).forEach(fl => { if (!fl.priced) return; const v = String((a || {})[fl.id] || ''); if (!v) return; if (fl.type === 'checkbox') { n += Number((fl.prices || [])[0]) || 0; return; } const l = fl.type === 'checks' ? optPicks(v, fl.options) : [v]; (fl.options || []).forEach((o, i) => { if (l.includes(o)) n += Number((fl.prices || [])[i]) || 0; }); }); return Math.round(n * 100) / 100; }
 const cfShows = form => form.showPrices !== false && cfHasPrices(form);
 function cfHTML(form, opt) {
   const o = opt || {}, st = cfStyle(form, o.look), logo = cfUrl(st.logo);

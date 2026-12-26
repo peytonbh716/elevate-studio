@@ -24,7 +24,7 @@ function stepAsks(s, p) {
 const AUTOLOG_MAX = 600;
 function autoLog(p, what, why, kind) {
   const L = S.autolog = S.autolog || [];
-  L.push({ id: uid('al'), ts: nowISO(), projectId: p && p.id ? p.id : '', what: String(what || '').slice(0, 240), why: String(why || '').slice(0, 240), kind: kind || 'do' });
+  L.push({ id: uid('al'), ts: nowISO(), projectId: p && p.id ? p.id : '', what: String(what || '').slice(0, 240), why: String(why || '').slice(0, 240), kind: kind || 'do' }); return L[L.length - 1];
   if (L.length > AUTOLOG_MAX) L.splice(0, L.length - AUTOLOG_MAX);
 }
 const MOVE_WHY = { responded: 'You wrote to them', booked: 'A payment came in', signed: 'They signed the contract', proposal: 'A proposal was sent', consult: 'They booked a call', noshow: 'The call was missed or cancelled', editing: 'The event date has passed', delivered: 'Everything on the delivery list is done' };

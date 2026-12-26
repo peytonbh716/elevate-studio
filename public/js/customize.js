@@ -40,7 +40,7 @@ const czOrder = (list, order) => list.slice().sort((a, b) => { const i = (order 
 /* ---------- what the rest of the app asks ---------- */
 function navNow(all) {
   const c = czGet().nav || {}, hid = c.hidden || {}, lab = c.labels || {};
-  return czOrder(NAV, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]))).map(x => [x[0], lab[x[0]] || x[1]])])
+  return czOrder(NAV, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]) && !(x[0] === 'editplan' && (S.settings.studio || {}).kind === 'other' && !S.settings.planner && V.route !== 'editplan'))).map(x => [x[0], lab[x[0]] || x[1]])])
     .filter(s => all || (s[2].length && (!hid['s:' + s[0]] || NAV_LOCK.includes('s:' + s[0]))))
     .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
 }
@@ -101,12 +101,28 @@ const KIND_SAY = { other: [
   ['Packages and add-ons', 'Offers and add-ons'], ['Packages to offer', 'Offers to include'], ['New package', 'New offer'], ['Edit package', 'Edit offer'], ['Change my packages and prices', 'Change my offers and prices'], ['Change my packages', 'Change my offers'], ['Package name', 'Offer name'], ['Package price', 'Offer price'], ['What the package includes', 'What the offer includes'], ['Your packages', 'Your offers'], ['A note and your packages', 'A note and your offers'], ['Choose your package', 'Choose your option'], ['Choose a package', 'Choose an option'],
   ['Open project', 'Open'], ['Project notes', 'Notes'], ['No project', 'No client'], ['Choose a project', 'Choose a client'], ['For which project', 'For which client'], ['Project type', 'Type'], ['Project name', 'Name'],
   ['Wedding date', 'Start date'] ] };   // whole phrases only: a single word such as "Booked" could be one of the owner's own stage or offer names
-function applyWords(root) {
+/* The names the owner typed (packages, add-ons, forms, stages, clients, tasks, invoice lines) are theirs and are never changed, even when they hold
+   one of these words. Whatever they typed is put aside first, and only the words around it are swapped. */
+function ownNames(rx) {
+  const out = new Set(), add = v => { const s = String(v == null ? '' : v).trim(); if (s.length > 1 && s.length < 400) { rx.lastIndex = 0; const m = rx.exec(s); if (m && m[0] !== s) out.add(s); } }, L = k => S[k] || [];
+  L('packages').forEach(x => { add(x.name); add(x.desc); pkgLines(x).forEach(add); }); L('addons').forEach(x => { add(x.name); add(x.desc); }); ['contractTpls', 'planTpls', 'emailTpls', 'workflows', 'forms'].forEach(k => L(k).forEach(x => { add(x.name); add(x.subject); })); L('planTpls').forEach(x => (x.parts || []).forEach(y => add(y.label)));
+  ['proposals', 'contracts'].forEach(k => L(k).forEach(x => add(x.title))); L('invoices').forEach(x => { add(x.title); (x.items || []).forEach(y => add(y.desc)); }); L('projects').forEach(x => { add(x.name); add(x.venue); (x.deliverables || []).forEach(y => add(y.name)); }); L('contacts').forEach(x => { add(x.name); add(x.partnerName); }); L('tasks').forEach(x => add(x.title)); L('appts').forEach(x => add(x.title)); L('messages').slice(-400).forEach(x => add(x.subject));
+  const s = S.settings || {}; (s.stages || []).concat(s.sessionTypes || [], s.docDesigns || [], s.clauses || [], (s.pipelines || []), (s.pipelines || []).flatMap(p => p.stages || [])).forEach(x => add(x && x.name)); add((s.studio || {}).name); (s.sources || []).forEach(add); return [...out].sort((a, b) => b.length - a.length).slice(0, 1500);
+}
+function wordSwap() {
   const w = czGet().words || {}, map = {}; Object.keys(w).forEach(k => { const v = String(w[k] || '').trim(); if (v && v !== k) { map[k] = v; map[k.toLowerCase()] = v.toLowerCase(); } });
   (KIND_SAY[(S.settings.studio || {}).kind] || []).forEach(x => { if (map[x[0]] == null) map[x[0]] = x[1] == null ? x[0] : x[1]; });
-  const keys = Object.keys(map).sort((a, b) => b.length - a.length); if (!keys.length || !root) return;
-  const rx = new RegExp('\\b(' + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'g'), swap = s => { const t = s.replace(rx, m => map[m]); return t === s ? s : t.replace(/\b([Aa])n (?=[bcdfgjklmnpqrstvwxyz])/g, '$1 ').replace(/\b([Aa]) (?=[aeio])/g, '$1n '); };   // "an event" becomes "a wedding"
-  root.querySelectorAll(WORD_SEL).forEach(el => { if (el.closest('[data-nowords]')) return; el.childNodes.forEach(n => { if (n.nodeType === 3 && n.nodeValue.trim()) { const t = swap(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }); });
+  const keys = Object.keys(map).sort((a, b) => b.length - a.length); if (!keys.length) return null; const q = k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rx = new RegExp('\\b(' + keys.map(q).join('|') + ')\\b', 'g'), one = s => { const t = s.replace(rx, m => map[m]); return t === s ? s : t.replace(/\b([Aa])n (?=[bcdfgjklmnpqrstvwxyz])/g, '$1 ').replace(/\b([Aa]) (?=[aeio])/g, '$1n '); };   // "an event" becomes "a wedding"
+  const own = ownNames(rx), has = s => { rx.lastIndex = 0; return rx.test(s); };
+  return s => { if (!has(s)) return s; const mine = own.filter(n => s.includes(n)); if (!mine.length) return one(s); let parts = [[s, true]]; mine.forEach(n => { parts = parts.flatMap(([x, free]) => (!free || !x.includes(n) ? [[x, free]] : x.split(n).flatMap((y, i) => (i ? [[n, false], [y, true]] : [[y, true]])))); }); return parts.map(([x, free]) => (free ? one(x) : x)).join(''); };
+}
+const czWord = s => { const f = wordSwap(); return f ? f(s) : s; };
+// On a client's page the same words are used. Never inside an agreement, a message or anything they type.
+const WORD_CLIENT = WORD_SEL + ',.stepbar b,.stepbar span,.todo b,.item b,.dd-bar span,.portal p,.portal div', WORD_NOT = '[data-nowords],.body,.mail-body,.msg,.dd-doc,.spots,.sigbox,textarea,.inc,.fp-w,.fp-h,.portal-about,.ph-in,.portal-hero,.pp-b,.pay-bank';
+function applyWords(root, client) {
+  if (!root) return; const swap = wordSwap(); if (!swap) return;
+  root.querySelectorAll(client ? WORD_CLIENT : WORD_SEL).forEach(el => { if (el.closest('[data-nowords]') || (client && el.closest(WORD_NOT) && !el.closest('.pp-card,.stepbar'))) return; if (client && el.closest('.body,.dd-doc,.spots')) return; el.childNodes.forEach(n => { if (n.nodeType === 3 && n.nodeValue.trim()) { const t = swap(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }); });
   root.querySelectorAll('input[placeholder],textarea[placeholder]').forEach(el => { if (!el.closest('[data-nowords]')) el.placeholder = swap(el.placeholder); });
 }
 

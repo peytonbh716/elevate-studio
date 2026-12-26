@@ -8,7 +8,7 @@
   try { K = sessionStorage.getItem('gk:' + T) || ''; DK = sessionStorage.getItem('gd:' + T) || ''; } catch (e) { K = ''; }
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const q = extra => { const p = new URLSearchParams(extra || {}); if (K) p.set('k', K); if (DK) p.set('d', DK); const s = p.toString(); return s ? '?' + s : ''; };
-  const src = (it, v, extra) => API + '/i/' + it.id + '/' + v + q(extra);
+  const src = (it, v, extra) => API + '/i/' + it.id + '/' + v + q(it.rev ? Object.assign({ r: it.rev }, extra) : extra);
   const post = (path, body) => fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ k: K }, ME ? { email: ME.email } : {}, body || {})) }).then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || 'That did not work. Try again.'); return j; }));
   const size = n => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
   const HEART = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.500 3 19.58 3 22 5.42 22 8.500c0 3.780-3.400 6.860-8.550 11.540L12 21.350z"/></svg>';

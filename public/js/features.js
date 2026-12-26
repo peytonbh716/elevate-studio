@@ -56,10 +56,12 @@ const FEATS = [
   ['During the job', 'Type a due date in words', 'Write "follow up in 3 weeks" or "call Ava next Monday at 3pm" and the date sets itself.', 'go', 'data-to="tasks"', () => false, 'tasks', 'task todoist smart date natural language reminder'],
   ['Getting booked and paid', 'Record a Venmo, Zelle, cash or check payment', 'It goes on what the client owes. Numbers shows how much came in each way.', 'pay.any', '', () => payments(true).some(x => !['Card', 'Not stated'].includes(payWay(x.part))), 'invoices', 'outside payment method type offline'],
   ['Getting booked and paid', 'Document designs', 'Proposals, contracts, pricing guides and brochures in a drag-and-drop builder.', 'go', 'data-to="designs"', () => docDesigns().length > 0, 'designs', 'proposal contract pricing guide brochure design builder pdf'],
+  ['During the job', 'Upload from Lightroom', 'Send photos from Lightroom Classic straight into a gallery with a free add-on.', 'lr.open', '', () => typeof LRP === 'object' && !!LRP.d && LRP.d.keys.some(k => k.last), 'delivery', 'lightroom classic adobe plugin export publish upload photos gallery'],
   ['During the job', 'Blog posts', 'Turn a gallery into a blog post in one click, and paste it into your website.', 'go', 'data-to="delivery"', () => typeof POSTS === 'object' && !!POSTS.list && POSTS.list.length > 0, 'delivery', 'blog post gallery website embed seo'],
   ['Getting leads', 'Make a carousel or reel', 'Pick a gallery and get three finished posts to choose from.', 'pm.open', '', () => typeof SOC === 'object' && (SOC.list || []).some(p => p.made), 'social', 'instagram carousel reel template post maker design video slides'],
   ['Getting leads', 'Social calendar', 'Plan posts from your galleries. Instagram and Facebook go out by themselves.', 'go', 'data-to="social"', () => typeof SOC === 'object' && !!SOC.list && SOC.list.length > 0, 'social', 'instagram facebook tiktok schedule post reels calendar social media'],
   ['During the job', 'Gallery designs', 'Forty-six templates for photos, films or both, and a drag-and-drop builder. Save your own and make one your go-to.', 'gd.pick', '', () => galDesigns().length > 0, 'delivery', 'gallery template design customize builder layout'],
+  ['During the job', 'Edit planner', 'What to work on now, and when every job will be finished.', 'go', 'data-to="editplan"', () => !!S.settings.planner || S.projects.some(p => p.edit), '', 'editing planner timeline deadline hours schedule workload gantt editor'],
   ['During the job', 'Editing board', 'See what each job is waiting on.', 'go', 'data-to="production"', null, '', 'editing production deliverables'],
   ['Staying in touch', 'Send and read email here', 'Connect Gmail or Outlook once. Replies land on the right client.', 'set.open', 'data-s="email"', () => S.settings.email.mode !== 'log', 'inbox', 'gmail outlook email'],
   ['Staying in touch', 'Text messages', 'Text from your own number, through Twilio or Sendblue.', 'go', 'data-to="texts"', () => has('twilio') || has('sendblue'), '', 'sms text whatsapp imessage'],
@@ -71,7 +73,7 @@ const FEATS = [
   ['Running the business', 'Ask Claude or ChatGPT to do it', 'Connect your assistant and ask in your own words.', 'go', 'data-to="connections"', null, '', 'claude chatgpt ai assistant connector'],
   ['Running the business', 'Move from another CRM', 'HoneyBook, Dubsado, 17hats, Pixieset or a spreadsheet.', 'imp.open', '', null, '', 'import honeybook dubsado migrate']
 ];
-const featOk = f => { if (typeof ACT[f[3]] !== 'function') return false; const to = (/data-(?:to|go)="([^"]+)"/.exec(f[4]) || [])[1]; return !to || navNow(true).some(s => s[2].some(x => x[0] === to) && !roleBlocks(s[0])); };
+const featOk = f => { if (typeof ACT[f[3]] !== 'function' || (f[3] === 'lr.open' && !S.settings.lightroom)) return false; const to = (/data-(?:to|go)="([^"]+)"/.exec(f[4]) || [])[1]; return !to || navNow(true).some(s => s[2].some(x => x[0] === to) && !roleBlocks(s[0])); };
 const featOn = f => { if (!f[5]) return null; try { return !!f[5](); } catch (e) { return null; } };
 const featBtn = (f, cls, label) => `<button type="button" class="btn sm${cls || ''}" data-act="feat.go" data-i="${FEATS.indexOf(f)}">${label || 'Open'}</button>`;
 ACT['feat.go'] = d => { const f = FEATS[Number(d.i)]; if (!f) return; const at = {}; String(f[4]).replace(/data-([\w-]+)="([^"]*)"/g, (m, k, v) => { at[k] = v; }); $('#search-pop')?.classList.add('hide'); if (at.go) go(at.go); ACT[f[3]](at); };
@@ -87,11 +89,11 @@ document.addEventListener('input', e => { if (e.target.id !== 'feat-q') return; 
 const TIP_KEY = 'elevate-tips', tipSeen = () => { try { return JSON.parse(localStorage.getItem(TIP_KEY)) || {}; } catch (e) { return {}; } };
 function pageTip(route) {
   if (route === 'dashboard' || (typeof ME === 'object' && ME && ME.user && ME.user.role && ME.user.role !== 'owner')) return '';
-  const seen = tipSeen(), mine = FEATS.filter(f => f[6] === route); if (!mine.length || mine.filter(f => seen[f[1]]).length >= 3 || seen['day:' + route] === today()) return '';
+  const seen = tipSeen(), mine = FEATS.filter(f => f[6] === route && featOk(f)); if (!mine.length || mine.filter(f => seen[f[1]]).length >= 3 || seen['day:' + route] === today()) return '';
   const f = mine.find(x => !seen[x[1]] && featOk(x) && featOn(x) === false); if (!f) return ''; const here = /data-(?:to|go)="([^"]+)"/.exec(f[4]), stay = here && here[1] === route && f[3] === 'go';
   return `<div class="tipline" id="tipline"><span><b>${esc(f[1])}.</b> ${esc(f[2])}</span>${stay ? '' : featBtn(f, '', 'Show me')}<button type="button" class="btn sm ghost" data-act="go" data-to="features">See everything</button><button type="button" class="tip-x" data-act="feat.x" data-r="${esc(route)}" data-n="${esc(f[1])}" aria-label="Close this tip">×</button></div>`;
 }
 ACT['feat.x'] = d => { const s = tipSeen(); s[d.n] = 1; s['day:' + d.r] = today(); try { localStorage.setItem(TIP_KEY, JSON.stringify(s)); } catch (e) { /* storage can be off; the line simply comes back */ } const el = document.getElementById('tipline'); if (el) el.remove(); };
 if (!ROUTES.includes('features')) ROUTES.push('features');
 { const st = NAV.find(g => g[0] === 'setup'); if (st && !st[2].some(x => x[0] === 'features')) st[2].splice(1, 0, ['features', 'What it can do']); }
-DO_LIST.push(['See everything Elevate can do', 'go', 'data-to="features"', 'features feature everything possible ideas tour list capabilities', 'Opens the full list'], ...FEATS.filter(f => f[7]).map(f => [f[1], 'feat.go', `data-i="${FEATS.indexOf(f)}"`, f[7], f[2]]));
+DO_LIST.push(['See everything Elevate can do', 'go', 'data-to="features"', 'features feature everything possible ideas tour list capabilities', 'Opens the full list'], ...FEATS.filter(f => f[7] && f[3] !== 'lr.open').map(f => [f[1], 'feat.go', `data-i="${FEATS.indexOf(f)}"`, f[7], f[2]]));
