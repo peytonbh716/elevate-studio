@@ -13,7 +13,7 @@ import { LIGHTROOM_SQL, LIGHTROOM_COLS } from './lightroom.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5, GALLERY_SQL6, smallStore, bothStores } from './gallery.js';
 import { BLOG_SQL } from './blog.js';
 import { SOCIAL_SQL, dig, listIn } from './social.js';
-import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3 } from './site.js';
+import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3, SITE_SQL4 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
 import { mountNotes, NOTES_SQL } from './notes.js';
 import { mountCalls, CALLS_SQL } from './calls.js';
@@ -132,7 +132,9 @@ const MIGRATIONS = [
   // Added in 3.2.0: team files, with notes and share links.
   { v: 23, sql: TEAM_SQL },
   // Added in 3.3.0: photos sent from Lightroom.
-  { v: 24, sql: LIGHTROOM_SQL, columns: LIGHTROOM_COLS }
+  { v: 24, sql: LIGHTROOM_SQL, columns: LIGHTROOM_COLS },
+  // Added in 3.6.0: which of a studio's websites a domain shows ('' is the first one).
+  { v: 25, sql: SITE_SQL4 }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -2003,7 +2005,7 @@ app.post('/mcp', limit('mcp', 240, 6e4), wrap(async (req, res) => {
       // A read-only connection can look but not change: the tool is checked here, on the server, not left to the assistant.
       if (who.mode !== 'all') { const tools = (await withStudio(who.studio_id, baseUrl(req), api => api.call('mcpList()'))).out, t = tools.find(x => x.name === p.name); if (t && t.all) return ok({ content: [{ type: 'text', text: 'This connection does not have full control, so that was not done. The owner can connect again and choose Full control: Setup, then Integrations.' }], isError: true }); }
       if (who.mode === 'read') { const tools = (await withStudio(who.studio_id, baseUrl(req), api => api.call('mcpList()'))).out, t = tools.find(x => x.name === p.name); if (!t || !t.annotations.readOnlyHint) return ok({ content: [{ type: 'text', text: 'This connection is read only, so nothing was changed. The owner can connect again with full access: Setup, then Integrations.' }], isError: true }); }
-      try { if (p.name === 'site_page_html') { const h = siteGate.html ? await siteGate.html(who.studio_id, baseUrl(req), String((p.arguments || {}).page || '')) : null; out = h ? { html: h, note: 'This is the designed page as plain HTML. Its stylesheets (/css/site.css, /css/site5.css, /css/site6.css) are on this same address, so the links keep working if you save it as free code.' } : { error: 'That page does not exist.' }; }
+      try { if (p.name === 'site_page_html') { const h = siteGate.html ? await siteGate.html(who.studio_id, baseUrl(req), String((p.arguments || {}).page || ''), (v => (v === 'main' || !/^[\w-]{1,40}$/.test(v) ? '' : v))(String((p.arguments || {}).site || ''))) : null; out = h ? { html: h, note: 'This is the designed page as plain HTML. Its stylesheets (/css/site.css, /css/site5.css, /css/site6.css) are on this same address, so the links keep working if you save it as free code.' } : { error: 'That page does not exist.' }; }
         else out = (await withStudio(who.studio_id, baseUrl(req), api => api.call('mcpCall(a)', { name: p.name, args: p.arguments, app: who.app }))).out; } catch (e) { console.error('claude tool failed', p.name, e); out = { error: 'The CRM could not do that. Try again.' }; }
       return ok({ content: [{ type: 'text', text: JSON.stringify(out) }], isError: !!(out && out.error) });
     }
@@ -2458,7 +2460,7 @@ app.get('/api/v1/:kind(contacts|projects|payments)', limit('api', 120, 6e4), api
 app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => res.json((await q('select name, slug from studios where id=$1', [req.studioId]))[0])));
 
 /* ---------- galleries (src/gallery.js). The storage bucket is optional: without it the rest of the CRM is unchanged. ---------- */
-mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft) => (await withStudio(sid, base, draft ? api => api.call('siteData(true)') : api => api.call('siteData()'))).out });
+mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft, which) => (await withStudio(sid, base, api => api.call('siteData(a.d, a.w)', { d: !!draft, w: which || '' }))).out });
 const GALS = mountGalleries(app, { bg, social: { cfg: studioCfg, run: composioAsk, accounts: composioOn, keep: putSecret, access: accessOf, base: async () => (await getMeta('base_url')) || '', ai: aiWrite, aiOk: async sid => !!(await withStudio(sid, null, api => api.call('!!(S.settings.social && S.settings.social.aiPhotos)'))).out, get wait() { return Number(VARS.SOCIAL_WAIT_MS) || 6000; }, get always() { return VARS.UPDATE_EVERY_RUN === '1'; },
     // A note for one person: their own phone first, then everyone who runs the studio, then an email to the studio.
     notify: async (sid, who, note) => { const cfg = await studioCfg(sid), all = await q("select p.id, p.endpoint, p.p256dh, p.auth, p.user_id from push_subs p join memberships m on m.user_id = p.user_id and m.studio_id = p.studio_id where p.studio_id=$1 and m.role <> 'crew' order by p.at desc limit 20", [sid]), mine = all.filter(s => s.user_id === who); let v = null; try { v = JSON.parse(cfg.vapid); } catch (e) { v = null; }

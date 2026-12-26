@@ -89,7 +89,7 @@ export function mountGalleries(app, d) {
   const passHash = (sid, gid, pw) => crypto.createHash('sha256').update(sid + '|' + gid + '|' + pw).digest('hex');
   const dlKey = g => crypto.createHmac('sha256', g.pin_hash + '|' + g.token).update('download').digest('hex').slice(0, 40), pinOk = (req, g) => !g.pin_hash || String(req.query.d || '') === dlKey(g);
   // Links use the studio's own domain once it has been checked and found connected.
-  const home = async (sid, base) => { const h = (await q('select host from site_domains where studio_id=$1 and live=1', [sid]).catch(() => []))[0]; return h ? 'https://' + h.host : base; };
+  const home = async (sid, base) => { const h = (await q('select host from site_domains where studio_id=$1 and live=1 order by site', [sid]).catch(() => []))[0]; return h ? 'https://' + h.host : base; };
   const unlockKey = g => crypto.createHmac('sha256', g.pass_hash + '|' + g.token).update('gallery').digest('hex').slice(0, 40);
   const sections = g => { try { const s = JSON.parse(g.sections || '[]'); return Array.isArray(s) ? s.filter(x => x && idOk(x.id)).map(x => ({ id: x.id, name: cut(x.name, 60) })).slice(0, 30) : []; } catch (e) { return []; } };
   // A login limited to its own leads reaches only the galleries of those leads (d.seeSet gives their ids, or null for everyone else).
