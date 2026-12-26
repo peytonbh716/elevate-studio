@@ -1237,3 +1237,17 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
 - `applyWords` leaves names the owner typed alone (`ownNames`). Client pages use the same words (`applyWords(root, true)`), never inside an agreement.
 - Email buttons are `[button:Words](address)` in the text; `mailBtns` adds the studio's color when the email is made.
 - The Lightroom add-on shows only where `settings.lightroom` is on, until it has been tried in a real Lightroom.
+
+## Questionnaires in the portal, files from clients, deliverables (3.5.0)
+
+- A questionnaire in the portal is drawn by `cfMount` in a box of its own (`pfMount` in `public/js/portal.js`): the form's design, pages and custom CSS
+  show, its custom code never runs there. The box is kept when the page redraws, so typed answers stay.
+- **File upload** questions (`type: 'file'`) work only where `cfMount` is given `onFile`, which is the client portal. Everywhere else they are left out.
+  The file goes to `/api/public/portal/:token/upload`: the link must be that client's, the questionnaire still open (`fileAsk`), the first bytes must
+  match a PDF, photo or Word file, 10 MB at most, 40 files on a project. Kept like every other file and never shown as a page. The answer holds names, split by ` | `.
+- `cfText` turns web addresses in the studio's own text into links. Never use it on what a client typed.
+- A page opened from a form on `/f/` stays inside that page's locked box, so a site with a sign-in may not work from there. In the portal it does.
+- **Finished** starts at the stage with the id `done` (`pjFin`), and everything after it (Archived) is finished too.
+- Deliverables: `dlNames()` is every name ever used, `settings.dlTones` the colors the owner changed.
+- `metaRead` is the only way to read ads: the key goes in a header, and Meta's own words come back in `why`.
+- An email keeps `openLog` (when, and in what app). Mail apps hide where a person is, so no place is kept or shown.
