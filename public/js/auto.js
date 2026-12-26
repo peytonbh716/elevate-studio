@@ -273,12 +273,17 @@ function leadSaid(p) {
   const out = []; S.formSends.filter(x => x.projectId === p.id && x.answers).forEach(x => { const f = S.forms.find(y => y.id === x.formId); if (f) f.fields.forEach(fl => { const v = x.answers[fl.id]; if (typeof v === 'string' && v.trim() && !['email', 'phone', 'hidden'].includes(fl.type) && !/^contact\./.test(fl.map || '')) out.push([fl.label || '', v.trim()]); }); });
   if (p.notes && !out.some(x => x[1].includes(String(p.notes).trim()))) out.push(['Their message', String(p.notes).trim()]); return out;
 }
+const PRICE_RX = /how much|\bpric|\bcosts?\b|\brates?\b|\bquote\b|packages?\b|\bbudget/i, priceFaq = () => (S.settings.faqs || []).find(f => f && String(f.a || '').trim() && PRICE_RX.test(f.q || '')) || null;
+function priceLine() {
+  const from = replyCfg().priceFrom || '', real = S.packages.filter(k => !k.example && Number(k.price) > 0).map(k => Number(k.price)).sort((a, b) => a - b), pick = from && S.packages.find(k => k.id === from && Number(k.price) > 0); if (from === 'none' || !real.length) return '';
+  const n = pick ? Number(pick.price) : real[0], more = real[real.length - 1] > n; return `You asked about pricing. It ${more ? 'starts at' : 'is'} ${money(n)}. I will send you the details that fit what you need.`;
+}
 function leadAnswers(p) {
   const said = leadSaid(p).filter(x => x[1].length > 12).map(x => x[1]).join('\n'), out = []; if (!said) return '';
-  const real = S.packages.filter(k => !k.example && Number(k.price) > 0).map(k => Number(k.price)).sort((a, b) => a - b);
-  if (/how much|\bpric|\bcosts?\b|\brates?\b|\bquote\b|packages?\b/i.test(said) && real.length) out.push(`You asked about pricing. ${real.length > 1 && real[0] !== real[real.length - 1] ? `It starts at ${money(real[0])}.` : `It is ${money(real[0])}.`} I will send you the details that fit what you need.`);
+  // Price: the owner's own saved answer first, then the package they picked to start from, then the lowest one. "No price" says nothing.
+  const own = priceFaq(); if (PRICE_RX.test(said)) { if (own) out.push(own.a); else { const t = priceLine(); if (t) out.push(t); } }
   const asked = said.split(/(?<=[?.!\n])\s+/).filter(s => /\?|do you|can you|are you|would you/i.test(s)).map(wordsOf);
-  (S.settings.faqs || []).map(f => { const w = wordsOf(f.q); let best = 0; asked.forEach(a => { const hit = w.filter(x => a.includes(x)).length; best = Math.max(best, hit >= 2 || (w.length === 1 && hit) ? hit / w.length : 0); }); return [best, f]; }).filter(x => x[0] >= 0.5 && x[1].a).sort((a, b) => b[0] - a[0]).slice(0, 2).forEach(x => out.push(/^(yes|no)\b/i.test(x[1].a) ? x[1].q + ' ' + x[1].a : x[1].a));   // "Yes" on its own would not say to what
+  (S.settings.faqs || []).filter(f => f !== own).map(f => { const w = wordsOf(f.q); let best = 0; asked.forEach(a => { const hit = w.filter(x => a.includes(x)).length; best = Math.max(best, hit >= 2 || (w.length === 1 && hit) ? hit / w.length : 0); }); return [best, f]; }).filter(x => x[0] >= 0.5 && x[1].a).sort((a, b) => b[0] - a[0]).slice(0, 2).forEach(x => out.push(/^(yes|no)\b/i.test(x[1].a) ? x[1].q + ' ' + x[1].a : x[1].a));   // "Yes" on its own would not say to what
   return out.join('\n\n');
 }
 function leadFields(p) {

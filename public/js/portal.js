@@ -141,9 +141,26 @@ function portalDoc(p) {
   if (d.kind === 'invoice') { const inv = S.invoices.find(x => x.id === d.id); return back + (inv ? payBlock(inv, p) : empty('This invoice was withdrawn', '')); }
   const fs = S.formSends.find(x => x.id === d.id), f = fs && S.forms.find(x => x.id === fs.formId);
   if (!fs || !f) return back + empty('This form was withdrawn', '');
-  return back + `<div class="doc"><h1>${esc(f.name)}</h1><p class="muted" style="margin-bottom:14px">${esc(f.intro)}</p>${fs.status === 'submitted' ? `<div class="note">${esc(f.thanks)}</div>` : `<form data-form="portal.form" class="fgrid"><input type="hidden" name="id" value="${fs.id}">${formFields(f, fs.answers)}<div class="full"><button class="btn primary">Submit</button></div></form>`}</div>`;
+  setTimeout(pfMount, 0); return back + `<div class="pf-host" data-pf="${esc(fs.id)}" aria-label="${esc(f.name)}"></div>`;
 }
-FORM['portal.form'] = (v, el) => { const fs = S.formSends.find(x => x.id === v.id), f = S.forms.find(x => x.id === fs.formId), ans = cfRead(el, f), miss = cfMissing(f, ans); if (miss.length) return toast('Please answer: ' + miss.join(', '), 'bad'); submitForm(fs, ans); toast('Questionnaire submitted'); commit(); };
+/* A questionnaire in the portal is drawn by the same code as the form's own page, with its design, pages and custom CSS, in a box of its own so none
+   of that reaches the page around it. Custom code never runs here. The box is kept when the page redraws, so nothing typed is lost. */
+let PF = { id: '', el: null };
+function pfMount() {
+  // In "Preview as client" everything reads and changes the preview's own copy.
+  document.querySelectorAll('.pf-host').forEach(at => { if (at.shadowRoot) return; if (typeof PV === 'object' && PV && at.closest('#pv')) pvRun(() => pfDraw(at, true)); else pfDraw(at, false); });
+}
+function pfDraw(at, tryout) {
+  const fs = S.formSends.find(x => x.id === at.dataset.pf), f = fs && S.forms.find(x => x.id === fs.formId); if (!f) return;
+  const key = fs.id + (fs.status === 'submitted' ? '' : ':open'); if (!tryout && PF.el && PF.el.dataset.pf === fs.id && (PF.id === key || PF.done)) { at.replaceWith(PF.el); return; }
+  if (!tryout) PF = { id: key, el: at, done: false }; const photo = !!cfUrl(cfStyle(f, cfLook()).bgImage), o = { shadow: true, embed: !photo, look: cfLook(), paged: true, answers: fs.answers || {}, onFile: tryout ? async x => ({ name: x.name }) : pfFile(fs) };
+  if (fs.status === 'submitted') { cfMount(at, Object.assign({}, f, { fields: [] }), { shadow: true, look: o.look, pick: true }); const css = [...at.shadowRoot.querySelectorAll('style')].map(x => x.outerHTML).join(''); at.shadowRoot.innerHTML = css + cfDoneHTML(f, o); return; }
+  if (tryout) o.onSubmit = async a => { pvRun(() => submitForm(fs, a)); return {}; };
+  else o.onSubmit = async a => { submitForm(fs, a); PF.done = true; await commit(); const now = S.formSends.find(x => x.id === fs.id); if (!now || now.status !== 'submitted') { PF.done = false; throw new Error('That did not send. Look at your answers and try again.'); } return {}; };
+  cfMount(at, f, o);
+}
+// In the studio's own preview nothing is sent; the client's page replaces this with the real thing (public.js).
+let pfFile = () => async x => ({ name: x.name });
 
 /* A designed proposal or contract. The page itself is drawn by the server (docPageFor) and shown in a frame of this same site, so its styles
    and this page's never mix. This page then puts the contract's own words in, listens to the package buttons, and keeps the frame as tall as
@@ -409,6 +426,16 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.5.0', [
+    ['Questionnaires look like your form', 'In the client portal they now show your own design, photo, colors, pages and custom CSS. The answers still land on that client.'],
+    ['File upload question', 'Ask a client for a PDF, photo or Word file in a questionnaire. It is saved on their project, under Documents and payments.'],
+    ['Buttons and links in forms', 'Add a button that opens a web page, such as your Google reviews. Web addresses in your text can be pressed too.'],
+    ['Deliverables in one press', 'Anything you listed for one client can be picked for the next, or added to many at once. Each has its own color, and Projects shows which ones you deliver most each year.'],
+    ['Archived', 'A new editing stage after Delivered, for jobs that are backed up.'],
+    ['When an email was opened', 'The first time, the last time and how often now show on the email itself.'],
+    ['Your own words in first replies', 'Choose the price they hear, or none, and write what it says when their date is free or taken. Your saved price answer is used first.'],
+    ['Connecting your Meta ad account', 'If Meta refuses, you now see its own reason.']
+  ]],
   ['3.4.0', [
     ['Final proposals', 'When everything is agreed, make a proposal that is final. The invoice is made right away and you can change any line of it. Your client goes page by page: welcome, invoice, agreement, payment, thank you.'],
     ['Edit planner', 'What to work on now, what is late, and the day every job will be finished. It fills your working hours by itself. Galleries, then Edit planner.'],

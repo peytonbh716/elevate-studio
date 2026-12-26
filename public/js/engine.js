@@ -58,9 +58,10 @@ function fieldMap(p, extra) {
 }
 // One sentence for a first reply: whether the date they asked about is free. It checks the events already booked.
 // Empty when they gave no date, or the date has passed, so the sentence simply drops out of the email.
+const DATE_OPEN = 'Good news: {{event.date}} is open on my calendar right now.', DATE_TAKEN = 'I already have an event on {{event.date}}, so let me look at what I can do and get back to you.';   // the owner can write their own under First replies
 function dateCheck(p) {
   if (!p.eventDate || p.eventDate < today()) return '';
-  return conflictsFor(p).length ? `I already have an event on ${fmtLong(p.eventDate)}, so let me look at what I can do and get back to you. ` : `Good news: ${fmtLong(p.eventDate)} is open on my calendar right now. `;
+  const r = S.settings.replies || {}; return (conflictsFor(p).length ? r.taken || DATE_TAKEN : r.open || DATE_OPEN).split('{{event.date}}').join(fmtLong(p.eventDate)) + ' ';
 }
 // A value with several lines (the payment schedule) takes the alignment and the letters of the line it sits in on every line, not only the first.
 function fillLines(v, at, s) { if (typeof v !== 'string' || !v.includes('\n')) return v; const ls = s.lastIndexOf('\n', at - 1) + 1, before = s.slice(ls, at), al = /^\{al:\w+\}/.exec(before), open = (before.match(/\{(?:[fsc]:[^{}]*)\}|\{\/\}/g) || []).pop(), mk = open && open !== '{/}' ? open : ''; return al || mk ? v.replace(/\n/g, (mk ? '{/}' : '') + '\n' + (al ? al[0] : '') + mk) : v; }

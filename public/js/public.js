@@ -39,6 +39,8 @@
       catch (e) { toast(e.message, 'bad'); }
       render();
     };
+    // A file for a "File upload" question goes to the studio's own server, onto this client's project.
+    pfFile = fs => async (x, fl) => { const r = await fetch(`${base}/upload?send=${encodeURIComponent(fs.id)}&field=${encodeURIComponent(fl.id)}&name=${encodeURIComponent(x.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: x }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That file did not go through. Try again.'); return j; };
     ddLoad = async (kind, id, slug) => (await pub('GET', `${base}/page/${kind}/${encodeURIComponent(id)}${slug ? '?p=' + encodeURIComponent(slug) : ''}`)).html;
     const openDoc = ACT['portal.doc'];
     // Recording that a document was opened must never redraw the page: the client may already be typing.
