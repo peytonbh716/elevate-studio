@@ -1251,3 +1251,16 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
 - Deliverables: `dlNames()` is every name ever used, `settings.dlTones` the colors the owner changed.
 - `metaRead` is the only way to read ads: the key goes in a header, and Meta's own words come back in `why`.
 - An email keeps `openLog` (when, and in what app). Mail apps hide where a person is, so no place is kept or shown.
+
+## Several websites for one business (3.6.0)
+
+- The first website is `settings.site` and `settings.siteDraft`, unchanged. The others are `settings.sites[id]` (an object, not a list, so two people
+  or an assistant can work on different sites at once): `{ id, slug, name, showAs, site, siteDraft }`. Read them through `siteBox()` on the Website page
+  and `siteBoxOf(which)` on the server, never `S.settings.siteDraft` directly.
+- Addresses: `/s/<studio>` and `/s/<studio>--<slug>` (`siteBySlug` in `src/site.js`). `siteData().at` is the address name for links and embeds;
+  `slug` stays the studio's own, which the booking page needs.
+- `site_domains.site` says which website a domain shows ('' is the first). One domain for each website. Gallery links prefer the first website's domain.
+- Everything about free code, the draft and Publish holds for each website by itself. A copy or a new website is never published.
+- Assistants: `site_list`, `site_create`, and `site` on every other site tool. Without `site` they work on the main one, as before.
+- Website pages are sent with `Referrer-Policy: strict-origin-when-cross-origin`, because YouTube will not play a video when it cannot see the site it is
+  on (error 153). Everything else keeps `no-referrer`: portal, gallery and document links are private. Every video `<iframe>` carries its own `referrerpolicy`.
