@@ -426,6 +426,10 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.6.0', [
+    ['More than one website', 'Make a separate site for a funnel, an offer or another brand, each with its own pages and its own domain. Leads from all of them land in the same pipeline. Open Website and press the name at the top left.'],
+    ['YouTube videos play on your website', 'YouTube was showing error 153 on some pages. That is fixed.']
+  ]],
   ['3.5.0', [
     ['Questionnaires look like your form', 'In the client portal they now show your own design, photo, colors, pages and custom CSS. The answers still land on that client.'],
     ['File upload question', 'Ask a client for a PDF, photo or Word file in a questionnaire. It is saved on their project, under Documents and payments.'],

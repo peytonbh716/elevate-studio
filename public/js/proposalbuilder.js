@@ -33,8 +33,8 @@ function ppFonts(st) {
 }
 function ppVideo(url) {
   const u = String(url || '').trim(), yt = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,20})/.exec(u), vm = /vimeo\.com\/(?:video\/)?(\d{5,12})/.exec(u);
-  if (yt) return `<div class="pp-frame"><iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" title="Video" allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
-  if (vm) return `<div class="pp-frame"><iframe src="https://player.vimeo.com/video/${vm[1]}" title="Video" allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+  if (yt) return `<div class="pp-frame"><iframe referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/${yt[1]}" title="Video" allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+  if (vm) return `<div class="pp-frame"><iframe referrerpolicy="strict-origin-when-cross-origin" src="https://player.vimeo.com/video/${vm[1]}" title="Video" allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
   if (ppUrl(u) && /\.(mp4|webm|m4v)(\?|$)/i.test(u)) return `<video class="pp-video" controls playsinline preload="metadata" src="${esc(u)}"></video>`;
   return '';
 }
