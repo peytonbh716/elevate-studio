@@ -27,7 +27,7 @@ function guidePick(a) {
   let p = c && S.projects.filter(x => x.contactId === c.id && x.status === 'active').sort((x, y) => String(y.created).localeCompare(String(x.created)))[0]; const had = !!p;
   if (!p) p = createLead({ name, partnerName: str(b.partner, 120), email, phone: str(b.phone, 40), eventDate: date, services: pk.svc || '', source: 'Pricing guide', notes, packageId: pk.id }, { via: 'Pricing guide' }); else { if (date && !p.eventDate) p.eventDate = date; if (notes && !String(p.notes || '').includes(notes)) p.notes = p.notes ? p.notes + '\n\n' + notes : notes; }
   let pr = S.proposals.find(x => x.projectId === p.id && x.status === 'draft' && x.asked); const got = { packageIds: [pk.id], addonIds: adds, planTplId: plan ? plan.id : (S.planTpls[0] || {}).id || '' };
-  if (pr) Object.assign(pr, got); else { pr = newProposal(p, Object.assign({ message: fill('Hi {{client.firstName}}, here is what you chose in the pricing guide. Look it over and tell me if you want anything changed.', p) }, got)); }
+  if (pr) { S.invoices = S.invoices.filter(i => !(i.id === pr.invoiceId && i.held)); Object.assign(pr, got, { selected: null }); finalMake(pr); } else { pr = newProposal(p, Object.assign({ message: fill('Hi {{client.firstName}}, here is what you chose in the pricing guide. Look it over and tell me if you want anything changed.', p), final: true }, got)); }
   pr.asked = { at: nowISO(), from: d.name, total: r2((pk.price + adds.reduce((n, id) => n + (S.addons.find(x => x.id === id) || {}).price, 0)) * (1 + (Number((plan || {}).adj) || 0) / 100)), had }; log(p, 'proposal', `Chose ${pk.name}${adds.length ? ' and ' + adds.length + (adds.length === 1 ? ' add-on' : ' add-ons') : ''} in the guide "${d.name}". A draft proposal is ready to read.`);
   emit('guide.chosen', p, { guide: d.name, package: pk.name, total: pr.asked.total }); return { ok: true };
 }
@@ -46,8 +46,8 @@ function docPublic(tok) { const x = (S.settings.docDesigns || []).find(y => y.on
 const publicType = t => ({ id: t.id, slug: t.slug || '', kind: t.kind || 'one', name: t.name, duration: t.duration, buffer: t.buffer, step: t.step, location: t.location, desc: t.desc, capacity: t.capacity, price: t.price, dates: t.dates || [], questions: t.questions || [], redirect: t.redirect || '', secret: !!t.secret, hosts: hostsOf(t), minNoticeHrs: t.minNoticeHrs == null ? '' : t.minNoticeHrs, maxDays: t.maxDays || '', ownHours: !!t.ownHours, days: t.ownHours ? t.days || {} : null, maxPerDay: t.maxPerDay || '', bufferSide: t.bufferSide || '' });   // its own rules too, or the page would show times by the main ones
 function publicSettings(cfg, types) {
   const s = S.settings;
-  return { meta: { setup: true, sample: false }, studio: { name: s.studio.name, owner: s.studio.owner, email: s.studio.email, phone: s.studio.phone, website: s.studio.website, tz: s.studio.tz || '', look: clientLook(), book: bookLook(), credit: s.studio.credit !== false, brand: (s.custom || {}).brand || null, portal: (s.custom || {}).portal || null },
-    currency: s.currency, taxRate: 0, stages: s.stages, sources: [], expenseCats: [], deliverables: [], team: [], sessionTypes: (types || typesListed()).map(publicType), availability: Object.assign({}, s.availability, { link: '', zoomOn: false, meetOn: false, gcalOn: false, gcalNote: '', gcalCals: [], gcalUse: null, own: (s.availability.own || []).filter(e => e.busy !== false).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })) }), hosts: (s.hosts || []).map(h => ({ id: h.id, name: '', own: !!h.own, days: h.days || {}, external: (h.external || []).concat(h.gcalBusy || []).map(e => ({ start: e.start, end: e.end })) })),   // a host's hours and busy times only: no name, email or links
+  return { meta: { setup: true, sample: false }, studio: { name: s.studio.name, owner: s.studio.owner, email: s.studio.email, phone: s.studio.phone, website: s.studio.website, tz: s.studio.tz || '', look: clientLook(), book: bookLook(), credit: s.studio.credit !== false, brand: (s.custom || {}).brand || null, portal: (s.custom || {}).portal || null, kind: s.studio.kind || '' }, custom: { words: (s.custom || {}).words || {} },
+    currency: s.currency, taxRate: Number(s.taxRate) || 0, taxShow: s.taxShow || '', stages: s.stages, sources: [], expenseCats: [], deliverables: [], team: [], sessionTypes: (types || typesListed()).map(publicType), availability: Object.assign({}, s.availability, { link: '', zoomOn: false, meetOn: false, gcalOn: false, gcalNote: '', gcalErr: '', gcalCals: [], gcalUse: null, own: (s.availability.own || []).filter(e => e.busy !== false).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })) }), hosts: (s.hosts || []).map(h => ({ id: h.id, name: '', own: !!h.own, days: h.days || {}, external: (h.external || []).concat(h.gcalBusy || []).map(e => ({ start: e.start, end: e.end })) })),   // a host's hours and busy times only: no name, email or links
    
     email: { mode: 'log' }, reminders: { on: false, before: 0, after: 0 }, payments: { link: s.payments.link || '', wise: s.payments.wise || '', bank: s.payments.bank || '', later: !!cfg.stripe && !!s.payments.later, tips: !!s.payments.tips && (!!cfg.stripe || tipCfg().mode === 'words'), tip: s.payments.tips ? tipCfg() : null, stripe: !!cfg.stripe, paypal: !!cfg.paypal, square: !!cfg.square, test: !cfg.stripe && !cfg.paypal && !cfg.square && !!cfg.test } };
 }
@@ -72,7 +72,7 @@ function portalSlice(token, cfg) {
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
   out.contracts = S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId).map(x => Object.assign({}, x, { body: '' }));
-  out.invoices = S.invoices.filter(x => x.projectId === pid && x.status !== 'draft');
+  out.invoices = S.invoices.filter(x => x.projectId === pid && (x.status !== 'draft' || (x.held && proposals.some(q => q.final && q.invoiceId === x.id))));   // a final proposal shows its invoice before it is signed; it cannot be paid yet (payable)
   out.formSends = sends; out.forms = S.forms.filter(f => fids.has(f.id)).map(f => Object.assign({}, f, { token: '' }));
   out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id));
   out.messages = S.messages.filter(m => m.projectId === pid && (m.dir === 'in' || m.status === 'sent')).slice(-40);
@@ -113,7 +113,7 @@ const FORM_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'divider', 'p
 function formPath(form, a) {
   const pages = [[]]; form.fields.forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else pages[pages.length - 1].push(fl); });
   const seen = []; let i = 0; while (i < pages.length) { seen.push(i); let next = i + 1;
-    scan: for (const fl of pages[i]) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (!r || !r.is || !(fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) continue; if (r.then === 'end' || r.then === 'endurl') return { fields: seen.flatMap(k => pages[k]), ended: true }; const to = Number(r.then) - 1; if (to > i && to < pages.length) { next = to; break scan; } }
+    scan: for (const fl of pages[i]) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (!r || !r.is || !(fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) continue; if (r.then === 'end' || r.then === 'endurl') return { fields: seen.flatMap(k => pages[k]), ended: true }; const to = Number(r.then) - 1; if (to > i && to < pages.length) { next = to; break scan; } }
     // A rule on several answers that skips ahead. It belongs to the last page any of its questions is on (cfHome in forms.js).
     if (next === i + 1) for (const r of form.rules || []) { if (!r || r.then !== 'page') continue; const to = Number(r.to) - 1; if (!(to > i && to < pages.length)) continue; let h = -1; (r.when || []).forEach(c => { const fl = c && c.f && form.fields.find(x => x.id === c.f); if (!fl) return; h = Math.max(h, fl.type === 'hidden' ? 0 : pages.findIndex(pg => pg.includes(fl))); }); if (h === i && formRuleHit(r, form, a)) { next = to; break; } }
     i = next; }
@@ -124,13 +124,13 @@ function formEndRule(form, a) { return (form.rules || []).find(r => r && r.then 
 // Where someone goes after sending the form: the first rule on several answers that matches, then a question's own rule, then the form's page.
 function formGoesTo(form, a) {
   const ok = u => /^https:\/\//i.test(u || ''), combo = (form.rules || []).find(r => r && r.then === 'url' && ok(r.url) && (r.when || []).some(c => c && c.f) && formRuleHit(r, form, a)); if (combo) return combo.url;
-  for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return r.url; }
+  for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) return r.url; }
   return form.redirect || '';
 }
 // Did a rule (on several answers, or on one question) choose the page, as opposed to the form's own page for everyone?
 function formRuled(form, a) {
   const ok = u => /^https:\/\//i.test(u || ''); if ((form.rules || []).some(r => r && r.then === 'url' && ok(r.url) && (r.when || []).some(c => c && c.f) && formRuleHit(r, form, a))) return true;
-  for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? v.split(', ').includes(r.is) : v === r.is)) return true; }
+  for (const fl of formPath(form, a).fields) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && r.then === 'url' && ok(r.url) && (fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) return true; }
   return false;
 }
 const FORM_EARLY_TAG = 'Started a form, not finished';
@@ -142,7 +142,7 @@ function cleanAnswers(form, raw) {
     if (FORM_LAYOUT.includes(fl.type)) return; let v = raw && raw[fl.id]; if (v == null || v === '') return; v = str(v, fl.type === 'hidden' ? 500 : 5000);
     // A choice must be one the form offers; anything else was not typed into this form.
     if (fl.type === 'select' || fl.type === 'radio') { if (!(fl.options || []).includes(v)) return; }
-    else if (fl.type === 'checks') { v = v.split(', ').filter(x => (fl.options || []).includes(x)).join(', '); if (!v) return; }
+    else if (fl.type === 'checks') { v = optPicks(v, fl.options).filter(x => (fl.options || []).includes(x)).join(', '); if (!v) return; }
     else if (fl.type === 'checkbox') v = 'Yes';
     a[fl.id] = v;
   });
@@ -313,11 +313,14 @@ function portalOp(token, op, meta, cfg) {
     const addons = (Array.isArray(op.addonIds) ? op.addonIds : []).filter(id => pr.addonIds.includes(id));
     const oldC = S.contracts.find(c => c.id === pr.contractId), oldI = S.invoices.find(i => i.id === pr.invoiceId);
     if ((oldC && (oldC.clientSig || (signersOf(oldC) || []).some(s => s.sig))) || (oldI && oldI.schedule.some(x => x.paidAt))) return 'This proposal is already signed or paid. Contact the studio to change it.';
+    if (pr.final) return 'This proposal is already settled. Contact the studio to change it.';
     selectProposal(pr, op.packageId, addons, { planId: str(op.planId, 40) }); return '';
   }
+  // A final proposal with no contract to sign: saying yes to the invoice is what makes it real.
+  if (op.op === 'accept') { const pr = mine(S.proposals, op.id); if (!pr || pr.status === 'draft' || !pr.final) return 'This proposal is not available.'; if (pr.contractId) return 'Sign the agreement first.'; acceptProposal(pr); return ''; }
   if (op.op === 'sign') {
-    const c = mine(S.contracts, op.id); if (!c) return 'This agreement is not available.';
-    if (c.status !== 'sent') return c.clientSig ? '' : 'This agreement is not ready to sign.';
+    const c = mine(S.contracts, op.id), NEW = 'The agreement changed while you had it open. This is the new one. Please read it and sign again.'; if (!c) return NEW;
+    if (c.status !== 'sent') return c.clientSig ? '' : NEW; if (op.at && c.sentAt && op.at !== c.sentAt) return NEW;
     const sig = op.sig || {}, name = str(sig.name, 120); if (name.length < 2) return 'Type your full legal name to sign.';
     let strokes = null;
     if (sig.mode === 'drawn') {
@@ -325,9 +328,10 @@ function portalOp(token, op, meta, cfg) {
       strokes = sig.strokes.map(s => (Array.isArray(s) ? s : []).slice(0, 1500).map(pt => [Math.max(0, Math.min(600, Math.round(Number(pt && pt[0]) || 0))), Math.max(0, Math.min(150, Math.round(Number(pt && pt[1]) || 0)))])).filter(s => s.length);
       if (strokes.reduce((n, s) => n + s.length, 0) < 8) return 'Draw your signature in the box first.';
     }
+    const g0 = (signersOf(c) || []).find(s => s.id === str(sig.signerId, 40) && !s.sig) || (signersOf(c) || []).find(s => !s.sig) || {}, need = spotsFor(c, g0.id), got = Array.isArray(sig.spots) ? sig.spots.map(Number) : []; if (need.some(i => !got.includes(i))) return 'Some places inside the agreement still need your signature.';
     // The blanks this person may fill in, checked here: only the ones on this agreement, and none that is required left empty.
     const fills = {}, first1 = !(signersOf(c) || []).some(s => s.sig); if (first1) { for (const b of usedBlanks(c).filter(blankOpen)) { const v = blankVal((op.fills || {})[b.id] != null ? op.fills[b.id] : (c.vals || {})[b.id]); if (b.req && !v) return 'Please fill in: ' + b.name; fills[b.id] = v; } }
-    signContract(c, { name, mode: strokes ? 'drawn' : 'typed', strokes, signerId: str(sig.signerId, 40) }, { agent: meta.agent, ip: meta.ip, fills }); return '';
+    signContract(c, { name, mode: strokes ? 'drawn' : 'typed', strokes, signerId: g0.id || '', spots: need }, { agent: meta.agent, ip: meta.ip, fills }); return '';
   }
   if (op.op === 'payTest') {
     if (cfg.stripe || cfg.paypal || cfg.square || !cfg.test) return 'Test payments are turned off.';
@@ -348,7 +352,7 @@ function portalOp(token, op, meta, cfg) {
     submitForm(fs, a); return '';
   }
   if (op.op === 'message') { const body = str(op.body, 5000); if (!body) return 'Write a message first.'; receiveMessage(p, body); emit('message.received', p, { body }); return ''; }
-  if (op.op === 'autopayOff') { if (p.autopay && p.autopay.on) { p.autopay.on = false; log(p, 'payment', 'Client turned off autopay'); } return ''; }
+  if (op.op === 'autopayOff') { if (autopayHeld(p)) return 'Automatic payments are part of this booking. Contact the studio to change them.'; if (p.autopay && p.autopay.on) { p.autopay.on = false; log(p, 'payment', 'Client turned off autopay'); } return ''; }
   if (op.op === 'book') return bookOp({ typeId: op.typeId, date: op.date, slot: op.slot, notes: op.notes, answers: op.answers, projectId: p.id, name: contactOf(p).name, email: contactOf(p).email });
   return 'That action is not supported.';
 }
@@ -399,17 +403,29 @@ function zoomDone(list) {
    cancellation; busy times come back and close those times on the booking page. Only when: never what an event is called or who is in it. */
 const gcalOn = id => !!((id === HOST_ME ? S.settings.availability : hostById(id)) || {}).gcalOn;
 const gcalStamp = a => a.start + '|' + a.end + '|' + (a.location || '');
-function gcalTodo() {
+// A workflow step that had to reach Meta or another app and did not: it says so, instead of "Done".
+function actionFailed(d) {
+  const [rid, sid] = String(d.id || '').split('.'), run = S.runs.find(r => r.id === rid), s = run && run.steps.find(x => x.id === sid), p = (run && proj(run.projectId)) || proj(d.pid), why = str(d.why, 200) || 'It was refused.';
+  if (s && s.status === 'done') { s.status = 'skipped'; s.note = why; } if (p) { log(p, s ? 'workflow' : 'form', `Did not reach ${d.meta ? 'Meta' : 'the other app'}: ${why}`); autoLog(p, `Did not reach ${d.meta ? 'Meta' : 'the other app'}`, why); }
+}
+function gcalTodo(o) {
+  if (o && o.again) S.appts.forEach(a => { if (a.gcalBad) delete a.gcalBad; });   // Check now tries everything again
   const now = remindLimit(0), out = [];
-  S.appts.forEach(a => { if (out.length >= 6 || a.ext || a.end < now || a.gcalSkip === gcalStamp(a)) return; const h = apptHost(a); if (!gcalOn(h)) return;
+  S.appts.forEach(a => { if (out.length >= 6 || a.ext || a.end < now || (a.gcalBad && a.gcalBad.s === gcalStamp(a) && a.gcalBad.n >= 6)) return; const h = apptHost(a); if (!gcalOn(h)) return;
     if (a.status === 'cancelled') { if (a.gcal) out.push({ id: a.id, host: h, gone: a.gcal }); return; } if (a.status !== 'confirmed' || (a.gcal && a.gcalAt === gcalStamp(a))) return;
     const mins = Math.max(5, Math.round((new Date(a.end) - new Date(a.start)) / 6e4));
     out.push({ id: a.id, host: h, gone: a.gcal || '', stamp: gcalStamp(a), start: a.start.slice(0, 16) + ':00', h: Math.floor(mins / 60), m: mins % 60, title: str(`${a.title}${a.name ? ': ' + a.name : ''}`, 200), where: str(a.location, 600) }); });
   return { list: out, hosts: [HOST_ME].concat(hostIds()).filter(gcalOn), cals: Object.fromEntries([HOST_ME].concat(hostIds()).filter(gcalOn).map(id => { const o = id === HOST_ME ? S.settings.availability : hostById(id) || {}; return [id, { list: o.gcalCals || [], use: Array.isArray(o.gcalUse) ? o.gcalUse : null, at: o.gcalCalsAt || '' }]; })) };
 }
+// Where the calendar stands, in words the owner can act on: bookings that are not in Google yet, and why.
+function gcalHow() {
+  const now = isoLocal(new Date().toISOString()), wait = S.appts.filter(a => a.status === 'confirmed' && !a.ext && a.end >= now && gcalOn(apptHost(a)) && !(a.gcal && a.gcalAt === gcalStamp(a))), bad = wait.filter(a => a.gcalBad), av = S.settings.availability;
+  if (!bad.length) [av].concat(S.settings.hosts || []).forEach(o => { if (o.gcalErr) delete o.gcalErr; });
+  return { ok: !bad.length && !av.gcalNote, wait: wait.length, bad: bad.length, why: bad.length ? bad[0].gcalBad.why : av.gcalNote || '', cals: (av.gcalCals || []).length };
+}
 function gcalDone(d) {
-  (d.done || []).forEach(x => { const a = S.appts.find(y => y.id === x.id); if (!a) return; if (x.skip) { a.gcalSkip = str(x.skip, 700); return; } if (x.gone) { delete a.gcal; delete a.gcalAt; } if (x.made) { a.gcal = str(x.made, 200); a.gcalAt = str(x.stamp, 700); } });
-  (d.busy || []).forEach(b => { const o = b.host === HOST_ME ? S.settings.availability : hostById(b.host); if (!o) return; if (b.note) { if (o.gcalNote !== b.note) o.gcalNote = str(b.note, 160); return; } delete o.gcalNote; if (b.cals) { o.gcalCals = b.cals.slice(0, 40).map(c => ({ id: str(c.id, 200), name: str(c.name, 120), main: !!c.main, own: !!c.own })); o.gcalCalsAt = nowISO(); }
+  (d.done || []).forEach(x => { const a = S.appts.find(y => y.id === x.id); if (!a) return; const own = x.host && (x.host === HOST_ME ? S.settings.availability : hostById(x.host)); if (x.bad) { const st = str(x.bad, 700); a.gcalBad = { s: st, n: a.gcalBad && a.gcalBad.s === st ? a.gcalBad.n + 1 : 1, why: str(x.why, 160) }; if (own) own.gcalErr = str(x.why, 160); return; } if (x.gone) { delete a.gcal; delete a.gcalAt; } if (x.made) { a.gcal = str(x.made, 200); a.gcalAt = str(x.stamp, 700); delete a.gcalBad; delete a.gcalSkip; } });
+  (d.busy || []).forEach(b => { const o = b.host === HOST_ME ? S.settings.availability : hostById(b.host); if (!o) return; if (b.note) { if (o.gcalNote !== b.note) o.gcalNote = str(b.note, 160); return; } delete o.gcalNote; if (b.calsBad && !(o.gcalCals || []).length) o.gcalNote = 'Your list of calendars could not be read. ' + str(b.calsBad, 120); if (b.cals) { o.gcalCals = b.cals.slice(0, 40).map(c => ({ id: str(c.id, 200), name: str(c.name, 120), main: !!c.main, own: !!c.own })); o.gcalCalsAt = nowISO(); }
     const mine = new Set(S.appts.map(a => a.gcal).filter(Boolean)), l = (b.list || []).filter(e => !mine.has(e.id)).map(e => ({ start: e.day ? e.start + 'T00:00' : isoLocal(e.start), end: e.day ? e.end + 'T00:00' : isoLocal(e.end), allDay: !!e.day })).filter(e => e.start && e.end).slice(0, 800); if (JSON.stringify(o.gcalBusy || []) !== JSON.stringify(l)) o.gcalBusy = l; });
   return true;
 }
@@ -479,6 +495,7 @@ function apiLead(d) {
 }
 
 /* Payment lookups used by the card checkout. Amounts always come from here, never from the visitor. */
+const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayMust && i.status !== 'draft' && i.schedule.some(x => !x.paidAt));
 function payable(token, invoiceId, partId) {
   const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p) return null;
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
@@ -486,7 +503,7 @@ function payable(token, invoiceId, partId) {
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   if (x) part.payBy = x.py.name; else delete part.payBy;
   if (x) return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true };
-  return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken };
+  return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken, must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
 }
 /* A tip is the one amount a client chooses. The server sets the limits (whole cents, $1 to $5,000, tips switched on and
    offered at this moment: tipNow in engine.js) and what is written down later is an amount Stripe says it collected, never a number from the page. */
@@ -794,8 +811,8 @@ function campaignBatch(o) {
   (S.campaigns || []).forEach(c => { if (c.status === 'scheduled' && c.sendAt && c.sendAt <= now) Object.assign(c, { status: 'sending', startedAt: now, at: 0, sent: 0, failed: 0, to: subs.filter(s => s.status === 'on' && (c.seg === 'all' || (s.tags || []).includes(String(c.seg || '').slice(4)))).map(s => s.id) }); });
   const sending = (S.campaigns || []).filter(c => c.status === 'sending'), seqs = listSeqs().filter(c => c.on && (c.steps || []).length); if (!sending.length && !seqs.length) return out;
   if (L.day !== today()) { L.day = today(); L.n = 0; } if (L.wait && L.wait > now) return out; const room = Math.min(n, Math.max(0, (o.bulk ? Number(L.bulkDay) || 5000 : Number(L.perDay) || 400) - (L.n || 0)));
-  const tally = {}, push = (c, s, key, m, step) => { tally[c.id] = (tally[c.id] || 0) + 1; const first1 = (s.name || '').trim().split(/\s+/)[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there');
-    out.push({ cid: c.id, sid: s.id, key, step, unsub: PORTAL_BASE + '/api/public/unsubscribe/' + s.token, to: s.email, subject: put(m.subject), body: put(m.body) + `\n\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
+  const tally = {}, push = (c, s, key, m, step) => { tally[c.id] = (tally[c.id] || 0) + 1; const first1 = (s.name || '').trim().split(/\s+/)[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there').replace(/\{\{\s*scheduler\.link\s*\}\}/g, () => calBooking() || PORTAL_BASE + '/book/' + STUDIO_SLUG);
+    out.push({ cid: c.id, sid: s.id, key, step, unsub: PORTAL_BASE + '/api/public/unsubscribe/' + s.token, to: s.email, subject: put(m.subject), body: mailBtns(put(m.body)) + `\n\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
   if (seqs.length && addr) { let booked = null; const isBooked = mail => { if (!booked) { const ids = new Set(S.projects.filter(p => p.bookedAt).map(p => p.contactId)); booked = new Set(S.contacts.filter(c => ids.has(c.id)).map(c => String(c.email || '').toLowerCase())); } return booked.has(mail); };
     for (const s of subs) { if (!s.seq) continue; if (out.length >= room) break;
       for (const c of seqs) { const e = s.seq[c.id]; if (!e || e.done || e.due > now || out.length >= room) continue;
@@ -879,6 +896,10 @@ const seeMine = (k, r, see) => (k === 'appts' ? (r.projectId ? see.ids.has(r.pro
 function seeCan(a) { const see = seeFor(a.u); return !see || see.ids.has(a.pid) || (!!a.goneOk && !S.projects.some(p => p && p.id === a.pid)); }
 // Every list this login is sent, as text, with the records it may not see taken out.
 function seeDocs(u) { const see = seeFor(u); if (!see) return null; const out = {}; SEE_LISTS.forEach(k => { if (Array.isArray(S[k])) out[k] = JSON.stringify(S[k].filter(r => seeOne(k, r, see))); }); return out; }
+// What the Lightroom add-on may read: names to choose from, and the gallery design new galleries start with.
+function lrSlice() {
+  const ps = activeProjects().slice().sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || ''))); return { studio: S.settings.studio.name, design: (S.settings.galDesigns || []).some(x => x.id === S.settings.galDefault) ? S.settings.galDefault : '', names: S.projects.map(p => [p.id, projLabel(p)]), projects: ps.slice(0, 1000).map(p => ({ id: p.id, name: projLabel(p), date: p.eventDate || '' })) };
+}
 function seeIds(u) { const see = seeFor(u); return see ? { ids: [...see.ids] } : null; }
 /* What such a login may change. Returns a checker for one list: ok(was, now) says whether a record may go from "was" (null when
    it is new) to "now" (null when it is being deleted), and may correct "now" (a lead keeps its owner when the role may not

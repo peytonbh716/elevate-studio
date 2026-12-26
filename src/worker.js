@@ -9,6 +9,7 @@ import { makeEngine, VERSION, BUILD, emailHtml, emailPlain } from './engine.gen.
 import { makeZonedDate, validZone } from './zdate.js';
 import { parseIcs } from './ics.js';
 import { brandFrom, siteFacts, sitePages, slimPage, textLines, cleanLines } from './brand.js';
+import { LIGHTROOM_SQL, LIGHTROOM_COLS } from './lightroom.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5, GALLERY_SQL6, smallStore, bothStores } from './gallery.js';
 import { BLOG_SQL } from './blog.js';
 import { SOCIAL_SQL, dig, listIn } from './social.js';
@@ -129,7 +130,9 @@ const MIGRATIONS = [
   // 3.0.0: long notes on a project, and the call library
   { v: 22, sql: NOTES_SQL.concat(CALLS_SQL) },
   // Added in 3.2.0: team files, with notes and share links.
-  { v: 23, sql: TEAM_SQL }
+  { v: 23, sql: TEAM_SQL },
+  // Added in 3.3.0: photos sent from Lightroom.
+  { v: 24, sql: LIGHTROOM_SQL, columns: LIGHTROOM_COLS }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -247,7 +250,7 @@ async function studioCfg(studioId, have) {
   const resendKey = s.resend_key || VARS.RESEND_API_KEY || '', gmail = !!(s.gmail_user && s.gmail_pass), outlook = !gmail && s.mail_via === 'outlook' && !!s.composio_key && !!s.outlook_acct, fromEmail = gmail ? s.gmail_user : outlook ? s.outlook_addr || '' : s.from_email || VARS.EMAIL_FROM || '';
   // Big sends to the email list go through Resend when it is set up, whatever the everyday email is connected to.
   const bulkFrom = s.from_email || VARS.EMAIL_FROM || '', bulk = resendKey && isEmail(bulkFrom) ? { resendKey, fromEmail: bulkFrom } : null;
-  return { bulk, vapid: s.vapid || '', push: s.push_on === '1', composioKey: s.composio_key || '', composio: !!s.composio_key, composioWh: s.composio_wh || '', composioWhId: s.composio_whid || '', composioZoom: s.composio_zoom || '', metaPixel: s.meta_pixel || '', metaToken: s.meta_token || '', meta: !!(s.meta_pixel && s.meta_token), stripeKey: s.stripe_key || '', stripeWh: s.stripe_wh || '', resendKey, fromEmail, stripe: !!s.stripe_key, email: gmail || outlook || !!(resendKey && isEmail(fromEmail)), outlook, outlookAcct: s.outlook_acct || '', outlookAddr: s.outlook_addr || '', outlookState: s.outlook_state || '', gmail, gmailUser: s.gmail_user || '', gmailPass: s.gmail_pass || '', mailState: s.mail_state || '', mailNote: s.mail_note || '', mailAt: s.mail_at || '', test: s.test_pay === '1',   /* off unless the owner turns it on: a real client must never be offered a pretend payment */
+  return { sid: studioId, bulk, vapid: s.vapid || '', push: s.push_on === '1', composioKey: s.composio_key || '', composio: !!s.composio_key, composioWh: s.composio_wh || '', composioWhId: s.composio_whid || '', composioZoom: s.composio_zoom || '', metaPixel: s.meta_pixel || '', metaToken: s.meta_token || '', meta: !!(s.meta_pixel && s.meta_token), stripeKey: s.stripe_key || '', stripeWh: s.stripe_wh || '', resendKey, fromEmail, stripe: !!s.stripe_key, email: gmail || outlook || !!(resendKey && isEmail(fromEmail)), outlook, outlookAcct: s.outlook_acct || '', outlookAddr: s.outlook_addr || '', outlookState: s.outlook_state || '', gmail, gmailUser: s.gmail_user || '', gmailPass: s.gmail_pass || '', mailState: s.mail_state || '', mailNote: s.mail_note || '', mailAt: s.mail_at || '', test: s.test_pay === '1',   /* off unless the owner turns it on: a real client must never be offered a pretend payment */
     paypalId: s.paypal_id || '', paypalSecret: s.paypal_secret || '', paypalSandbox: s.paypal_sandbox === '1', paypal: !!(s.paypal_id && s.paypal_secret),
     squareToken: s.square_token || '', squareLocation: s.square_location || '', squareSandbox: s.square_sandbox === '1', square: !!(s.square_token && s.square_location),
     icsIn: s.ics_in || '', feedToken: s.feed_token || '', icsAt: s.ics_at || '', icsNote: s.ics_note || '',
@@ -472,7 +475,7 @@ async function outlookSend(cfg, st, m) {
     const f = await outlookFields(cfg.composioKey, 'OUTLOOK_SEND_EMAIL'), known = Object.keys(f).length > 0, name = list => list.find(n => n in f) || list[0], args = {}, to = name(['to_email', 'to', 'to_recipients']);
     args[to] = (f[to] || {}).type === 'array' ? [m.to] : m.to; args[name(['subject'])] = m.subject; args[name(['body', 'content', 'html_body'])] = m.html;
     const html = ['is_html', 'html'].find(n => n in f); if (html || !known) args[html || 'is_html'] = true; if ('save_to_sent_items' in f) args.save_to_sent_items = true;
-    const r = await outlookRun(cfg, st.id, 'OUTLOOK_SEND_EMAIL', args); return r.successful ? { status: 'sent', error: '' } : { status: 'failed', error: 'Outlook could not send it: ' + String(r.error || 'no reason given').slice(0, 160) };
+    const r = await outlookRun(cfg, cfg.sid, 'OUTLOOK_SEND_EMAIL', args); return r.successful ? { status: 'sent', error: '' } : { status: 'failed', error: 'Outlook could not send it: ' + String(r.error || 'no reason given').slice(0, 160) };
   } catch (e) { return { status: 'failed', error: 'Outlook could not be reached: ' + String(e.message || e).slice(0, 140) }; }
 }
 // The list of messages can sit at different depths in Composio's answer; this finds it.
@@ -555,7 +558,7 @@ async function deliverMail(api) {
     else if (!api.cfg.email) r = { status: 'failed', error: 'Email sending is not set up yet. Add it in Settings.' };
     else r = await sendOnce(api, st, m);
     if (!r) continue;   // another run is sending this one right now
-    api.call("(m => { if (m) { m.status = a.status; m.error = a.error; if (a.mid) m.mid = a.mid; if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') m.tries = (m.tries || 0) + 1; } })(S.messages.find(m => m.id === a.id))", Object.assign({ id: m.id }, r));
+    api.call("(m => { if (m) { m.status = a.status; m.error = a.error; if (a.mid) m.mid = a.mid; m.tried = nowISO(); if (a.status === 'sent') m.ts = nowISO(); if (a.status === 'failed') { m.tries = (m.tries || 0) + 1; const p = m.projectId && proj(m.projectId); if (p) log(p, 'email', 'Email did not go out: ' + m.subject); } } })(S.messages.find(m => m.id === a.id))", Object.assign({ id: m.id }, r));
   }
 }
 
@@ -695,7 +698,7 @@ async function runActions(studioId, acts) {
     const id = String((ev.data || {}).id || '').slice(0, 120); if (!id) continue; const key = 'act:' + id;
     const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [studioId, key]); if (!mine) continue;
     let r; try { r = ev.event === 'action.app' ? await composioRun(studioId, cfg, ev.data || {}) : await metaSend(cfg, ev); } catch (e) { r = { ok: false, error: String(e.message || e).slice(0, 160) }; }
-    if (!r.ok) console.error('workflow step not sent', ev.event, r.error);
+    if (!r.ok) { console.error('workflow step not sent', ev.event, r.error); await withStudio(studioId, null, api => api.call('actionFailed(a)', { id, why: r.error || '', meta: ev.event === 'action.meta', pid: (ev.project || {}).id || '' })).catch(() => { }); }
     await q('update sent set status=$1, error=$2 where studio_id=$3 and id=$4', [r.ok ? 'sent' : 'failed', r.error || '', studioId, key]).catch(() => { });
   }
 }
@@ -1115,7 +1118,7 @@ app.post('/api/forgot/set', sameSite, limit('forgotset', 20, 9e5), wrap(async (r
   const pass = await hashPass(pw), [r] = await q('delete from password_resets where id=$1 and expires_at > $2 returning user_id', [id, now]);   // taken out as it is used, so it can only be used once
   const [u] = r ? await q('select id, email, totp_on from users where id=$1', [r.user_id]) : []; if (!u) throw new HttpError(400, 'This link has been used or is too old. Ask for a new one.');
   await q('update users set pass=$1 where id=$2', [pass, u.id]);
-  for (const t of ['sessions', 'push_subs', 'oauth_tokens', 'password_resets', 'pending_login']) await q(`delete from ${t} where user_id=$1`, [u.id]);
+  for (const t of ['sessions', 'push_subs', 'oauth_tokens', 'lr_keys', 'password_resets', 'pending_login']) await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q('delete from attempts where key like $1 or key like $2', ['e:' + u.email + '%', 'p:' + u.email + '|%']);
   res.json({ ok: true, twoStep: !!u.totp_on });
 }));
@@ -1133,7 +1136,7 @@ app.post('/api/reset', sameSite, limit('reset', 20, 9e5), wrap(async (req, res) 
   const given = Buffer.from(sha(String(b.code || ''))), good = crypto.timingSafeEqual(given, Buffer.from(sha(want))), [u] = await q('select id from users where email=$1', [email]);
   if (!good || !u) { await attStrike(keys); throw new HttpError(401, 'That email and reset code do not match.'); }
   await q("update users set pass=$1, totp='', totp_on=0, totp_step=0, recovery='' where id=$2", [await hashPass(pw), u.id]);
-  for (const t of ['sessions', 'push_subs', 'oauth_tokens', 'password_resets']) await q(`delete from ${t} where user_id=$1`, [u.id]);
+  for (const t of ['sessions', 'push_subs', 'oauth_tokens', 'lr_keys', 'password_resets']) await q(`delete from ${t} where user_id=$1`, [u.id]);
   await q('delete from attempts where key like $1 or key like $2', ['e:' + email + '%', 'p:' + email + '|%']);
   await q('insert into attempts(key, n, reset_at) values($1, 1, $2) on conflict (key) do nothing', [used, '9999-12-31T00:00:00.000Z']);
   res.json({ ok: true });
@@ -1454,29 +1457,32 @@ async function zoomSync(studioId, cfg) {
   if (done.length) await withStudio(studioId, null, api => api.call('zoomDone(a)', done));
 }
 /* Google Calendar both ways, through the same sign-in service. Runs every ten minutes, and right after someone books, moves or cancels. */
+/* Only the fields Google's action takes today are sent, in the kind it takes (outlookFields reads that list from the service). A field that was
+   yes/no and became a word once stopped every booking from reaching Google. */
 async function gcalCall(cfg, user, tool, args) {
-  const r = await composioReq(cfg.composioKey, 'POST', '/tools/execute/' + tool, { user_id: user, arguments: args });
+  const f = await outlookFields(cfg.composioKey, tool), a = {}; Object.entries(args).forEach(([k, v]) => { if (v === '' || v == null || (Object.keys(f).length && !(k in f))) return; a[k] = k === 'send_updates' && (f[k] || {}).type === 'boolean' ? false : v; });
+  const r = await composioReq(cfg.composioKey, 'POST', '/tools/execute/' + tool, { user_id: user, arguments: a });
   if (!r.successful) throw new Error(/connected account|no connection|not connected/i.test(String(r.error)) ? 'Google Calendar is not connected any more. Connect it again.' : 'Google Calendar said no: ' + String(r.error || 'no reason given').slice(0, 90));
   let d = r.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } } return d || {};
 }
 const gcalFind = (d, ok, n = 0) => { if (!d || typeof d !== 'object' || n > 5) return null; if (ok(d)) return d; for (const k of Object.keys(d)) { const x = gcalFind(d[k], ok, n + 1); if (x) return x; } return null; };
 async function gcalSync(sid, cfg, pull, timer) {
-  if (!cfg.composioKey) return; const todo = (await withStudio(sid, null, api => Object.assign({ tz: api.zone.tz }, api.call('gcalTodo()')))).out; if (!todo || !todo.hosts.length) return; const done = [], busy = [], fresh = [];
+  if (!cfg.composioKey) return; const todo = (await withStudio(sid, null, api => Object.assign({ tz: api.zone.tz }, api.call('gcalTodo(a)', { again: !!pull && !timer })))).out; if (!todo || !todo.hosts.length) return; const done = [], busy = [], fresh = [];
   if (timer && todo.hosts.length > 3 && Math.floor(Date.now() / 6e5) % 2) pull = false;   // four hosts or more are read every 20 minutes, which keeps a studio inside the free plan of the sign-in service
   for (const t of todo.list) { const u = zoomUserFor(sid, t.host);
     if (t.gone) { try { await gcalCall(cfg, u, 'GOOGLECALENDAR_DELETE_EVENT', { calendar_id: 'primary', event_id: t.gone }); } catch (e) { if (!/not found|deleted|404|410/i.test(e.message)) continue; } done.push({ id: t.id, gone: true }); }   // a refused removal is tried again next time
     if (!t.start) continue;
-    try { const d = await gcalCall(cfg, u, 'GOOGLECALENDAR_CREATE_EVENT', { calendar_id: 'primary', start_datetime: t.start, timezone: todo.tz || 'America/New_York', event_duration_hour: t.h, event_duration_minutes: t.m, summary: t.title, description: 'Booked in Elevate. Move or cancel it there.', location: t.where, create_meeting_room: false, send_updates: false }), e = gcalFind(d, x => typeof x.id === 'string' && (x.htmlLink || x.start || x.iCalUID)); if (e) { done.push({ id: t.id, made: e.id, stamp: t.stamp }); fresh.push(e.id); } else done.push({ id: t.id, skip: t.stamp }); }
-    catch (e) { busy.push({ host: t.host, note: String(e.message || 'Google Calendar did not answer.').slice(0, 150) }); if (/said no/.test(e.message)) done.push({ id: t.id, skip: t.stamp }); break; } }
+    try { const d = await gcalCall(cfg, u, 'GOOGLECALENDAR_CREATE_EVENT', { calendar_id: 'primary', start_datetime: t.start, timezone: todo.tz || 'America/New_York', event_duration_hour: t.h, event_duration_minutes: t.m, summary: t.title, description: 'Booked in Elevate. Move or cancel it there.', location: t.where, create_meeting_room: false, send_updates: 'none', exclude_organizer: true }), e = gcalFind(d, x => typeof x.id === 'string' && (x.htmlLink || x.start || x.iCalUID)); if (e) { done.push({ id: t.id, made: e.id, stamp: t.stamp }); fresh.push(e.id); } else done.push({ id: t.id, bad: t.stamp, why: 'Google did not confirm it.', host: t.host }); }
+    catch (e) { done.push({ id: t.id, bad: t.stamp, why: String(e.message || 'Google Calendar did not answer.').slice(0, 150), host: t.host }); if (!/said no/.test(e.message)) break; } }
   if (pull) for (const h of todo.hosts.slice(0, 6)) {
-    try { const from = new Date(Date.now() - (h === 'me' ? 45 : 1) * 864e5).toISOString().slice(0, 19) + 'Z', to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 19) + 'Z', user = zoomUserFor(sid, h), had = (todo.cals || {})[h] || {}; let cals = null;
+    try { const from = new Date(Date.now() - (h === 'me' ? 45 : 1) * 864e5).toISOString().slice(0, 19) + 'Z', to = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 19) + 'Z', user = zoomUserFor(sid, h), had = (todo.cals || {})[h] || {}; let cals = null, calsBad = '';
       // Which calendars this Google account has: asked for twice a day, and whenever someone presses Check now. Without an answer only the main one is read.
-      if (!timer || !had.at || Date.now() - Date.parse(had.at) > 432e5) { try { const l = gcalFind(await gcalCall(cfg, user, 'GOOGLECALENDAR_CALENDAR_LIST_LIST', { maxResults: 100 }), x => (Array.isArray(x.items) || Array.isArray(x.calendars)) && true); cals = ((l && (l.items || l.calendars)) || []).filter(c => c && c.id && !c.deleted).map(c => ({ id: String(c.id), name: String(c.summaryOverride || c.summary || c.id), main: !!c.primary, own: !!c.primary || (c.accessRole === 'owner' && c.selected !== false) })); if (!cals.length) cals = null; } catch (e) { if (/not connected any more/.test(e.message)) throw e; } }
+      if (!timer || !had.at || Date.now() - Date.parse(had.at) > 432e5) { try { const l = gcalFind(await gcalCall(cfg, user, 'GOOGLECALENDAR_LIST_CALENDARS', { max_results: 100 }), x => (Array.isArray(x.items) || Array.isArray(x.calendars)) && true); cals = ((l && (l.calendars || l.items)) || []).filter(c => c && c.id && !c.deleted).map(c => ({ id: String(c.id), name: String(c.summaryOverride || c.summary || c.id), main: !!c.primary, own: !!c.primary || (c.accessRole === 'owner' && c.selected !== false) })); if (!cals.length) cals = null; } catch (e) { if (/not connected any more/.test(e.message)) throw e; calsBad = String(e.message || '').slice(0, 150); } }
       const all = cals || had.list || [], main = (all.find(c => c.main) || {}).id, ids = [...new Set((had.use ? had.use.filter(id => !all.length || all.some(c => c.id === id)) : all.filter(c => c.own).map(c => c.id)).map(id => (id === main ? 'primary' : id)))].slice(0, 6); if (!ids.length && !had.use) ids.push('primary'); if (timer && ids.length > 2 && Math.floor(Date.now() / 6e5) % 2) continue;   // three calendars or more are read every 20 minutes
       const box = { items: [] }; for (const calendarId of ids) { const d = await gcalCall(cfg, user, 'GOOGLECALENDAR_EVENTS_LIST', { calendarId, timeMin: from, timeMax: to, singleEvents: true, orderBy: 'startTime', maxResults: 1000 }), one = gcalFind(d, x => Array.isArray(x.items) || Array.isArray(x.events)); if (!one) throw new Error('Google Calendar sent back something Elevate could not read.'); box.items.push(...(one.items || one.events)); }
       const mine = (box.items || box.events).filter(e => e && e.start && e.end && e.status !== 'cancelled' && !(e.attendees || []).some(a => a.self && a.responseStatus === 'declined') && !fresh.includes(e.id)), old = Date.now() - 864e5, at = x => String(x.dateTime || x.date || '');
       if (h === 'me') { const z = makeZonedDate({ tz: todo.tz || 'America/New_York' }), pad = n => String(n).padStart(2, '0'), loc = v => { const d = new z(v); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }; await calNames(sid, 'gcal', mine.map(e => ({ id: String(e.id || ''), start: e.start.dateTime ? loc(e.start.dateTime) : at(e.start) + 'T00:00', end: e.end.dateTime ? loc(e.end.dateTime) : at(e.end) + 'T00:00', allDay: !e.start.dateTime, title: String(e.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120), where: String(e.location || '').replace(/\s+/g, ' ').trim().slice(0, 160), free: e.transparency === 'transparent', link: /^https:\/\/(www|calendar)\.google\.com\//.test(e.htmlLink || '') ? String(e.htmlLink).slice(0, 400) : '' }))); }
-      const list = mine.filter(e => e.transparency !== 'transparent' && Date.parse(at(e.end)) > old).map(e => (e.start.dateTime ? { id: e.id, start: e.start.dateTime, end: e.end.dateTime } : { id: e.id, day: true, start: e.start.date, end: e.end.date })).slice(0, 1000); busy.push({ host: h, list, cals }); }
+      const list = mine.filter(e => e.transparency !== 'transparent' && Date.parse(at(e.end)) > old).map(e => (e.start.dateTime ? { id: e.id, start: e.start.dateTime, end: e.end.dateTime } : { id: e.id, day: true, start: e.start.date, end: e.end.date })).slice(0, 1000); busy.push({ host: h, list, cals, calsBad }); }
     catch (e) { busy.push({ host: h, note: String(e.message || 'Google Calendar did not answer.').slice(0, 150) }); } }
   if (done.length || busy.length) await withStudio(sid, null, api => api.call('gcalDone(a)', { done, busy }));
 }
@@ -1489,7 +1495,7 @@ async function zoomStatus(sid, cfg) {
 app.get('/api/hosts/zoom', auth, owner, limit('cmp', 120, 6e4), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.composioKey) return res.json({ composio: false, on: {}, meet: {} }); res.json(Object.assign({ composio: true }, await zoomStatus(req.user.studio_id, c))); }));
 const videoApp = req => ({ meet: 'googlemeet', gcal: 'googlecalendar' }[String(req.query.app || '')] || 'zoom');
 // Read and write the calendar now, instead of waiting for the next ten-minute round.
-app.post('/api/gcal/now', auth, owner, sameSite, limit('gcal', 20, 6e5), wrap(async (req, res) => { const c = await needComposio(req); await gcalSync(req.user.studio_id, c, true); res.json({ ok: true }); }));
+app.post('/api/gcal/now', auth, owner, sameSite, limit('gcal', 20, 6e5), wrap(async (req, res) => { const c = await needComposio(req), sid = req.user.studio_id; await gcalSync(sid, c, true); res.json((await withStudio(sid, null, api => api.call('gcalHow()'))).out); }));
 // A sign-in link for one host's Zoom or Google Meet. The owner opens it, or sends it to that host to open on their own computer.
 app.post('/api/hosts/:id/zoom', auth, owner, sameSite, limit('cmp', 120, 6e4), wrap(async (req, res) => {
   const c = await needComposio(req), id = String(req.params.id || ''), sid = req.user.studio_id; if (!hostIdOk(id)) throw new HttpError(400, 'Save the host first.');
@@ -1680,13 +1686,13 @@ app.post('/api/join', sameSite, limit('join', 30, 36e5), wrap(async (req, res) =
 app.delete('/api/team/:id', auth, owner, sameSite, wrap(async (req, res) => {
   if (req.params.id === req.user.id) throw new HttpError(400, 'You cannot remove yourself.');
   await q("delete from memberships where user_id=$1 and studio_id=$2 and role <> 'owner'", [req.params.id, req.user.studio_id]); await q('delete from invites where user_id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]);
-  await q('delete from oauth_tokens where user_id=$1', [req.params.id]); await q('delete from sessions where user_id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); await q('delete from push_subs where user_id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); res.json(await mePayload(req));
+  await q('delete from oauth_tokens where user_id=$1', [req.params.id]); await q('delete from lr_keys where user_id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); await q('delete from sessions where user_id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); await q('delete from push_subs where user_id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); res.json(await mePayload(req));
 }));
 app.post('/api/password', auth, sameSite, limit('pw', 10, 9e5), wrap(async (req, res) => {
   const b = req.body || {}, next = String(b.next || ''), [u] = await q('select pass from users where id=$1', [req.user.id]);
   if (!(await checkPass(String(b.current || ''), u.pass))) throw new HttpError(400, 'Your current password is not right.');
   if (next.length < 10 || next.length > 200) throw new HttpError(400, 'Use a new password of at least 10 characters.');
-  await q('update users set pass=$1 where id=$2', [await hashPass(next), req.user.id]); await q('delete from password_resets where user_id=$1', [req.user.id]); await q('delete from oauth_tokens where user_id=$1', [req.user.id]); await q('delete from sessions where user_id=$1 and id <> $2', [req.user.id, req.user.session_id]); await q('delete from push_subs where user_id=$1 and session_id <> $2', [req.user.id, req.user.session_id]); res.json({ ok: true });
+  await q('update users set pass=$1 where id=$2', [await hashPass(next), req.user.id]); await q('delete from password_resets where user_id=$1', [req.user.id]); await q('delete from oauth_tokens where user_id=$1', [req.user.id]); await q('delete from lr_keys where user_id=$1', [req.user.id]); await q('delete from sessions where user_id=$1 and id <> $2', [req.user.id, req.user.session_id]); await q('delete from push_subs where user_id=$1 and session_id <> $2', [req.user.id, req.user.session_id]); res.json({ ok: true });
 }));
 /* ---------- each person's own sign-in security ---------- */
 const deviceOf = a => { const b = /Edg\//.test(a) ? 'Edge' : /OPR\//.test(a) ? 'Opera' : /Firefox\//.test(a) ? 'Firefox' : /Chrome\//.test(a) ? 'Chrome' : /Safari\//.test(a) ? 'Safari' : 'A browser', o = /iPhone/.test(a) ? 'iPhone' : /iPad/.test(a) ? 'iPad' : /Android/.test(a) ? 'Android' : /Windows/.test(a) ? 'Windows' : /Mac OS X|Macintosh/.test(a) ? 'Mac' : /Linux/.test(a) ? 'Linux' : ''; return o ? `${b} on ${o}` : b; };
@@ -1715,7 +1721,7 @@ app.post('/api/2fa/off', auth, sameSite, limit('2fa', 12, 9e5), wrap(async (req,
   await myPassword(req, (req.body || {}).password);
   await q("update users set totp='', totp_on=0, totp_step=0, recovery='' where id=$1", [req.user.id]); res.json(await securityOf(req));
 }));
-app.post('/api/sessions/clear', auth, sameSite, wrap(async (req, res) => { await q('delete from oauth_tokens where user_id=$1', [req.user.id]); await q('delete from sessions where user_id=$1 and id <> $2', [req.user.id, req.user.session_id]); await q('delete from push_subs where user_id=$1 and session_id <> $2', [req.user.id, req.user.session_id]); res.json(await securityOf(req)); }));
+app.post('/api/sessions/clear', auth, sameSite, wrap(async (req, res) => { await q('delete from oauth_tokens where user_id=$1', [req.user.id]); await q('delete from lr_keys where user_id=$1', [req.user.id]); await q('delete from sessions where user_id=$1 and id <> $2', [req.user.id, req.user.session_id]); await q('delete from push_subs where user_id=$1 and session_id <> $2', [req.user.id, req.user.session_id]); res.json(await securityOf(req)); }));
 
 
 /* ---------- files on a project ----------
@@ -1792,12 +1798,12 @@ app.get('/api/public/portal/:token/files/:id', limit('pget', 120, 6e4), wrap(asy
 app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (req, res) => {
   const ops = (Array.isArray((req.body || {}).ops) ? req.body.ops : []).slice(0, 10), meta = { ip: req.ip, agent: String(req.get('user-agent') || '').slice(0, 160) };
   const r = await portal(req, (api, token) => { for (const op of ops) { const err = api.call('portalOp(a.t, a.op, a.meta, a.c)', { t: token, op, meta, c: pubCfg(api.cfg) }); if (err) return err; } return ''; });
-  if (ops.some(o => o && o.op === 'autopayOff')) { const pid = r.out.slice.projects[0].id; await q('delete from autopay where studio_id=$1 and project_id=$2', [studioOfToken(req.params.token), pid]); }
+  if (!r.out.out && ops.some(o => o && o.op === 'autopayOff')) { const pid = r.out.slice.projects[0].id; await q('delete from autopay where studio_id=$1 and project_id=$2', [studioOfToken(req.params.token), pid]); }
   res.json({ state: r.out.slice, error: r.out.out || '' });
 }));
 app.get('/api/public/portal/:token/page/:kind/:id', limit('pget', 240, 6e4), wrap(async (req, res) => {
   const t = req.params.token; if (!tokenOk(t)) throw new HttpError(404, 'This link is not valid.'); const x = (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPageFor(a)', { t, kind: String(req.params.kind), id: String(req.params.id) }))).out; if (!x) throw new HttpError(404, 'Not found.');
-  res.json({ html: siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, baseUrl(req) + '/', { doc: Object.assign(x.ctx, { live: true }), docTitle: x.title }) });
+  res.json({ html: siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, baseUrl(req) + '/', { page: String(req.query.p || '').slice(0, 80), base: '#', sub: 'page-', doc: Object.assign(x.ctx, { live: true }), docTitle: x.title }) });
 }));
 // A pricing guide or brochure the studio shares by link. Read only, no login, nothing about any client.
 const docOpen = wrap(async (req, res) => {
@@ -1818,6 +1824,7 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
   if (!cfg[provider]) throw new HttpError(400, 'That way to pay is not set up for this studio yet.');
   const r = await withStudio(sid, base, api => api.call('payable(a.t, a.i, a.p)', { t: token, i: String(b.invoiceId || ''), p: String(b.partId || '') }));
   const pay = r.out; if (!pay) throw new HttpError(400, 'That payment is not available. It may already be paid.');
+  if (pay.must && cfg.stripe && (provider !== 'stripe' || b.save !== true)) throw new HttpError(400, 'This booking is paid with automatic card payments. Tick the box that says so, then pay by card.');
   const cents = Math.round(pay.amount * 100), back = `${base}/p/${token}`, pend = (id, ref) => q('insert into pending_pay(id, studio_id, provider, ref, invoice_id, part_id, amount) values($1,$2,$3,$4,$5,$6,$7)', [id, sid, provider, ref, pay.invoiceId, pay.partId, cents]);
   if (provider === 'paypal') {
     const o = await paypalReq(cfg, 'POST', '/v2/checkout/orders', { intent: 'CAPTURE', purchase_units: [{ reference_id: pay.partId, description: pay.label.slice(0, 120), amount: { currency_code: pay.currency.toUpperCase(), value: (cents / 100).toFixed(2) } }], payment_source: { paypal: { experience_context: { return_url: back + '?pp=1', cancel_url: back, user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', brand_name: pay.label.split(':')[0].slice(0, 120) } } } });
@@ -2074,7 +2081,11 @@ app.post('/api/connect/outlook', auth, owner, sameSite, limit('cmp', 120, 6e4), 
   try { const a = await composioReq(c.composioKey, 'GET', '/connected_accounts?limit=200&user_ids=' + encodeURIComponent(composioUser(sid))); acct = String(((a.items || []).find(x => String(((x.toolkit || {}).slug) || '').toLowerCase() === 'outlook' && x.status === 'ACTIVE' && !x.is_disabled) || {}).id || ''); } catch (e) { throw composioSay(e); }
   if (!acct) throw new HttpError(400, 'Sign in to Microsoft first: press "Sign in to Microsoft".');
   let addr = ''; try { const r = await composioReq(c.composioKey, 'POST', '/tools/execute/OUTLOOK_GET_PROFILE', { user_id: composioUser(sid), connected_account_id: acct, arguments: {} }), d = (r.data && (r.data.response_data || r.data)) || {}; addr = String(d.mail || d.userPrincipalName || d.email || '').trim().toLowerCase(); } catch (e) { addr = ''; }
-  await putSecret(sid, 'outlook_acct', acct); await putSecret(sid, 'outlook_addr', isEmail(addr) ? addr : ''); await putSecret(sid, 'outlook_state', ''); await putSecret(sid, 'mail_note', ''); await putSecret(sid, 'mail_via', 'outlook'); res.json(await mePayload(req));
+  await putSecret(sid, 'outlook_acct', acct); await putSecret(sid, 'outlook_addr', isEmail(addr) ? addr : ''); await putSecret(sid, 'outlook_state', ''); await putSecret(sid, 'mail_note', ''); await putSecret(sid, 'mail_via', 'outlook');
+  // Connected is only said once an email has really gone out: one to the owner, right now.
+  const c2 = await studioCfg(sid), [sn] = await q('select name from studios where id=$1', [sid]), t = await sendOne(c2, { name: sn.name, email: '' }, { to: req.user.email, subject: 'Outlook is connected to Elevate', body: 'This is a test. If you are reading it, Elevate can send email from your Outlook address.' });
+  if (t.status !== 'sent') { await putSecret(sid, 'mail_via', ''); throw new HttpError(400, 'You are signed in, but a test email did not go out, so Outlook was not turned on. ' + (t.error || '')); }
+  res.json(await mePayload(req));
 }));
 app.delete('/api/connect/outlook', auth, owner, sameSite, wrap(async (req, res) => { for (const k of ['mail_via', 'outlook_acct', 'outlook_addr', 'outlook_state']) await putSecret(req.user.studio_id, k, ''); res.json(await mePayload(req)); }));
 // Sends the owner to Composio's own page to sign in to one app. Elevate never sees that login.
@@ -2426,6 +2437,7 @@ const GALS = mountGalleries(app, { bg, social: { cfg: studioCfg, run: composioAs
     // A note for one person: their own phone first, then everyone who runs the studio, then an email to the studio.
     notify: async (sid, who, note) => { const cfg = await studioCfg(sid), all = await q("select p.id, p.endpoint, p.p256dh, p.auth, p.user_id from push_subs p join memberships m on m.user_id = p.user_id and m.studio_id = p.studio_id where p.studio_id=$1 and m.role <> 'crew' order by p.at desc limit 20", [sid]), mine = all.filter(s => s.user_id === who); let v = null; try { v = JSON.parse(cfg.vapid); } catch (e) { v = null; }
       if (v && all.length && (await pushTo(v, mine.length ? mine : all, note)).ok) return; if (!cfg.email) return; const st = (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'))).out, base = (await getMeta('base_url')) || ''; await sendAlerts(cfg, st, [{ to: st.email, subject: note.title, body: note.body + (base ? '\n\nOpen it: ' + base + note.url : '') }]); } }, q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, big: () => VARS.GALLERY || null, bucket: () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; },
+  lrSlice: async sid => (await withStudio(sid, null, api => api.call('lrSlice()'))).out,
   projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
   galleryPage: async (sid, a) => (await withStudio(sid, null, api => api.call('galleryPage(a)', a))).out,
   studioFace: async sid => { const face = (await withStudio(sid, null, api => api.call('galleryFace()'))).out, cfg = await studioCfg(sid); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected

@@ -13,6 +13,7 @@ const SQL = [
 import { siteHtml, galleryParts } from './site.js';
 import { mountBlog } from './blog.js';
 import { mountSocial, SOCIAL_BOX } from './social.js';
+import { mountLightroom } from './lightroom.js';
 export const GALLERY_SQL = SQL;
 // Added in 2.20.0: how a gallery looks, asking visitors for an email, each visitor's own favorite lists, and web-size downloads.
 export const GALLERY_SQL2 = [
@@ -95,7 +96,7 @@ export function mountGalleries(app, d) {
   const mine = async (req, id) => { const g = (await q('select * from galleries where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0], see = g && d.seeSet ? await d.seeSet(req) : null; if (!g || (see && !see.has(g.project_id))) throw new HttpError(404, 'That gallery was not found.'); return g; };
   const stats = async gid => (await q('select count(*) as n, coalesce(sum(size),0) as bytes, coalesce(sum(fav),0) as favs, coalesce(sum(dl),0) as dls from gallery_items where gallery_id=$1 and ready=1', [gid]))[0] || {};
   const outG = async (g, base) => { const s = await stats(g.id), ls = await q('select items, sent_at from gallery_lists where gallery_id=$1', [g.id]); s.favs = new Set(ls.flatMap(l => ids(l.items))).size; s.sent = ls.filter(l => l.sent_at).length; s.people = Number(((await q('select count(*) as n from gallery_visitors where gallery_id=$1', [g.id]))[0] || {}).n) || 0; s.notes = Number(((await q('select count(*) as n from gallery_notes where gallery_id=$1', [g.id]))[0] || {}).n) || 0; return { id: g.id, projectId: g.project_id, name: g.name, url: `${await home(g.studio_id, base)}/g/${g.token}`, pin: !!g.pin_hash, proof: !!g.proof, approved: approval(g.approved), music: !!g.music, notes: s.notes, password: !!g.pass_hash, expires: g.expires, downloads: DL[g.downloads] || 'off', design: design(g.design), askEmail: !!g.ask_email, sent: s.sent, people: s.people, live: !!g.live, cover: g.cover, sections: sections(g), views: g.views, lastView: g.last_view, count: Number(s.n) || 0, bytes: Number(s.bytes) || 0, favs: Number(s.favs) || 0, dls: Number(s.dls) || 0 }; };
-  const outI = r => ({ id: r.id, pos: r.pos, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.size, dl: r.dl, title: r.title || '', price: (r.price || 0) / 100, paid: !!r.paid, stills: Number(r.stills) || 0 });
+  const outI = r => ({ id: r.id, pos: r.pos, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.size, dl: r.dl, title: r.title || '', price: (r.price || 0) / 100, paid: !!r.paid, stills: Number(r.stills) || 0, rev: Number(r.rev) || 0 });
   // A payment for a film is recorded on the order. The film itself is marked paid the next time the gallery is opened, so it stays open for everyone with the link.
   const syncPaid = async (g, rows) => { if (!rows.some(lockedFilm)) return; const got = await shop.films(g.studio_id, { galleryId: g.id }).catch(() => []); for (const r of rows) if (lockedFilm(r) && got.includes(r.id)) { await q('update gallery_items set paid=1 where id=$1 and gallery_id=$2', [r.id, g.id]); r.paid = 1; } };
 
@@ -106,13 +107,14 @@ export function mountGalleries(app, d) {
     const none = rows.filter(g => !g.cover), first = none.length ? new Map((await q("select gallery_id, min(id) as id from gallery_items where studio_id=$1 and kind='photo' and ready=1 group by gallery_id", [req.user.studio_id])).map(r => [r.gallery_id, r.id])) : new Map();   // a gallery with no cover chosen shows one of its photos
     res.json({ storage: true, small: d.big() ? null : { used: await bucket().used(), max: SMALL_MAX, file: SMALL_FILE }, used, galleries: await Promise.all(rows.map(async g => Object.assign(await outG(g, baseUrl(req)), { first: g.cover || first.get(g.id) || '' }))) });
   }));
-  app.post('/api/galleries', auth, staff, sameSite, wrap(async (req, res) => {
-    need(); const b = req.body || {}, pid = cut(b.projectId, 60), name = cut(b.name, 120); if (!pid || name.length < 2) throw new HttpError(400, 'Give the gallery a name.');
+  const make = async (req, pid, name) => {
+    need(); if (!pid || name.length < 2) throw new HttpError(400, 'Give the gallery a name.');
     const see = d.seeSet ? await d.seeSet(req) : null; if (!(await projectOk(req.user.studio_id, pid)) || (see && !see.has(pid))) throw new HttpError(400, 'That project was not found.');
     const g = { id: 'g' + rid(9).replace(/[^a-z0-9]/gi, '').toLowerCase().padEnd(8, '0'), token: req.user.studio_id + '.' + rid(24) };
     await q('insert into galleries(id, studio_id, project_id, name, token, created_at) values($1,$2,$3,$4,$5,$6)', [g.id, req.user.studio_id, pid, name, g.token, now()]);
-    res.status(201).json(await outG(await mine(req, g.id), baseUrl(req)));
-  }));
+    return mine(req, g.id);
+  };
+  app.post('/api/galleries', auth, staff, sameSite, wrap(async (req, res) => { const b = req.body || {}; res.status(201).json(await outG(await make(req, cut(b.projectId, 60), cut(b.name, 120)), baseUrl(req))); }));
   app.post('/api/galleries/:id', auth, staff, sameSite, wrap(async (req, res) => {
     const g = await mine(req, req.params.id), b = req.body || {}, set = {};
     if (typeof b.name === 'string' && cut(b.name, 120).length > 1) set.name = cut(b.name, 120);
@@ -225,6 +227,7 @@ export function mountGalleries(app, d) {
     res.set(h).sendBytes(obj.body, /^(image\/(jpeg|png|webp|gif|avif|heic)|video\/(mp4|quicktime|webm))$/.test(type) ? type : 'application/octet-stream');   // never served as a page
   }
   mountBlog(app, d, { mine, serve, home, lockedFilm });
+  mountLightroom(app, d, { mine, make, key, need, dropItem, sections, cut, fileName, idOk });
   const social = d.social ? mountSocial(app, d, { mine, serve, dropItem: (g, id) => dropItem(need(), g, id), trim: async (g, id) => { await need().delete(['o', 'm'].map(v => key(g.studio_id, g.id, id, v))); await q('update gallery_items set size=0 where id=$1 and gallery_id=$2', [id, g.id]); } }) : null;
   app.get('/g/:token', page('gallery.html'));
   app.get('/api/public/gallery/:token', limit('pget', 240, 6e4), wrap(async (req, res) => {
@@ -232,12 +235,12 @@ export function mountGalleries(app, d) {
     if (!okKey) { delete st.store; return res.json({ studio: st, locked: true, name: g.name }); }
     if (req.query.seen === '1') await q('update galleries set views=views+1, last_view=$1 where id=$2', [now(), g.id]);
     const rows = await q('select * from gallery_items where gallery_id=$1 and ready=1 order by pos, created_at', [g.id]); await syncPaid(g, rows);
-    const items = rows.map(r => Object.assign({ id: r.id, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.kind === 'photo' ? 0 : r.size }, r.title ? { title: r.title } : {}, r.stills >= 3 && !lockedFilm(r) ? { later: 1 } : {}, lockedFilm(r) ? { locked: true, cents: r.price, size: 0 } : {}));
+    const items = rows.map(r => Object.assign({ id: r.id, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.kind === 'photo' ? 0 : r.size }, r.rev > 1 ? { rev: r.rev } : {}, r.title ? { title: r.title } : {}, r.stills >= 3 && !lockedFilm(r) ? { later: 1 } : {}, lockedFilm(r) ? { locked: true, cents: r.price, size: 0 } : {}));
     const names = g.proof ? Object.fromEntries((await q('select email, name from gallery_visitors where gallery_id=$1', [g.id])).map(v => [v.email, v.name])) : {};
     const notes = g.proof ? (await q('select * from gallery_notes where gallery_id=$1 order by created_at', [g.id])).map(n => ({ item: n.item_id, who: names[n.email] || 'A guest', text: n.text, at: n.created_at, t: Number(n.t) >= 0 ? Number(n.t) : -1 })) : [];   // names only; never an email address
     const store = design(g.design).sell && !g.proof ? st.store || null : null; delete st.store;
     // A gallery with a design of its own: the finished page, drawn round this gallery's photos. A design that cannot be drawn falls back to the standard page.
-    let page = null; const dz = design(g.design); if (dz.page) try { const pg = await galleryPage(g.studio_id, { design: dz.page, projectId: g.project_id }), k = req.query.k ? '?k=' + encodeURIComponent(String(req.query.k).slice(0, 80)) : '', at = (i, v) => ({ id: i.id, url: `/api/public/gallery/${encodeURIComponent(req.params.token)}/i/${i.id}/${v}${k}`, w: i.w, h: i.h }), G = galleryParts(rows.map(r => ({ id: r.id, kind: r.kind, w: r.w, h: r.h, title: r.title || r.name.replace(/\.[^.]+$/, ''), stills: r.stills, locked: lockedFilm(r) })), g.cover, dz.main, at);
+    let page = null; const dz = design(g.design); if (dz.page) try { const pg = await galleryPage(g.studio_id, { design: dz.page, projectId: g.project_id }), k = req.query.k ? '?k=' + encodeURIComponent(String(req.query.k).slice(0, 80)) : '', revs = Object.fromEntries(rows.map(r => [r.id, r.rev])), at = (i, v) => ({ id: i.id, url: `/api/public/gallery/${encodeURIComponent(req.params.token)}/i/${i.id}/${v}${k}${revs[i.id] > 1 ? (k ? '&' : '?') + 'r=' + revs[i.id] : ''}`, w: i.w, h: i.h }), G = galleryParts(rows.map(r => ({ id: r.id, kind: r.kind, w: r.w, h: r.h, title: r.title || r.name.replace(/\.[^.]+$/, ''), stills: r.stills, locked: lockedFilm(r) })), g.cover, dz.main, at);
       if (pg) page = siteHtml({ site: pg.site, name: st.name, fonts: pg.fonts }, baseUrl(req) + '/', { gallery: Object.assign(G, { live: true, words: Object.assign({}, pg.words, { name: g.name }, G.words) }) }); } catch (e) { console.error('gallery design', e); }
     res.json({ page, studio: st, store, name: g.name, cover: g.cover, sections: sections(g), downloads: DL[g.downloads] || 'off', design: design(g.design), askEmail: !!g.ask_email, pin: !!g.pin_hash, music: !!g.music, proof: !!g.proof, approved: approval(g.approved), notes, expires: g.expires, items });
   }));
