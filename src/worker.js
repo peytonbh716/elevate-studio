@@ -678,6 +678,17 @@ async function postHook(h, ev) {
    A workflow step "Send event to Meta" leaves a note in the event list; this sends it.
    Each one is claimed in the `sent` table first, so a request that runs twice never sends it twice. */
 const META_URL = () => VARS.META_API_URL || 'https://graph.facebook.com';
+/* Reads one thing from Meta. The key goes in a header, never in the address. Meta wants a version in the address; an app too old or too new for ours
+   is asked again without one. What Meta answers is passed on in its own words, so a refused key can be fixed. */
+const META_VER = 'v27.0', metaWhy = j => { const e = (j && j.error) || {}; return String(e.error_user_msg || e.message || '').replace(/[A-Za-z0-9_-]{60,}/g, '…').slice(0, 260); };
+async function metaRead(path, key) {
+  let j = {}; for (const v of [META_VER + '/', '']) {
+    let r; try { r = await fetch(`${META_URL()}/${v}${path}`, { headers: { Authorization: 'Bearer ' + key, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }); j = await r.json().catch(() => ({})); }
+    catch (e) { return { why: 'Elevate could not reach Meta just now. Try again in a minute.', net: true }; }
+    if (r.ok && !j.error) return j; if (!/version|unknown path/i.test(metaWhy(j))) break;
+  }
+  return { why: metaWhy(j) || 'no reason given.' };
+}
 // Meta matches the event to a person by email and phone. Both are scrambled (SHA-256) before they leave, as Meta asks; the plain values are never sent.
 async function metaSend(cfg, ev, testCode) {
   if (!cfg.meta) return { ok: false, error: 'Meta is not connected.' };
@@ -1249,8 +1260,7 @@ app.post('/api/secrets', auth, owner, sameSite, wrap(async (req, res) => {
     else {
       if (!/^\d{6,20}$/.test(id)) throw new HttpError(400, 'The ad account ID is the number shown beside your ad account name in Meta Ads Manager.'); const use = tok || cfgNow.metaAdsToken || cfgNow.metaToken;
       if (!use || use.length < 40 || use.length > 600 || /\s/.test(use)) throw new HttpError(400, 'Paste an access token that can read your ads.');
-      const r = await fetch(`${META_URL()}/act_${id}?fields=name,currency&access_token=${encodeURIComponent(use)}`, { signal: AbortSignal.timeout(12000) }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {};
-      if (!r || !r.ok || !j.currency) throw new HttpError(400, 'Meta did not let that token read this ad account. In Meta Business Settings, give your system user this ad account with "View performance", make a token with ads_read, and paste it here.');
+      const j = await metaRead(`act_${id}?fields=name,currency`, use); if (!j.currency) throw new HttpError(400, 'Meta says: ' + (j.why || 'nothing about this ad account') + (j.net ? '' : ' Check that your system user has this ad account with "View performance", and that the token has ads_read.'));
       await put('meta_ad_account', id); if (tok) await put('meta_ads_token', tok);
     }
   }
@@ -1603,13 +1613,12 @@ app.get('/api/ads', auth, staff, limit('ads', 40, 6e5), wrap(async (req, res) =>
   const cfg = await studioCfg(req.user.studio_id), day = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : ''), since = day(req.query.since), until = day(req.query.until);
   if (!cfg.metaAds) throw new HttpError(400, 'Connect your Meta ad account first.'); if (!since || !until || since > until) throw new HttpError(400, 'Choose a time frame.');
   const tok = cfg.metaAdsToken || cfg.metaToken, rows = []; let currency = '', name = '';
-  try { const a = await (await fetch(`${META_URL()}/act_${cfg.metaAds}?fields=name,currency&access_token=${encodeURIComponent(tok)}`, { signal: AbortSignal.timeout(12000) })).json(); currency = String(a.currency || ''); name = String(a.name || ''); if (a.error) throw new Error(a.error.message); }
-  catch (e) { throw new HttpError(502, 'Meta refused: ' + String(e.message || 'it could not be reached').slice(0, 160)); }
-  let url = `${META_URL()}/act_${cfg.metaAds}/insights?level=ad&fields=campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks&time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&limit=500&access_token=${encodeURIComponent(tok)}`;
-  for (let n = 0; url && n < 4; n++) {
-    const r = await fetch(url, { signal: AbortSignal.timeout(15000) }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}; if (!r || !r.ok || j.error) throw new HttpError(502, 'Meta refused: ' + String((j.error || {}).message || 'it could not be reached').slice(0, 160));
+  { const a = await metaRead(`act_${cfg.metaAds}?fields=name,currency`, tok); if (a.why) throw new HttpError(502, 'Meta says: ' + a.why); currency = String(a.currency || ''); name = String(a.name || ''); }
+  let path = `act_${cfg.metaAds}/insights?level=ad&fields=campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks&time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&limit=500`; const first = path;
+  for (let n = 0; path && n < 4; n++) {
+    const j = await metaRead(path, tok); if (j.why) throw new HttpError(502, 'Meta says: ' + j.why);
     (j.data || []).forEach(x => rows.push({ campaign_id: String(x.campaign_id || ''), campaign: String(x.campaign_name || '').slice(0, 200), adset_id: String(x.adset_id || ''), adset: String(x.adset_name || '').slice(0, 200), ad_id: String(x.ad_id || ''), ad: String(x.ad_name || '').slice(0, 200), spend: Number(x.spend) || 0, clicks: Number(x.clicks) || 0, impressions: Number(x.impressions) || 0 }));
-    const next = j.paging && j.paging.next; url = typeof next === 'string' && next.startsWith(META_URL() + '/') ? next : '';
+    const p = j.paging || {}, after = p.next && p.cursors && p.cursors.after; path = after ? first + '&after=' + encodeURIComponent(String(after).slice(0, 400)) : '';
   }
   res.json({ account: name, currency, since, until, rows });
 }));
@@ -1749,14 +1758,18 @@ async function sendFile(res, studio, id, project, given, req) {
 const fileGate = async (req, id) => { const acc = await accessOf(req); if (!acc || !acc.own) return; const f = (await q('select project_id from files where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id); };
 app.get('/api/files', auth, staff, wrap(async (req, res) => { await seeGate(req, req.query.project); res.json({ files: await filesOf(req.user.studio_id, String(req.query.project || '')) }); }));
 app.get('/api/files/:id', auth, staff, wrap(async (req, res) => { await fileGate(req, req.params.id); return sendFile(res, req.user.studio_id, req.params.id, null, null, req); }));
+async function keepFile(studio, project, name, buf) {
+  const id = newId('f'); await q('insert into files(id, studio_id, project_id, name, size) values($1,$2,$3,$4,$5)', [id, studio, project, name, buf.length]);
+  try { for (let n = 0, at = 0; at < buf.length; n++, at += FILE_CHUNK) await q('insert into file_chunks(file_id, n, data) values($1,$2,$3)', [id, n, buf.subarray(at, at + FILE_CHUNK)]); }
+  catch (e) { await q('delete from file_chunks where file_id=$1', [id]); await q('delete from files where id=$1', [id]); throw e; }
+  return id;
+}
 app.post('/api/files', auth, staff, sameSite, raw({ limit: FILE_MAX }), wrap(async (req, res) => {
   const studio = req.user.studio_id, project = String(req.query.project || '').slice(0, 60), name = fileName(req.query.name), buf = req.body;
   if (!project || !name || !buf || !buf.length) throw new HttpError(400, 'Choose a file to upload.'); await seeGate(req, project);
   const used = Number(((await q('select coalesce(sum(size), 0) as n from files where studio_id=$1', [studio]))[0] || {}).n) || 0;
   if (used + buf.length > FILE_QUOTA) throw new HttpError(400, 'Your file storage is full. Delete some files, or add large files as links instead.');
-  const id = newId('f'); await q('insert into files(id, studio_id, project_id, name, size) values($1,$2,$3,$4,$5)', [id, studio, project, name, buf.length]);
-  try { for (let n = 0, at = 0; at < buf.length; n++, at += FILE_CHUNK) await q('insert into file_chunks(file_id, n, data) values($1,$2,$3)', [id, n, buf.subarray(at, at + FILE_CHUNK)]); }
-  catch (e) { await q('delete from file_chunks where file_id=$1', [id]); await q('delete from files where id=$1', [id]); throw e; }
+  await keepFile(studio, project, name, buf);
   res.json({ files: await filesOf(studio, project) });
 }));
 app.post('/api/files/link', auth, staff, sameSite, wrap(async (req, res) => {
@@ -1795,6 +1808,17 @@ const portalProject = async req => { const r = await portal(req, (api, token) =>
 app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); const list = await filesOf(x.studio, x.project, true), mine = x.given.length ? (await filesOf(x.studio, 'guides')).filter(f => x.given.includes(f.id)) : [];   // guides a workflow gave this client
   res.json({ files: list.concat(mine).map(f => ({ id: f.id, name: f.name, size: f.size, url: f.url })) }); }));
 app.get('/api/public/portal/:token/files/:id', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); await sendFile(res, x.studio, req.params.id, x.project, x.given); }));
+/* A file a client adds to a "File upload" question. The link must be theirs, the questionnaire still open and really asking for a file. Only a PDF, a
+   photo or a Word file, checked by its first bytes and not only its name, 10 MB at most, and 40 files on one project. It is kept like every other
+   file: sent back as a download, never shown as a page. The studio sees it on the project; it is not shared back. */
+const CLIENT_FILE = { pdf: b => b.subarray(0, 1024).toString('latin1').includes('%PDF'), jpg: b => b[0] === 0xff && b[1] === 0xd8, jpeg: b => b[0] === 0xff && b[1] === 0xd8, png: b => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e, webp: b => b.subarray(8, 12).toString('latin1') === 'WEBP', heic: b => b.subarray(4, 8).toString('latin1') === 'ftyp', doc: b => b[0] === 0xd0 && b[1] === 0xcf, docx: b => b[0] === 0x50 && b[1] === 0x4b };
+app.post('/api/public/portal/:token/upload', limit('pup', 40, 36e5), raw({ limit: FILE_MAX }), wrap(async (req, res) => {
+  const buf = req.body, name = fileName(req.query.name), kind = CLIENT_FILE[(/\.([a-z0-9]+)$/i.exec(name) || [])[1]?.toLowerCase()], r = await portal(req, (api, token) => api.call('fileAsk(a)', { t: token, send: String(req.query.send || '').slice(0, 60), field: String(req.query.field || '').slice(0, 60) }));
+  if (!r.out.out) throw new HttpError(404, 'This questionnaire is not taking files any more.'); if (!buf || !buf.length || !kind || !kind(Buffer.from(buf))) throw new HttpError(400, 'Choose a PDF, a photo or a Word file.');
+  const studio = studioOfToken(req.params.token), [n] = await q('select coalesce(sum(size), 0) as s, coalesce(sum(case when project_id=$2 then 1 else 0 end), 0) as c from files where studio_id=$1', [studio, r.out.out.id]);
+  if (Number(n.c) >= 40 || Number(n.s) + buf.length > FILE_QUOTA) throw new HttpError(400, 'There is no room for more files here. Email it to the studio instead.');
+  await keepFile(studio, r.out.out.id, name, Buffer.from(buf)); res.json({ name });
+}));
 app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (req, res) => {
   const ops = (Array.isArray((req.body || {}).ops) ? req.body.ops : []).slice(0, 10), meta = { ip: req.ip, agent: String(req.get('user-agent') || '').slice(0, 160) };
   const r = await portal(req, (api, token) => { for (const op of ops) { const err = api.call('portalOp(a.t, a.op, a.meta, a.c)', { t: token, op, meta, c: pubCfg(api.cfg) }); if (err) return err; } return ''; });
@@ -2184,9 +2208,11 @@ const FONT_TYPES = ['font/woff2', 'font/woff', 'font/ttf', 'font/otf'];
 const fontBytes = (type, b) => { const h = b && b.length > 12 ? String.fromCharCode(b[0], b[1], b[2], b[3]) : ''; return type === 'font/woff2' ? h === 'wOF2' : type === 'font/woff' ? h === 'wOFF' : h === 'OTTO' || h === 'true' || h === '\x00\x01\x00\x00'; };
 // The one-pixel picture in an email, only when the owner turned "Show when a client opens an email" on. It answers the same whatever was asked, and notes the time on that one email.
 const DOT = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+// What the email was opened with, as far as the picture's request says. Gmail, Yahoo and Apple fetch pictures through their own computers, so a place can never be known, and none is guessed.
+const openedOn = ua => { const s = String(ua || ''); return /GoogleImageProxy|ggpht/i.test(s) ? 'Gmail' : /YahooMailProxy/i.test(s) ? 'Yahoo Mail' : /Outlook|ms-office/i.test(s) ? 'Outlook' : /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android phone' : /Macintosh/.test(s) ? 'Mac' : /Windows/.test(s) ? 'Windows computer' : ''; };
 app.get('/api/public/seen/:key', limit('seen', 600, 36e5), wrap(async (req, res) => {
   const m = /^(s[a-f0-9]{14})\.(\w{4,20})\.([a-f0-9]{24})\.gif$/.exec(String(req.params.key)), mine = m && await userOf(req).catch(() => null);
-  if (m && !mine) await withStudio(m[1], null, api => api.call('mailSeen(a)', { id: m[2], ok: m[3] })).catch(() => { });
+  if (m && !mine) await withStudio(m[1], null, api => api.call('mailSeen(a)', { id: m[2], ok: m[3], on: openedOn(req.get('user-agent')) })).catch(() => { });
   res.set('Cache-Control', 'no-store, private').type('image/gif').send(DOT);
 }));
 app.post('/api/assets', auth, staff, sameSite, raw({ limit: ASSET_MAX }), wrap(async (req, res) => {

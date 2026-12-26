@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.4.0";
+export const VERSION = "3.5.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -472,9 +472,10 @@ function fieldMap(p, extra) {
 }
 // One sentence for a first reply: whether the date they asked about is free. It checks the events already booked.
 // Empty when they gave no date, or the date has passed, so the sentence simply drops out of the email.
+const DATE_OPEN = 'Good news: {{event.date}} is open on my calendar right now.', DATE_TAKEN = 'I already have an event on {{event.date}}, so let me look at what I can do and get back to you.';   // the owner can write their own under First replies
 function dateCheck(p) {
   if (!p.eventDate || p.eventDate < today()) return '';
-  return conflictsFor(p).length ? `I already have an event on ${fmtLong(p.eventDate)}, so let me look at what I can do and get back to you. ` : `Good news: ${fmtLong(p.eventDate)} is open on my calendar right now. `;
+  const r = S.settings.replies || {}; return (conflictsFor(p).length ? r.taken || DATE_TAKEN : r.open || DATE_OPEN).split('{{event.date}}').join(fmtLong(p.eventDate)) + ' ';
 }
 // A value with several lines (the payment schedule) takes the alignment and the letters of the line it sits in on every line, not only the first.
 function fillLines(v, at, s) { if (typeof v !== 'string' || !v.includes('\n')) return v; const ls = s.lastIndexOf('\n', at - 1) + 1, before = s.slice(ls, at), al = /^\{al:\w+\}/.exec(before), open = (before.match(/\{(?:[fsc]:[^{}]*)\}|\{\/\}/g) || []).pop(), mk = open && open !== '{/}' ? open : ''; return al || mk ? v.replace(/\n/g, (mk ? '{/}' : '') + '\n' + (al ? al[0] : '') + mk) : v; }
@@ -2099,12 +2100,17 @@ function leadSaid(p) {
   const out = []; S.formSends.filter(x => x.projectId === p.id && x.answers).forEach(x => { const f = S.forms.find(y => y.id === x.formId); if (f) f.fields.forEach(fl => { const v = x.answers[fl.id]; if (typeof v === 'string' && v.trim() && !['email', 'phone', 'hidden'].includes(fl.type) && !/^contact\./.test(fl.map || '')) out.push([fl.label || '', v.trim()]); }); });
   if (p.notes && !out.some(x => x[1].includes(String(p.notes).trim()))) out.push(['Their message', String(p.notes).trim()]); return out;
 }
+const PRICE_RX = /how much|\bpric|\bcosts?\b|\brates?\b|\bquote\b|packages?\b|\bbudget/i, priceFaq = () => (S.settings.faqs || []).find(f => f && String(f.a || '').trim() && PRICE_RX.test(f.q || '')) || null;
+function priceLine() {
+  const from = replyCfg().priceFrom || '', real = S.packages.filter(k => !k.example && Number(k.price) > 0).map(k => Number(k.price)).sort((a, b) => a - b), pick = from && S.packages.find(k => k.id === from && Number(k.price) > 0); if (from === 'none' || !real.length) return '';
+  const n = pick ? Number(pick.price) : real[0], more = real[real.length - 1] > n; return `You asked about pricing. It ${more ? 'starts at' : 'is'} ${money(n)}. I will send you the details that fit what you need.`;
+}
 function leadAnswers(p) {
   const said = leadSaid(p).filter(x => x[1].length > 12).map(x => x[1]).join('\n'), out = []; if (!said) return '';
-  const real = S.packages.filter(k => !k.example && Number(k.price) > 0).map(k => Number(k.price)).sort((a, b) => a - b);
-  if (/how much|\bpric|\bcosts?\b|\brates?\b|\bquote\b|packages?\b/i.test(said) && real.length) out.push(`You asked about pricing. ${real.length > 1 && real[0] !== real[real.length - 1] ? `It starts at ${money(real[0])}.` : `It is ${money(real[0])}.`} I will send you the details that fit what you need.`);
+  // Price: the owner's own saved answer first, then the package they picked to start from, then the lowest one. "No price" says nothing.
+  const own = priceFaq(); if (PRICE_RX.test(said)) { if (own) out.push(own.a); else { const t = priceLine(); if (t) out.push(t); } }
   const asked = said.split(/(?<=[?.!\n])\s+/).filter(s => /\?|do you|can you|are you|would you/i.test(s)).map(wordsOf);
-  (S.settings.faqs || []).map(f => { const w = wordsOf(f.q); let best = 0; asked.forEach(a => { const hit = w.filter(x => a.includes(x)).length; best = Math.max(best, hit >= 2 || (w.length === 1 && hit) ? hit / w.length : 0); }); return [best, f]; }).filter(x => x[0] >= 0.5 && x[1].a).sort((a, b) => b[0] - a[0]).slice(0, 2).forEach(x => out.push(/^(yes|no)\b/i.test(x[1].a) ? x[1].q + ' ' + x[1].a : x[1].a));   // "Yes" on its own would not say to what
+  (S.settings.faqs || []).filter(f => f !== own).map(f => { const w = wordsOf(f.q); let best = 0; asked.forEach(a => { const hit = w.filter(x => a.includes(x)).length; best = Math.max(best, hit >= 2 || (w.length === 1 && hit) ? hit / w.length : 0); }); return [best, f]; }).filter(x => x[0] >= 0.5 && x[1].a).sort((a, b) => b[0] - a[0]).slice(0, 2).forEach(x => out.push(/^(yes|no)\b/i.test(x[1].a) ? x[1].q + ' ' + x[1].a : x[1].a));   // "Yes" on its own would not say to what
   return out.join('\n\n');
 }
 function leadFields(p) {
@@ -2599,7 +2605,7 @@ function calendlyEvent(ev) {
 }
 
 function formByToken(token) { return token && S.forms.find(f => f.kind === 'lead' && f.token === token) || null; }
-const FORM_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'divider', 'pagebreak'];   // shown on a form, never answered
+const FORM_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'button', 'divider', 'pagebreak'];   // shown on a form, never answered
 // Which pages of a form these answers lead through, and whether a rule ended it early. The same walk as cfPath in forms.js.
 function formPath(form, a) {
   const pages = [[]]; form.fields.forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else pages[pages.length - 1].push(fl); });
@@ -2639,7 +2645,9 @@ function cleanAnswers(form, raw) {
   });
   return a;
 }
-function missingRequired(form, a) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); }
+function missingRequired(form, a, files) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && (fl.type !== 'file' || files) && !a[fl.id]).map(fl => fl.label); }   // only a client's own portal can take files
+// May this portal link add a file to this question right now? Only while the questionnaire is open and really asks for one.
+function fileAsk(a) { const p = projectByToken(a.t), fs = p && S.formSends.find(x => x.id === a.send && x.projectId === p.id && x.status === 'sent'), f = fs && S.forms.find(x => x.id === fs.formId); return f && f.fields.some(x => x.id === a.field && x.type === 'file') ? { id: p.id } : null; }
 /* Galleries. The gallery page gets the studio's name and colors and nothing else. */
 // One gallery's design (made in the gallery builder) and the words it may fill in. Used on the server only; the page gets the finished parts.
 function galleryPage(a) { const x = (S.settings.galDesigns || []).find(y => y.id === a.design); if (!x) return null; const p = proj(a.projectId), c = p ? contactOf(p) : {}; return { site: x.live || x.site, fonts: myFonts(), words: { first: first(c.name), second: first(c.partnerName), last: c.partnerName ? '' : String(c.name || '').trim().split(/\s+/).slice(1).join(' '), date: p && p.eventDate ? fmtLong(p.eventDate) : '', studio: S.settings.studio.name } }; }
@@ -2839,7 +2847,7 @@ function portalOp(token, op, meta, cfg) {
     const fs = mine(S.formSends, op.id); if (!fs) return 'This questionnaire is not available.'; if (fs.status !== 'sent') return '';
     const f = S.forms.find(x => x.id === fs.formId); if (!f) return 'This questionnaire is not available.';
     const a = cleanAnswers(f, op.answers); if (formPath(f, a).ended) return 'This form ended early for these answers, so nothing was sent.';
-    const miss = missingRequired(f, a); if (miss.length) return 'Please answer: ' + miss.join(', ');
+    const miss = missingRequired(f, a, true); if (miss.length) return 'Please answer: ' + miss.join(', ');
     submitForm(fs, a); return '';
   }
   if (op.op === 'message') { const body = str(op.body, 5000); if (!body) return 'Write a message first.'; receiveMessage(p, body); emit('message.received', p, { body }); return ''; }
@@ -3115,7 +3123,7 @@ function mailCame(a) { let n = 0; const old = new Date(Date.now() - 4 * 6e4).toI
 function mailBad(m, why) { m.dl = 'bounced'; m.dlWhy = str(why, 160); const p = proj(m.projectId); if (p) { log(p, 'email', `Not delivered to ${m.to}: ${m.dlWhy}`); addTask({ title: `Email did not reach ${coupleName(contactOf(p))}`, projectId: p.id, due: today(), auto: true, notes: `"${m.subject}" to ${m.to}. ${m.dlWhy} Check the address and send it again.` }); } }
 function mailAsk(a) { const now = Date.now(); return mailOut().filter(m => m.mid && (now - Date.parse(m.ts) < 12e5 || (a.slow && now - Date.parse(m.ts) < 2 * 864e5))).slice(-6).map(m => ({ id: m.id, mid: m.mid })); }
 function mailTold(a) { const m = S.messages.find(x => x.id === a.id); if (!m) return; if (a.na) { m.dl = 'na'; return; } if (a.ev === 'bounced' || a.ev === 'suppressed') mailBad(m, 'Their mail service could not take it.'); else if (['delivered', 'opened', 'clicked', 'complained'].includes(a.ev)) m.dl = 'delivered'; }
-function mailSeen(a) { const m = S.messages.find(x => x.id === a.id); if (!m || !m.ok || m.ok !== a.ok || Date.now() - Date.parse(m.ts) < 5000) return; const t = nowISO(); if (!m.openAt) { m.openAt = t; m.openLast = t; m.opens = 1; } else if (Date.parse(t) - Date.parse(m.openLast || m.openAt) > 6e5) { m.openLast = t; m.opens = Math.min(999, (m.opens || 1) + 1); } }
+function mailSeen(a) { const m = S.messages.find(x => x.id === a.id); if (!m || !m.ok || m.ok !== a.ok || Date.now() - Date.parse(m.ts) < 5000) return; const t = nowISO(), was = m.opens || 0; if (!m.openAt) { m.openAt = t; m.openLast = t; m.opens = 1; } else if (Date.parse(t) - Date.parse(m.openLast || m.openAt) > 6e5) { m.openLast = t; m.opens = Math.min(999, (m.opens || 1) + 1); } if ((m.opens || 0) !== was) m.openLog = (m.openLog || []).concat({ at: t, on: String(a.on || '').slice(0, 40) }).slice(-20); }
 function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
@@ -3806,6 +3814,7 @@ function composioEvent(a) {
     "docPublic(a)": function (a) { return (docPublic(a)); },
     "enrich(EVENTS.splice(0).concat(a))": function (a) { return (enrich(EVENTS.splice(0).concat(a))); },
     "externalCancel({ key: str(a.key, 300), rescheduled: !!a.rescheduled })": function (a) { return (externalCancel({ key: str(a.key, 300), rescheduled: !!a.rescheduled })); },
+    "fileAsk(a)": function (a) { return (fileAsk(a)); },
     "filmOrder(a)": function (a) { return (filmOrder(a)); },
     "filmsPaid(a)": function (a) { return (filmsPaid(a)); },
     "formIn(a)": function (a) { return (formIn(a)); },

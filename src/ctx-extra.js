@@ -108,7 +108,7 @@ function calendlyEvent(ev) {
 }
 
 function formByToken(token) { return token && S.forms.find(f => f.kind === 'lead' && f.token === token) || null; }
-const FORM_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'divider', 'pagebreak'];   // shown on a form, never answered
+const FORM_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'button', 'divider', 'pagebreak'];   // shown on a form, never answered
 // Which pages of a form these answers lead through, and whether a rule ended it early. The same walk as cfPath in forms.js.
 function formPath(form, a) {
   const pages = [[]]; form.fields.forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else pages[pages.length - 1].push(fl); });
@@ -148,7 +148,9 @@ function cleanAnswers(form, raw) {
   });
   return a;
 }
-function missingRequired(form, a) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); }
+function missingRequired(form, a, files) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && (fl.type !== 'file' || files) && !a[fl.id]).map(fl => fl.label); }   // only a client's own portal can take files
+// May this portal link add a file to this question right now? Only while the questionnaire is open and really asks for one.
+function fileAsk(a) { const p = projectByToken(a.t), fs = p && S.formSends.find(x => x.id === a.send && x.projectId === p.id && x.status === 'sent'), f = fs && S.forms.find(x => x.id === fs.formId); return f && f.fields.some(x => x.id === a.field && x.type === 'file') ? { id: p.id } : null; }
 /* Galleries. The gallery page gets the studio's name and colors and nothing else. */
 // One gallery's design (made in the gallery builder) and the words it may fill in. Used on the server only; the page gets the finished parts.
 function galleryPage(a) { const x = (S.settings.galDesigns || []).find(y => y.id === a.design); if (!x) return null; const p = proj(a.projectId), c = p ? contactOf(p) : {}; return { site: x.live || x.site, fonts: myFonts(), words: { first: first(c.name), second: first(c.partnerName), last: c.partnerName ? '' : String(c.name || '').trim().split(/\s+/).slice(1).join(' '), date: p && p.eventDate ? fmtLong(p.eventDate) : '', studio: S.settings.studio.name } }; }
@@ -348,7 +350,7 @@ function portalOp(token, op, meta, cfg) {
     const fs = mine(S.formSends, op.id); if (!fs) return 'This questionnaire is not available.'; if (fs.status !== 'sent') return '';
     const f = S.forms.find(x => x.id === fs.formId); if (!f) return 'This questionnaire is not available.';
     const a = cleanAnswers(f, op.answers); if (formPath(f, a).ended) return 'This form ended early for these answers, so nothing was sent.';
-    const miss = missingRequired(f, a); if (miss.length) return 'Please answer: ' + miss.join(', ');
+    const miss = missingRequired(f, a, true); if (miss.length) return 'Please answer: ' + miss.join(', ');
     submitForm(fs, a); return '';
   }
   if (op.op === 'message') { const body = str(op.body, 5000); if (!body) return 'Write a message first.'; receiveMessage(p, body); emit('message.received', p, { body }); return ''; }
@@ -624,7 +626,7 @@ function mailCame(a) { let n = 0; const old = new Date(Date.now() - 4 * 6e4).toI
 function mailBad(m, why) { m.dl = 'bounced'; m.dlWhy = str(why, 160); const p = proj(m.projectId); if (p) { log(p, 'email', `Not delivered to ${m.to}: ${m.dlWhy}`); addTask({ title: `Email did not reach ${coupleName(contactOf(p))}`, projectId: p.id, due: today(), auto: true, notes: `"${m.subject}" to ${m.to}. ${m.dlWhy} Check the address and send it again.` }); } }
 function mailAsk(a) { const now = Date.now(); return mailOut().filter(m => m.mid && (now - Date.parse(m.ts) < 12e5 || (a.slow && now - Date.parse(m.ts) < 2 * 864e5))).slice(-6).map(m => ({ id: m.id, mid: m.mid })); }
 function mailTold(a) { const m = S.messages.find(x => x.id === a.id); if (!m) return; if (a.na) { m.dl = 'na'; return; } if (a.ev === 'bounced' || a.ev === 'suppressed') mailBad(m, 'Their mail service could not take it.'); else if (['delivered', 'opened', 'clicked', 'complained'].includes(a.ev)) m.dl = 'delivered'; }
-function mailSeen(a) { const m = S.messages.find(x => x.id === a.id); if (!m || !m.ok || m.ok !== a.ok || Date.now() - Date.parse(m.ts) < 5000) return; const t = nowISO(); if (!m.openAt) { m.openAt = t; m.openLast = t; m.opens = 1; } else if (Date.parse(t) - Date.parse(m.openLast || m.openAt) > 6e5) { m.openLast = t; m.opens = Math.min(999, (m.opens || 1) + 1); } }
+function mailSeen(a) { const m = S.messages.find(x => x.id === a.id); if (!m || !m.ok || m.ok !== a.ok || Date.now() - Date.parse(m.ts) < 5000) return; const t = nowISO(), was = m.opens || 0; if (!m.openAt) { m.openAt = t; m.openLast = t; m.opens = 1; } else if (Date.parse(t) - Date.parse(m.openLast || m.openAt) > 6e5) { m.openLast = t; m.opens = Math.min(999, (m.opens || 1) + 1); } if ((m.opens || 0) !== was) m.openLog = (m.openLog || []).concat({ at: t, on: String(a.on || '').slice(0, 40) }).slice(-20); }
 function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
