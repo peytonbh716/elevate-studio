@@ -1329,3 +1329,27 @@ client was. Never build "day at time" for a client by hand; use `apptSay` or `wh
 New lead forms start with `early` on.
 
 **Switching a workflow off** asks about the people already in it (`wfOffAsk`). **Tips** show on Home only.
+## Lead matching, Meta, recordings, email from the lead page (3.9.0)
+
+**One person, one lead.** `openLead(email)` finds the open lead for an application, `leadForBooking(email, plain)` the lead or client for a booking (`plain`: a call type that
+is not a sales call, which never moves a stage). The email is the only match; a different email is never guessed. A repeat application joins the open lead, sets `againAt`
+(which counts as its date on the pipeline) and tells the owner "Applied again". A planner with another date and another name stays separate.
+`wakeLead`: an imported lead (`imp` + `noAuto`) that applies or books gets automation back, unless the owner switched it off by hand (`autoOff`). `autoFrom` stops anything from before that moment.
+
+**What Meta gets.** `p.web` (address, browser, `_fbp`, `_fbc`, click and its time, page) is kept only while Meta is connected and never for a browser that sends Global Privacy
+Control (`webOf`, `webKeep`). It goes to Meta only (`metaSend`); do not show it, export it or put it in emails. The website around a form hands it over with a `crmWeb` message
+(`tellWeb` in embed.js). The form runs in a sandbox with no origin, so that message must use `'*'`; naming the origin drops it without an error.
+`s.once` on a meta step sends that event once for each person (`contact.metaSent`); a failed send clears it.
+
+**Recordings** (`addRecording`, `callMatch`): names in `settings.recNever` are left alone; then the exact meeting; then the person's email; then host + their name in the title + a
+close start (`recNamed`). Never by time alone, except Elevate's own recorder (`loose`). A recording on a call is never replaced.
+Secret `zoom_use`: '' puts recordings on leads, 'wf' only listens so workflows can start. Secret `calendly_all`: the hook covers the whole Calendly team.
+
+**Workflows without a lead** (`WF_STUDIO`): `recording_ready` and `group_call`. Only the steps in `STUDIO_STEPS` are allowed. Their runs have `studio: true` and no `projectId`, so
+code that reads `r.projectId` must cope with none.
+
+**Writing to a client.** `mailCompose(p, { to })` is the one window for a new email or a reply; `PT.emails` lists newest first, ten at a time.
+In the workflow builder a change in a typed box redraws after the press ends (`wfcDraw`), or the next box would lose what is typed.
+**Someone else who signs.** `notTheirs(m, p)`: email to or from another payer or signer, or holding their link, never goes into `portalSlice`. Whoever opens that link can sign as
+them, so any new list sent to the clients' page needs the same check. `otherWaits(c)`: while the clients can still type in the document, the other person cannot sign; `signContract`
+emails them (`mailOther`) once the clients' part is fixed. `otherWhat` starts blanks such as "Payor's full name" with that person's own details, never the clients'.
