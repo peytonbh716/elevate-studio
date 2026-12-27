@@ -35,7 +35,7 @@
     bookAppt = (type, date, slot, who) => { OPS.push({ op: 'book', typeId: type.id, date, slot, notes: who.notes || '', answers: who.answers || [] }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
     commit = async () => {
       const ops = OPS.splice(0); if (!ops.length) return render();
-      try { const r = await pub('POST', base + '/ops', { ops }); S = r.state; if (r.error) { toast(r.error, 'bad'); closeModal(); if (PD.doc && PD.doc.kind === 'proposal') { const pr = S.proposals.find(x => x.id === PD.doc.id), c = pr && S.contracts.find(x => x.id === pr.contractId); PD.step = !pr || pr.status === 'draft' ? 0 : pr.status === 'accepted' ? (c && c.clientSig ? 3 : 2) : c && c.status !== 'draft' ? 2 : Math.min(PD.step, 1); if (c && pr.selected) { PD.pk = pr.selected.packageId; PD.addons = (pr.selected.addonIds || []).slice(); } SIG.spots = {}; PD.docId = ''; DDP.html = {}; ppTop(); } } }
+      try { const r = await pub('POST', base + '/ops', { ops }); S = r.state; if (!r.error) clearBad(); if (r.error) { toast(r.error, 'bad'); closeModal(); if (PD.doc && PD.doc.kind === 'proposal') { const pr = S.proposals.find(x => x.id === PD.doc.id), c = pr && S.contracts.find(x => x.id === pr.contractId); PD.step = !pr || pr.status === 'draft' ? 0 : pr.status === 'accepted' ? (c && c.clientSig ? 3 : 2) : c && c.status !== 'draft' ? 2 : Math.min(PD.step, 1); if (c && pr.selected) { PD.pk = pr.selected.packageId; PD.addons = (pr.selected.addonIds || []).slice(); } SIG.spots = {}; PD.docId = ''; DDP.html = {}; ppTop(); } } }
       catch (e) { toast(e.message, 'bad'); }
       render();
     };
@@ -84,7 +84,7 @@
      /book/<studio>/change/<token>     the link in a confirmation email: move or cancel that booking
      Add ?embed=1 when it sits inside another website; name, email and ad tracking in the address are picked up. */
   if (PAGE === 'book') {
-    const seg = location.pathname.split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } }), CHANGE = seg[3] === 'change' ? (seg[4] || '') : '', TYPE = CHANGE ? '' : (seg[3] || '');
+    KEYSLUG = KEY; const seg = location.pathname.split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } }), CHANGE = seg[3] === 'change' ? (seg[4] || '') : '', TYPE = CHANGE ? '' : (seg[3] || '');
     const qs = new URLSearchParams(location.search), EMBED = qs.get('embed') === '1', url = '/api/public/book/' + encodeURIComponent(KEY), api = url + '?' + new URLSearchParams(CHANGE ? { change: CHANGE } : TYPE ? { type: TYPE } : {}).toString();
     const KEEP = /^(utm_source|utm_medium|utm_campaign|utm_content|utm_term|fbclid|gclid|msclkid|ttclid)$/;
     qs.forEach((v, k) => { if (KEEP.test(k) && v) BK.track[k] = String(v).slice(0, 300); });
@@ -97,14 +97,14 @@
     const sized = () => tell({ crmBookHeight: Math.ceil(document.documentElement.scrollHeight) });
     const reset = () => { const t = TYPE && S.settings.sessionTypes.find(x => x.slug === TYPE); Object.assign(BK, { type: mine ? mine.typeId : t ? t.id : null, only: !!(t || mine), date: null, month: '', pid: '', move: null, done: null }); };
     const mineBody = () => {
-      const when = `${fmtLong(mine.start.slice(0, 10))} at ${hm12(hm(mine.start.slice(11)))}`;
+      const w = whenSay(mine.start, bkTz(), mine.location), when = w.main + (w.alt ? ` (${w.alt} for ${S.settings.studio.name})` : '');
       if (mine.status !== 'confirmed') return `<h1>This booking was cancelled</h1><p class="muted" style="margin:8px 0 14px">${esc(mine.title)}, ${esc(when)}.</p><a class="btn primary" href="/book/${encodeURIComponent(KEY)}">Book a new time</a>`;
       if (picking) return `<h1>Pick a new time</h1><p class="muted" style="margin:6px 0 14px">Now: ${esc(when)}</p>${bookingBody()}<div class="row" style="margin-top:14px"><button class="btn ghost" data-act="bk.keep">Keep my time</button></div>`;
       return `<h1>Your booking</h1><p style="margin:10px 0 16px"><b>${esc(mine.title)}</b><br>${esc(when)}<br>${esc(mine.location || '')}</p><div class="row"><button class="btn primary" data-act="bk.pick">Pick a new time</button><button class="btn danger" data-act="bk.cancelAsk">Cancel this booking</button></div>`;
     };
     render = () => {
       document.title = 'Book with ' + S.settings.studio.name;
-      const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">A confirmation is on its way to your email.</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
+      const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">${(S.settings.email || {}).on ? 'A confirmation is on its way to your email.' : 'Add it to your calendar now, so you have it.'}</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
       content().innerHTML = bookFrame((S.settings.studio || {}).book || {}, { embed: EMBED, plain: !(S.missing || BK.done || mine), body: S.missing || BK.done || mine ? body : bookingBody(), head: head(), foot: foot() }, document.body); sized();
     };
     openBooking = () => { if (!OPS.length) render(); };   // while a booking is on its way to the server, wait for the answer before showing it
@@ -112,17 +112,17 @@
     ACT['bk.keep'] = () => { picking = false; BK.move = null; render(); };
     ACT['bk.cancelAsk'] = () => openModal('Cancel this booking?', `<p>Your time will be given up. You can book a new one any time.</p><div class="modal-foot"><button class="btn" data-act="modal.close">Keep my booking</button><button class="btn danger" data-act="bk.cancel">Cancel my booking</button></div>`, { noFocus: true });
     ACT['bk.cancel'] = async () => { closeModal(); try { const r = await pub('POST', url, { change: CHANGE, action: 'cancel' }); S = r.state; mine = S.mine || mine; if (r.error) toast(r.error, 'bad'); else toast('Your booking is cancelled'); } catch (e) { toast(e.message, 'bad'); } render(); };
-    bookAppt = (type, date, slot, who) => { OPS.push({ typeId: type.id, type: TYPE, date, slot, name: who.name, email: who.email, notes: who.notes || '', answers: who.answers || [], tracking: who.tracking || {} }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
-    moveAppt = (a, date, slot) => { const t = S.settings.sessionTypes.find(x => x.id === a.typeId); OPS.push({ change: CHANGE, action: 'move', date, slot }); return Object.assign(a, { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + (t ? t.duration : 30))}` }); };
+    bookAppt = (type, date, slot, who) => { OPS.push({ typeId: type.id, type: TYPE, date, slot, name: who.name, email: who.email, notes: who.notes || '', answers: who.answers || [], tracking: who.tracking || {}, tz: who.tz || '' }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
+    moveAppt = (a, date, slot) => { const t = S.settings.sessionTypes.find(x => x.id === a.typeId); OPS.push({ change: CHANGE, action: 'move', date, slot, tz: bkTz() }); return Object.assign(a, { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + (t ? t.duration : 30))}` }); };
     commit = async () => {
-      const op = OPS.pop(); OPS.length = 0; if (!op) return render();
-      const done = BK.done; BK.done = null; closeModal();
+      const op = OPS.pop(); OPS.length = 0; if (!op) return render(); if (BK.busy) return;   // a second tap while the first is on its way does nothing
+      const done = BK.done; BK.done = null; BK.busy = true; closeModal();
       try {
         const r = await pub('POST', url, op); S = r.state; if (S.mine) mine = S.mine;
-        if (r.error) { toast(r.error, 'bad'); BK.date = null; }
-        else { BK.done = done; picking = false; BK.move = null; tell({ crmBooked: true }); const go = done && done.type && /^https?:\/\//i.test(done.type.redirect || '') ? done.type.redirect : ''; if (go) { render(); return setTimeout(() => { if (EMBED) tell({ crmBookRedirect: go }); else location.href = go; }, 900); } }
+        if (r.error) { toast(r.error, 'bad'); BK.slot = null; if (BK.date && op.date === BK.date) { const t = S.settings.sessionTypes.find(x => x.id === BK.type); if (!t || !slotsFor(t, BK.date, BK.move).length) BK.date = null; } }
+        else { clearBad(); BK.cal = r.cal || ''; BK.done = done; picking = false; BK.move = null; tell({ crmBooked: true }); const go = done && done.type && /^https?:\/\//i.test(done.type.redirect || '') ? done.type.redirect : ''; if (go) { BK.busy = false; render(); return setTimeout(() => { if (EMBED) tell({ crmBookRedirect: go }); else location.href = go; }, 900); } }
       } catch (e) { toast(e.message, 'bad'); }
-      render();
+      BK.busy = false; render();
     };
     window.addEventListener('resize', sized);
     pub('GET', api).then(r => { S = r.state; mine = S.mine || null; reset(); render(); }).catch(fail);

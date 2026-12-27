@@ -267,17 +267,13 @@ function bookFrame(L, o, box) { const st = o.embed || !L.photo ? '' : L.style, h
   box.dataset.bkp = st || 'plain'; if (L.color) { box.style.setProperty('--bkc', L.color); const n = parseInt(L.color.slice(1), 16); box.style.setProperty('--bkt', ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#1b1b1f' : '#ffffff'); box.dataset.bkc = '1'; }
   return st ? `<div class="bkp bkp-${st}"><div class="bkp-pic"><img src="${esc(L.photo)}" alt=""><div class="bkp-over">${o.head}${o.plain ? hi : ''}</div></div><div class="bkp-main"><div class="doc book-doc">${main}</div>${o.foot}</div></div>` : `${o.head}<div class="doc book-doc">${main}</div>${o.foot}`; }
 /* ---------- the booking screen ---------- */
+let KEYSLUG = '';   // the public booking page sets this to the studio's name in the address
 const BK = { type: null, date: null, month: '', pid: '', only: false, move: null, done: null, pre: {}, track: {} };
-// A studio in one time zone, a client in another: show the client's own clock time next to each start time.
-function bkTheirTime(dateStr, mins) {
-  try {
-    const tz = S.settings.studio.tz, mine = Intl.DateTimeFormat().resolvedOptions().timeZone; if (!tz || !mine || tz === mine) return '';
-    const [y, m, d] = dateStr.split('-').map(Number), guess = Date.UTC(y, m - 1, d, 0, mins), f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
-    const off = ms => { const p = {}; f.formatToParts(new Date(ms)).forEach(x => p[x.type] = Number(x.value)); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - ms; };
-    const at = new Date(guess - off(guess - off(guess))), same = ymd(at) === dateStr;
-    return at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (same ? '' : ' ' + at.toLocaleDateString([], { weekday: 'short' })) + ' your time';
-  } catch (e) { return ''; }
-}
+// Where the person looking at this page is. A studio member booking for a client uses the studio's own time.
+const bkTz = () => { try { return document.body.classList.contains('public') ? Intl.DateTimeFormat().resolvedOptions().timeZone || '' : ''; } catch (e) { return ''; } };
+const bkWhen = (dateStr, mins, place) => whenSay(`${dateStr}T${hmStr(mins)}`, bkTz(), place);
+// Start times as this person reads them: their own first for a call, the studio's under it. In person, the other way round.
+function bkSlot(dateStr, mins, place) { const w = bkWhen(dateStr, mins, place), short = v => v.replace(/^((?:\w{3} )?\d+:\d+ [AP]M).*$/, '$1'), big = short(w.clock); return { big: (w.alt && w.day !== fmtLong(dateStr) ? w.day.slice(0, 3) + ' ' : '') + big, small: short(w.alt) }; }
 function bkCalendar(t, days) {
   const set = new Set(days), first = days[0] || today(), month = BK.month || (BK.date || first).slice(0, 7), [y, m] = month.split('-').map(Number);
   const start = new Date(y, m - 1, 1), lead = start.getDay(), count = new Date(y, m, 0).getDate(), prev = ymd(new Date(y, m - 2, 1)).slice(0, 7), next = ymd(new Date(y, m, 1)).slice(0, 7);
@@ -293,24 +289,27 @@ function bookingBody() {
   const days = bkDays(t, BK.move), slots = BK.date ? slotsFor(t, BK.date, BK.move) : [], who = BK.pid && proj(BK.pid) ? contactOf(proj(BK.pid)) : null, tz = S.settings.studio.tz || '';
   return `<div class="bk"><div class="bk-what"><div class="row between nowrap"><div><b>${esc(t.name)}</b><div class="small muted">${esc(etSummary(t))}</div></div>${BK.only ? '' : '<button class="btn sm ghost" data-act="bk.type" data-id="">Change</button>'}</div>${t.desc ? `<p class="small" style="margin-top:6px">${esc(t.desc)}</p>` : ''}</div>
     ${days.length ? `<div class="bk-pick"><div><h4>${BK.move ? 'Pick a new day' : 'Pick a day'}</h4>${bkCalendar(t, days)}</div>
-    <div class="bk-times">${BK.date ? `<h4>${esc(fmtD(BK.date, { weekday: 'long', month: 'long', day: 'numeric' }))}</h4><form data-form="bk.confirm" class="stack" style="margin-top:6px"><div class="slots" role="radiogroup" aria-label="Start time">${slots.map((m, i) => { const left = typeCap(t) > 1 ? slotLeft(t, BK.date, m) : 0, theirs = bkTheirTime(BK.date, m); return `<label class="slot"><input type="radio" name="slot" value="${m}" ${i === 0 ? 'checked' : ''} id="bk-s${m}"><span><b>${hm12(m)}</b>${left ? `<small>${left} spot${left === 1 ? '' : 's'} left</small>` : ''}${theirs ? `<small>${esc(theirs)}</small>` : ''}</span></label>`; }).join('') || '<span class="muted">That day just filled up. Pick another.</span>'}</div>
-      ${tz ? `<p class="small muted" id="bk-tz">Times are shown in ${esc(tz.replace(/_/g, ' ').replace(/^.*\//, ''))} time${bkTheirTime(BK.date, 720) ? ', with your own time beside each one' : ''}.</p>` : ''}
-      ${BK.move ? '' : `<div class="fgrid">${fld('Your name', 'name', who ? who.name : BK.pre.name || '', { req: 1 })}${fld('Email', 'email', who ? who.email : BK.pre.email || '', { type: 'email', req: 1 })}${(t.questions || []).map((q, i) => fld(q, 'q' + i, '', { full: true })).join('')}${area('Anything we should know?', 'notes', '', { h: 54 })}</div>`}
+    <div class="bk-times">${BK.date ? `<h4>${esc(fmtD(BK.date, { weekday: 'long', month: 'long', day: 'numeric' }))}</h4><form data-form="bk.confirm" class="stack" style="margin-top:6px"><div class="slots" role="radiogroup" aria-label="Start time">${slots.map(m => { const left = typeCap(t) > 1 ? slotLeft(t, BK.date, m) : 0, w = bkSlot(BK.date, m, t.location); return `<label class="slot"><input type="radio" name="slot" value="${m}" ${BK.slot === m ? 'checked' : ''} id="bk-s${m}"><span><b>${esc(w.big)}</b>${left ? `<small>${left} spot${left === 1 ? '' : 's'} left</small>` : ''}${w.small ? `<small>${esc(w.small)}</small>` : ''}</span></label>`; }).join('') || '<span class="muted">That day just filled up. Pick another.</span>'}</div>
+      ${tz ? `<p class="small muted" id="bk-tz">${(w => (w.alt ? `Times are in ${esc(w.clock.replace(/^\S+ [AP]M ?/, '') || 'your time')}. ${esc(S.settings.studio.name)}'s own time is under each one.` : `Times are in ${esc(w.clock.replace(/^\S+ [AP]M ?/, '') || 'the studio\'s time')}.`))(bkWhen(BK.date, 720, t.location))}</p>` : ''}
+      ${BK.move ? '' : `<div class="fgrid">${fld('Your name', 'name', who ? who.name : BK.pre.name || '', { req: 1 })}${fld('Email', 'email', who ? who.email : BK.pre.email || '', { type: 'email', req: 1 })}${(t.questions || []).map((q, i) => fld(q, 'q' + i, (BK.kept || {})['q' + i] || '', { full: true })).join('')}${area('Anything we should know?', 'notes', (BK.kept || {}).notes || '', { h: 54 })}</div>`}
       <div>${slots.length ? `<button class="btn primary">${BK.move ? 'Move my booking' : 'Confirm booking'}</button>` : ''}</div></form>` : '<p class="muted small bk-hint">Pick a day to see open times.</p>'}</div></div>` : `<div class="note">${t.kind === 'mini' ? 'Every time is taken. Check back in case one opens up.' : 'No open times right now. Check back soon.'}</div>`}</div>`;
 }
 function bookedBody() {
   const d = BK.done, t = d.type, day = d.start.slice(0, 10), m = hm(d.start.slice(11));
-  return `<div class="stack bk-done"><p><b>${esc(t.name)}</b><br>${esc(fmtLong(day))} at ${hm12(m)}${bkTheirTime(day, m) ? ` (${esc(bkTheirTime(day, m))})` : ''}<br>${esc(t.location || '')}${etMoney(t) ? '<br>' + etMoney(t) : ''}</p>
-    <div class="row"><a class="btn" href="${esc(gcalLink(`${t.name} with ${S.settings.studio.name}`, d.start, d.end, '', t.location))}" target="_blank" rel="noopener">Add to Google Calendar</a><button class="btn primary" data-act="modal.close">Done</button></div></div>`;
+  const w = bkWhen(day, m, t.location), at = BK.cal && typeof KEYSLUG === 'string' ? `/book/${encodeURIComponent(KEYSLUG)}/` : '';
+  return `<div class="stack bk-done"><p><b>${esc(t.name)}</b><br>${esc(w.day)}<br><b class="bk-clock">${esc(w.clock)}</b>${w.alt ? `<br><span class="muted">${esc(w.alt)} for ${esc(S.settings.studio.name)}</span>` : ''}<br>${esc(t.location || '')}${etMoney(t) ? '<br>' + etMoney(t) : ''}</p>
+    <div class="row">${at ? `<a class="btn" href="${at}calendar/${encodeURIComponent(BK.cal)}" id="bk-ics">Add to my calendar</a>` : ''}<a class="btn" href="${esc(gcalLink(`${t.name} with ${S.settings.studio.name}`, d.start, d.end, '', t.location))}" target="_blank" rel="noopener">Add to Google Calendar</a><button class="btn primary" data-act="modal.close">Done</button></div>${at ? `<p class="small muted">Need to change it? <a href="${at}change/${encodeURIComponent(BK.cal)}">Move or cancel this booking</a></p>` : ''}</div>`;
 }
 function openBooking() { openModal(BK.done ? (BK.done.moved ? 'Your booking was moved' : 'You are booked') : BK.move ? 'Move a booking' : `Book with ${S.settings.studio.name}`, bookingBody(), { wide: true, noFocus: true }); }
 ACT['sched.public'] = d => { Object.assign(BK, { type: d.type || null, date: null, month: '', pid: d.pid || '', only: !!d.type, move: null, done: null }); openBooking(); };
 ACT['bk.type'] = d => { BK.type = d.id || null; BK.date = null; BK.month = ''; openBooking(); };
-ACT['bk.month'] = d => { BK.month = d.m; BK.date = null; openBooking(); };
-ACT['bk.date'] = d => { BK.date = d.d; BK.month = d.d.slice(0, 7); openBooking(); };
+// What they typed stays when they look at another day, and when the time they wanted has just gone.
+const bkKeep = v => { if (!v) { const f = document.querySelector('form[data-form="bk.confirm"]'); if (!f) return; v = formVals(f); } BK.kept = Object.assign({}, BK.kept, v); delete BK.kept.slot; if (v.name != null) BK.pre = Object.assign({}, BK.pre, { name: v.name, email: v.email }); };
+ACT['bk.month'] = d => { bkKeep(); BK.month = d.m; BK.date = null; BK.slot = null; openBooking(); };
+ACT['bk.date'] = d => { bkKeep(); BK.date = d.d; BK.month = d.d.slice(0, 7); BK.slot = null; openBooking(); };
 FORM['bk.confirm'] = v => {
-  const t = S.settings.sessionTypes.find(x => x.id === BK.type), slot = Number(v.slot); if (!t || v.slot == null) return;
+  const t = S.settings.sessionTypes.find(x => x.id === BK.type), slot = Number(v.slot); if (!t || BK.busy) return; if (v.slot == null || v.slot === '') return toast('Pick a time first.', 'bad'); bkKeep(v); BK.slot = slot;
   if (BK.move) { const a = S.appts.find(x => x.id === BK.move); moveAppt(a, BK.date, slot); BK.done = { type: t, start: a.start, end: a.end, moved: true }; }
-  else { const a = bookAppt(t, BK.date, slot, { name: v.name, email: v.email, notes: v.notes, projectId: BK.pid, answers: (t.questions || []).map((q, i) => v['q' + i] || ''), tracking: BK.track }); BK.done = { type: t, start: a.start, end: a.end }; }
+  else { const a = bookAppt(t, BK.date, slot, { name: v.name, email: v.email, notes: v.notes, projectId: BK.pid, answers: (t.questions || []).map((q, i) => v['q' + i] || ''), tracking: BK.track, tz: bkTz() }); BK.done = { type: t, start: a.start, end: a.end }; }
   openBooking(); commit();
 };

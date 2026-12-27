@@ -284,6 +284,7 @@ const incMarks = l => emailInline(esc(l));
 const incList = x => { const l = x.inc || []; if (!l.length) return ''; let out = '', ul = []; const put = () => { if (ul.length) out += `<ul>${ul.join('')}</ul>`; ul = []; }; l.forEach(y => { if (y[0] === '#') { put(); out += `<b class="inc-h">${incMarks(y.slice(1).trim())}</b>`; } else ul.push(`<li>${incMarks(y)}</li>`); }); put(); return `<div class="inc">${out}</div>`; };
 // The same words inside a contract or an email: headings become bold lines, so they never look like a section of the contract.
 const pkgWords = k => { const d = String((k && k.desc) || ''), l = pkgLines(k); return /(^|\n)# /.test(d) ? l.map(x => (x[0] === '#' ? (/\*\*/.test(x) ? x.slice(1).trim() : `**${x.slice(1).trim()}**`) : '- ' + x)).join('\n') : d; };
+const fullNames = c => (c.partnerName ? `${c.name} and ${c.partnerName}` : c.name);   // for a contract: everyone's whole name
 const coupleName = c => c.partnerName ? `${first(c.name)} & ${first(c.partnerName)}` : c.name;
 /* What a lead or project is called on every screen. A name the owner typed (or that came over from another CRM) is shown as it is.
    A name Elevate made from the contact is drawn the way the business chose (S.settings.naming), so changing that choice, or fixing a
@@ -366,9 +367,33 @@ async function saveFile(filename, data) {
     showCopyModal(filename, data);
   }
 }
+/* ---------- one moment, two clocks ----------
+   Bookings are kept as the studio's own wall-clock time ("2026-12-29T10:00"). Someone booking from another time zone has to see theirs.
+   These work from the zone's name alone, so they give the same answer on the server, in the CRM and on a client's phone. */
+const zoneOk = tz => { try { return !!tz && /^[A-Za-z0-9_+\-\/]{2,60}$/.test(tz) && !!new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch (e) { return false; } };
+const studioTz = () => { const z = ((S.settings || {}).studio || {}).tz || ''; return zoneOk(z) ? z : ''; };
+function zMs(local, tz) {   // the exact moment a wall-clock time stands for in that zone
+  const [y, m, d, h, mi] = String(local).match(/\d+/g).map(Number), guess = Date.UTC(y, m - 1, d, h || 0, mi || 0), f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+  const off = ms => { const p = {}; f.formatToParts(ms).forEach(x => { p[x.type] = Number(x.value); }); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - ms; }; return guess - off(guess - off(guess));
+}
+const zUtc = (local, tz) => { const s = zMs(local, tz), p = n => String(n).padStart(2, '0'), r = Math.floor(s / 864e5), z = r + 719468, era = Math.floor(z / 146097), doe = z - era * 146097, yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365), doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100)), mp = Math.floor((5 * doy + 2) / 153), day = doy - Math.floor((153 * mp + 2) / 5) + 1, mo = mp < 10 ? mp + 3 : mp - 9, yr = yoe + era * 400 + (mo <= 2 ? 1 : 0), t = Math.floor((s - r * 864e5) / 6e4); return `${yr}${p(mo)}${p(day)}T${p(Math.floor(t / 60))}${p(t % 60)}00Z`; };
+function zSay(local, from, to) {   // that moment as someone in the zone `to` would say it
+  const ms = zMs(local, from), f = o => new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: to }, o)); let zone = '';
+  for (const k of ['longGeneric', 'short']) { try { zone = (f({ timeZoneName: k }).formatToParts(ms).find(x => x.type === 'timeZoneName') || {}).value || ''; if (zone) break; } catch (e) { /* an older browser: the short name */ } }
+  return { day: f({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(ms), dow: f({ weekday: 'short' }).format(ms), time: f({ hour: 'numeric', minute: '2-digit' }).format(ms).replace(/\u202f/g, ' '), zone: zone.replace(/( Standard| Daylight)? Time$/, ' time') };
+}
+/* When a booking is, in words. Held online or by phone, the client's own time comes first. In person, it is the time at the place. */
+function whenSay(local, tz, place) {
+  const mine = studioTz(), away = v => !v || /video|zoom|meet|online|virtual|web|call|teams|skype|facetime|phone|https?:/i.test(v), here = { day: fmtLong(local.slice(0, 10)), time: hm12(hm(local.slice(11))), zone: '' };
+  if (!mine) return { main: `${here.day} at ${here.time}`, alt: '', day: here.day, clock: here.time };
+  const a = zSay(local, mine, mine), b = zoneOk(tz) && tz !== mine ? zSay(local, mine, tz) : null, two = b && (b.time !== a.time || b.day !== a.day), w = z => `${z.time} ${z.zone}`.trim();
+  if (!two) return { main: `${a.day} at ${w(a)}`, alt: '', day: a.day, clock: w(a) };
+  const [x, y] = away(place) ? [b, a] : [a, b]; return { main: `${x.day} at ${w(x)}`, alt: `${x.day === y.day ? '' : y.dow + ' '}${w(y)}`, day: x.day, clock: w(x) };
+}
+const apptSay = a => { const w = whenSay(a.start, a.tz, a.location); return w.main + (w.alt ? ` (${w.alt})` : ''); };
 function gcalLink(title, startLocal, endLocal, desc, loc) {
-  const allDay = startLocal.length <= 10;
-  const f = s => s.replace(/[-:]/g, '').slice(0, 13) + '00';
+  const allDay = startLocal.length <= 10, tz = studioTz();
+  const f = s => (tz ? zUtc(s, tz) : s.replace(/[-:]/g, '').slice(0, 13) + '00');   // with the zone, so it lands at the right hour in anyone's calendar
   const dates = allDay ? startLocal.replace(/-/g, '') + '/' + addDays(startLocal, 1).replace(/-/g, '') : f(startLocal) + '/' + f(endLocal);
   const q = new URLSearchParams({ action: 'TEMPLATE', text: title, dates, details: desc || '', location: loc || '' });
   return 'https://calendar.google.com/calendar/render?' + q.toString();

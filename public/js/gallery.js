@@ -88,6 +88,15 @@
   const shown = () => D.items.filter(it => !apart(it) && (filt === 'fav' ? inList(it) : !filt || it.sec === filt)).map((it, i) => [rank(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
   // What this client may take: the original, a web-size copy of a photo, or nothing.
   const dlUrl = it => (D.downloads === 'full' || (D.downloads === 'web' && it.kind !== 'photo') ? src(it, 'o', { dl: '1' }) : D.downloads === 'web' ? src(it, 'm', { dl: '1' }) : '');
+  /* On a phone the standard layout (rows) stands in two columns, every photo whole. Each photo goes under the shorter column, so the
+     order still reads from the top. The computer keeps its rows, and the other layouts have their own phone rules in gallery.css. */
+  const PHONE = window.matchMedia ? matchMedia('(max-width:640px)') : null;
+  const twoCols = () => !!PHONE && PHONE.matches && (((PG || document.documentElement).getAttribute('data-layout') || 'rows') === 'rows');
+  function gridOf(items) {
+    if (!twoCols() || items.length < 2) return '<div class="g-grid' + (twoCols() ? ' two' : '') + '">' + items.map(tile).join('') + '</div>';
+    const col = ['', ''], h = [0, 0]; items.forEach(it => { const k = h[1] < h[0] ? 1 : 0; col[k] += tile(it); h[k] += it.w && it.h ? it.h / it.w : 0.67; });
+    return '<div class="g-grid two"><div>' + col[0] + '</div><div>' + col[1] + '</div></div>';
+  }
   function tile(it) {
     const ar = it.w && it.h ? it.w / it.h : 1.5, w = Math.round(240 * ar), plain = it.kind !== 'photo' && !(it.w && it.h), on = inList(it), nn = D.proof ? D.notes.filter(n => n.item === it.id).length : 0;
     return '<div class="g-it' + (plain ? ' plain' : '') + (ar < 1 ? ' pt' : ' ls') + '" style="--ar:' + ar.toFixed(3) + ';width:' + w + 'px;flex-grow:' + Math.round(ar * 100) + '" data-id="' + it.id + '"><button class="g-open" aria-label="Open ' + esc(it.name) + '">' +
@@ -173,7 +182,7 @@
     const favBar = filt === 'fav' && l ? '<div class="g-lists">' + (LISTS.length > 1 ? '<select id="g-list" aria-label="Favorite list">' + LISTS.map(x => '<option value="' + x.id + '"' + (x.id === l.id ? ' selected' : '') + '>' + esc(x.name) + ' (' + x.items.length + ')</option>').join('') + '</select>' : '<b>' + esc(l.name) + '</b>') + '<button class="g-pill" data-a="newlist">New list</button>' + (favs ? '<button class="g-pill go" data-a="send">' + (l.sent ? 'Send again' : 'Send to ' + esc(D.studio.name)) + '</button>' : '') + (l.sent ? '<span class="g-sent">Sent ' + esc(new Date(l.sent).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) + '</span>' : '') + '</div>' : '';
     put('<header class="g-hero' + (cover ? '' : ' plain') + '">' + (cover ? '<img alt="" src="' + src(cover, 'm') + '">' : '') + '<div><p class="g-studio">' + esc(D.studio.name) + '</p><h1 class="g-title">' + esc(D.name) + '</h1><p class="g-sub">' + D.items.length + (D.items.length === 1 ? ' file' : ' files') + (D.expires ? ' · open until ' + esc(new Date(D.expires + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })) : '') + '</p></div></header>',
       (D.store && D.store.promo ? '<p class="g-promo">' + esc(D.store.promo.text) + (D.store.promo.code ? ' <b>Code: ' + esc(D.store.promo.code) + '</b>' : '') + '</p>' : '') + '<nav class="g-bar" aria-label="Gallery"><button class="g-pill' + (!filt ? ' on' : '') + '" data-f="">All</button>' + secs.map(s => '<button class="g-pill' + (filt === s.id ? ' on' : '') + '" data-f="' + s.id + '">' + esc(s.name) + '</button>').join('') + (D.proof ? '' : '<button class="g-pill' + (filt === 'fav' ? ' on' : '') + '" data-f="fav">Favorites' + (favs ? ' · ' + favs : '') + '</button>') + '<span class="sp"></span>' + (D.music ? '<button class="g-pill' + (muOn() ? ' on' : '') + '" data-a="music" aria-pressed="' + muOn() + '">' + muLabel() + '</button>' : '') + (photos.length > 1 ? '<button class="g-pill" data-a="slides">Slideshow</button>' : '') + (D.store && CART.length ? '<button class="g-pill go" data-a="cart">Cart · ' + cartN() + '</button>' : '') + zip + proofBar + '</nav>' + favBar +
-      (groups.length ? groups.map(g => '<section class="g-sec">' + (g.name ? '<h2>' + esc(g.name) + '</h2>' : '') + '<div class="g-grid">' + g.items.map(tile).join('') + '</div></section>').join('') : '<p class="g-empty">' + (filt === 'fav' ? 'Tap the heart on a photo to add it to this list.' : 'Nothing here yet.') + '</p>'),
+      (groups.length ? groups.map(g => '<section class="g-sec">' + (g.name ? '<h2>' + esc(g.name) + '</h2>' : '') + gridOf(g.items) + '</section>').join('') : '<p class="g-empty">' + (filt === 'fav' ? 'Tap the heart on a photo to add it to this list.' : 'Nothing here yet.') + '</p>'),
       '<footer class="g-foot">' + esc(D.studio.name) + '</footer>');
     root.querySelectorAll('.g-it img').forEach(im => { if (im.complete) im.classList.add('in'); else im.addEventListener('load', () => im.classList.add('in')); });
   }

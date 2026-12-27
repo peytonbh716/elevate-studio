@@ -74,7 +74,7 @@ const CF_SYSTEM = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /* Starting designs, one per CRM theme. A form's own "style" settings override any of these. */
 const CF_THEMES = {
-  'prism-light': { pageBg: '#f3f5f9', formBg: '#ffffff', text: '#0d1020', muted: '#697086', label: '#0d1020', fieldBg: '#ffffff', fieldBorder: '#c9cedb', fieldText: '#0d1020', accent: '#b0249a', btnBg: '#9c8fff', btnText: '#0b0d14', radius: 12, btnRadius: 12, font: 'Albert Sans', headFont: 'Sora' },
+  'prism-light': { pageBg: '#f3f5f9', formBg: '#ffffff', text: '#0d1020', muted: '#5e657b', label: '#0d1020', fieldBg: '#ffffff', fieldBorder: '#c9cedb', fieldText: '#0d1020', accent: '#b0249a', btnBg: '#9c8fff', btnText: '#0b0d14', radius: 12, btnRadius: 12, font: 'Albert Sans', headFont: 'Sora' },
   prism: { pageBg: '#07080d', formBg: '#12141d', text: '#f6f7fb', muted: '#9297ab', label: '#f6f7fb', fieldBg: '#1c1f2b', fieldBorder: '#3a3f52', fieldText: '#f6f7fb', accent: '#ff96e2', btnBg: '#9c8fff', btnText: '#0b0d14', radius: 12, btnRadius: 12, font: 'Albert Sans', headFont: 'Sora' },
   editorial: { pageBg: '#f6f4ef', formBg: '#fffdf8', text: '#1f1d1a', muted: '#746f67', label: '#1f1d1a', fieldBg: '#fffdf8', fieldBorder: '#b5b0a6', fieldText: '#1f1d1a', accent: '#1f1d1a', btnBg: '#1f1d1a', btnText: '#fffdf8', radius: 8, btnRadius: 6, font: 'Hanken Grotesk', headFont: 'Playfair Display' },
   trail: { pageBg: '#eff4ee', formBg: '#ffffff', text: '#12302a', muted: '#5b756c', label: '#12302a', fieldBg: '#ffffff', fieldBorder: '#b3c7b9', fieldText: '#12302a', accent: '#b4540e', btnBg: '#12302a', btnText: '#ffffff', radius: 16, btnRadius: 999, font: 'DM Sans', headFont: 'Bricolage Grotesque' },
@@ -179,6 +179,8 @@ select.cf-input{appearance:none;-webkit-appearance:none;padding-right:2.6em;back
 .cf-file{display:grid;gap:10px;justify-items:start} .cf-file>input[type=file]{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none} .cf-file:focus-within .cf-up{outline:2px solid var(--cf-accent);outline-offset:2px} .cf-up{background:var(--cf-fbg);color:var(--cf-ftext);border:1px solid var(--cf-fborder)} .cf-file ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;width:100%} .cf-file ul:empty{display:none} .cf-file li{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--cf-fborder);border-radius:var(--cf-radius);padding:.4em .4em .4em .85em} .cf-file li span{min-width:0;overflow-wrap:anywhere} .cf-file li button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-width:40px;min-height:40px}
 .cf-btn:hover{filter:brightness(.93)} .cf-btn[disabled]{opacity:.6;cursor:default}
 .cf-error{grid-column:1/-1;color:#b3261e;background:#fdecea;border-radius:var(--cf-radius);padding:.6em .85em;font-size:.94em}
+.cf-fe,.cf-ask{display:block;grid-column:1/-1;font-size:.92em;margin-top:.45em} .cf-fe{color:#b3261e;font-weight:600} .cf-ask{color:var(--cf-text,inherit);background:color-mix(in srgb,var(--cf-accent) 10%,transparent);border-radius:var(--cf-radius);padding:.6em .8em} .cf-ask button{font:inherit;font-weight:650;cursor:pointer;background:none;border:0;padding:.2em .1em;margin-right:.9em;color:inherit;text-decoration:underline;min-height:2em} .cf-bad .cf-input{border-color:#b3261e!important} .cf-bad .cf-label{color:#b3261e}
+.cf-save{grid-column:1/-1;margin:.2em 0 0;font-size:.86em;color:var(--cf-muted);text-align:var(--cf-align)}
 .cf-hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
 .cf-done{text-align:var(--cf-align)} .cf-done .cf-title{margin-bottom:.3em} .cf-done p{margin:0;color:var(--cf-muted);white-space:pre-line}
 .cf-st{grid-column:1/-1;display:grid;grid-template-columns:1fr;gap:var(--cf-gap);min-width:0} .cf-st[hidden]{display:none}
@@ -264,6 +266,7 @@ function cfHTML(form, opt) {
     <form class="cf-form" data-form="${cfEsc(o.formAttr || 'pub.form')}" novalidate><div class="cf-grid${cfCols(form) > 1 ? ' cf-q' + cfCols(form) : ''}">${cfFieldsHTML(form, o.answers, o) || (o.pick ? '<div class="cf-empty">Add a field to get started.</div>' : '')}
       <div class="cf-hp" aria-hidden="true"><label>Leave this empty<input name="website_url" tabindex="-1" autocomplete="off"></label></div>
       <div class="cf-error" role="alert" hidden></div>
+      ${form.early && form.kind !== 'questionnaire' && !o.pick && (form.fields || []).some(fl => ['email', 'phone', 'tel'].includes(fl.type)) ? '<p class="cf-save">Your details are saved as you go.</p>' : ''}
       ${cfShows(form) ? `<div class="cf-total" aria-live="polite"><span>Total so far</span><b>${cfEsc(cfMoney(cfTotal(form, o.answers), form))}</b></div>` : ''}
       <div class="cf-actions">${o.paged ? '<button class="cf-back" type="button" hidden>Back</button>' : ''}<button class="cf-btn btn primary" type="submit" data-send="${cfEsc(label)}">${cfEsc(many ? 'Next' : label)}</button>${steps ? '<span class="cf-hint">or press Enter</span>' : ''}</div></div></form></div></div>`;
 }
@@ -294,6 +297,26 @@ function cfRead(root, form) {
 const cfMissing = (form, a, onlyPage) => { const pages = cfPages(form), path = cfPath(form, a), use = onlyPage != null ? [onlyPage] : path.ended ? [] : path.pages;   // a page nobody was sent to asks for nothing
   return use.flatMap(i => pages[i] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); };
 
+/* ---------- typing mistakes ----------
+   An address whose ending is one slip away from a well-known one ("gmial.com") is asked about once. Endings that are real themselves
+   (ymail.com, mail.com, me.com) are never questioned, and nobody is ever stopped: they can say it is right. */
+const CF_MAIL = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'aol.com', 'comcast.net', 'live.com', 'msn.com', 'verizon.net', 'sbcglobal.net', 'bellsouth.net', 'charter.net', 'protonmail.com', 'googlemail.com', 'yahoo.co.uk', 'hotmail.co.uk', 'btinternet.com'];
+const CF_MAIL_OK = ['ymail.com', 'mail.com', 'email.com', 'gmx.com', 'gmx.net', 'me.com', 'mac.com', 'att.net', 'cox.net', 'hey.com', 'proton.me', 'pm.me', 'live.ca', 'live.co.uk', 'live.nl', 'live.fr', 'live.it', 'live.se', 'hotmail.ca', 'hotmail.fr', 'hotmail.it', 'hotmail.es', 'hotmail.de', 'hotmail.nl', 'hotmail.se', 'yahoo.ca', 'yahoo.fr', 'yahoo.it', 'yahoo.es', 'yahoo.de', 'yahoo.in', 'outlook.fr', 'outlook.es', 'outlook.de', 'outlook.it', 'aol.de', 'aol.fr', 'aim.com', 'rocketmail.com', 'fastmail.com', 'zoho.com', 'love.com', 'olive.com', 'wahoo.com', 'gail.com', 'mailo.com'];
+// How many slips apart two words are: a letter changed, missing, extra, or two swapped.
+function cfSlips(a, b) { const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (x, i) => [i].concat(Array(n).fill(0))); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) { const c = a[i - 1] === b[j - 1] ? 0 : 1; d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c); if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); } return d[m][n]; }
+function cfMailFix(v) {
+  const m = /^([^\s@]+)@([^\s@]+)$/.exec(String(v || '').trim()); if (!m) return ''; const dom = m[2].toLowerCase(); if (CF_MAIL.includes(dom) || CF_MAIL_OK.includes(dom)) return '';
+  const end = dom.replace(/\.(con|cmo|ocm|vom|xom|comm|coom|cim|c0m)$/, '.com').replace(/\.(nte|ent|nett)$/, '.net').replace(/,/g, '.'); if (end !== dom) return m[1] + '@' + (CF_MAIL.find(x => x !== end && cfSlips(end, x) <= 1) || end);
+  let best = '', far = 9; CF_MAIL.forEach(x => { const n = cfSlips(dom, x); if (n < far) { far = n; best = x; } }); const far0 = best.length >= 11 ? 2 : 1;
+  if (CF_MAIL.includes(dom + 'm')) return m[1] + '@' + dom + 'm';
+  return best.length >= 9 && far <= far0 && (dom[0] === best[0] || (dom[0] === best[1] && dom[1] === best[0])) ? m[1] + '@' + best : '';
+}
+// What to ask about an answer before it is sent, or null. fl.day: the date of their event.
+function cfAsk(fl, v, now) {
+  if (!v) return null; if (fl.type === 'email') { const to = cfMailFix(v); return to ? { say: `Did you mean ${to}?`, yes: 'Yes, use that', no: 'No, it is right', to } : null; }
+  if (fl.type === 'date' && (fl.day || fl.map === 'project.eventDate') && /^\d{4}-\d\d-\d\d$/.test(v)) { const d = new Date(now || Date.now()), t = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, nice = new Date(v + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    if (v < t) return { say: `${nice} has already passed. Is that the right date?`, yes: 'Change it', no: 'Yes, it is right', to: '' }; if (Number(v.slice(0, 4)) > d.getFullYear() + 10) return { say: `${nice} is a long way off. Is that the right year?`, yes: 'Change it', no: 'Yes, it is right', to: '' }; } return null;
+}
 /* Values for hidden fields, taken from the page address. "page_url" and "referrer" are filled in for you. */
 function cfParams(search, extra) {
   const out = {}; try { new URLSearchParams(search || '').forEach((v, k) => { if (k !== 'embed') out[k] = String(v).slice(0, 500); }); } catch (e) { /* no address to read */ }
@@ -352,6 +375,7 @@ function cfMount(host, form, opt) {
     const err = f.querySelector('.cf-error'), btn = f.querySelector('.cf-btn'), a = cfRead(f, form), hp = (f.querySelector('[name="website_url"]') || {}).value || '';
     const box = (steps && f.querySelector(`.cf-pg[data-pg="${pg}"] .cf-st[data-st="${stp}"]`)) || (o.paged && f.querySelector(`.cf-pg[data-pg="${pg}"]`)) || f;
     const miss = steps ? (groups[pg][stp] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label) : cfMissing(form, a, o.paged ? pg : null);
+    clearMarks(box); if (!o.pick) { const n = check(box, a); if (n) { err.textContent = n > 1 ? `Check the ${n} answers marked above.` : steps ? 'Check this answer.' : 'Check the answer marked above.'; err.hidden = n < 2 && !!box.querySelector('.cf-ask,.cf-fe'); return; } }
     const bad = Array.from(box.querySelectorAll('.cf-input,input[type=radio],input[type=checkbox]')).find(x => !x.checkValidity());
     if (miss.length || bad) { err.textContent = miss.length ? (steps ? 'Please answer this one.' : 'Please answer: ' + miss.join(', ')) : 'Check the highlighted answer.'; err.hidden = false; if (bad && !miss.length && bad.reportValidity) bad.reportValidity(); return; }
     err.hidden = true;
@@ -383,6 +407,22 @@ function cfMount(host, form, opt) {
       } catch (x) { err.textContent = x.message || 'That did not work. Try again.'; err.hidden = false; btn.disabled = false; }
     } finally { busy = false; }
   };
+  /* Every problem is said under its own question, and the first one gets the cursor. A likely slip (cfAsk) is asked about once per answer. */
+  const okd = {}, fieldAt = (box, id) => box.querySelector(`.cf-field[data-fid="${id}"]`), unmark = el => { if (!el) return; el.classList.remove('cf-bad'); el.querySelectorAll('.cf-fe,.cf-ask').forEach(x => x.remove()); el.querySelectorAll('[aria-invalid]').forEach(x => x.removeAttribute('aria-invalid')); }, clearMarks = box => box.querySelectorAll('.cf-field').forEach(unmark);
+  const mark = (el, say) => { unmark(el); el.classList.add('cf-bad'); const s = document.createElement('span'); s.className = 'cf-fe'; s.setAttribute('role', 'alert'); s.textContent = say; el.appendChild(s); const i = el.querySelector('.cf-input,input'); if (i) i.setAttribute('aria-invalid', 'true'); };
+  const ask = (el, fl, q) => { unmark(el); const s = document.createElement('span'), b = (t, k) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = t; x.dataset.cfask = k; x.dataset.id = fl.id; x.dataset.to = q.to; return x; }, p = document.createElement('span'); s.className = 'cf-ask'; s.setAttribute('role', 'alert'); p.textContent = q.say + ' '; s.append(p, document.createElement('br'), b(q.yes, 'y'), b(q.no, 'n')); el.appendChild(s); if (o.onDraw) o.onDraw(root); };
+  const check = (box, a) => { let n = 0, first = null; (form.fields || []).forEach(fl => { if (CF_LAYOUT.includes(fl.type) || fl.type === 'hidden') return; const el = fieldAt(box, fl.id); if (!el) return; const v = a[fl.id], ins = Array.from(el.querySelectorAll('.cf-input,input[type=radio],input[type=checkbox]')), off = ins.find(x => !x.checkValidity()); let say = '';
+      if (fl.required && !v) say = off && off.validity && off.validity.badInput ? 'This is not a full answer yet.' : fl.type === 'checkbox' ? 'Please tick this.' : ['select', 'radio', 'checks'].includes(fl.type) ? 'Please choose one.' : fl.type === 'file' ? 'Please add a file.' : 'Please fill this in.'; else if (off && !(off.validity || {}).valueMissing) say = fl.type === 'email' ? 'This does not look like an email address.' : fl.type === 'date' ? 'This is not a full date yet.' : fl.type === 'number' ? 'This should be a number.' : 'Check this answer.';
+      if (say) { mark(el, say); n++; first = first || el; return; } const q = okd[fl.id] === v ? null : cfAsk(fl, v); if (q) { ask(el, fl, q); okd[fl.id] = v; n++; first = first || el; } });
+    if (first) { const i = first.querySelector('.cf-ask button') || first.querySelector('.cf-input,input:not([type=hidden])'); if (i && i.focus) i.focus(); if (first.scrollIntoView && !steps) first.scrollIntoView({ block: 'center' }); if (o.onDraw) o.onDraw(root); } return n; };
+  const answerAsk = e => { const b = e.target.closest && e.target.closest('[data-cfask]'); if (!b) return; e.preventDefault(); e.stopPropagation(); const el = b.closest('.cf-field'), i = el.querySelector('.cf-input'), f = b.closest('form'), y = b.dataset.cfask === 'y'; unmark(el); const er = f.querySelector('.cf-error'); if (er) er.hidden = true; if (y && b.dataset.to) { i.value = b.dataset.to; okd[b.dataset.id] = i.value; i.dispatchEvent(new Event('input', { bubbles: true, composed: true })); } else if (y) { delete okd[b.dataset.id]; i.focus(); return; }
+    if (steps && f.requestSubmit) f.requestSubmit(); else i.focus(); };
+  // A mark goes as soon as they start to fix it. An email is looked at when they leave the box, so the question comes while it is fresh.
+  const fixing = e => { const el = e.target.closest && e.target.closest('.cf-field.cf-bad, .cf-field:has(.cf-ask)'); if (el && !e.target.closest('.cf-ask')) unmark(el); };
+  const leaving = e => { const t = e.target; if (o.pick || steps || !t || t.type !== 'email' || !t.value.trim() || !t.checkValidity()) return; const el = t.closest('.cf-field'), fl = (form.fields || []).find(x => el && x.id === el.dataset.fid), v = t.value.trim(); if (!fl || okd[fl.id] === v) return; const q = cfAsk(fl, v); if (q) { okd[fl.id] = v; ask(el, fl, q); } };
+  // On a form that is all on one page there is no moving on, so their details are kept when they leave the email or phone box.
+  const keepEarly = e => { const t = e.target; if (o.pick || steps || !form.early || earlyDone || !t || !['email', 'tel'].includes(t.type) || !t.value.trim() || !t.checkValidity()) return; const f = t.closest('form.cf-form'); setTimeout(() => { if (earlyDone || busy || !f.isConnected || f.querySelector('.cf-ask')) return; earlyP = early(cfRead(f, form), (f.querySelector('[name="website_url"]') || {}).value || ''); }, 600); };
+  if (!o.pick) { root.addEventListener('click', answerAsk, true); root.addEventListener('input', fixing); root.addEventListener('focusout', leaving); root.addEventListener('focusout', keepEarly); }
   const flat = groups ? groups.reduce((n, g) => n + g.length, 0) : 0, before = i => groups.slice(0, i).reduce((n, g) => n + g.length, 0);
   const show = (f, n, k, backwards) => {
     pg = n; stp = k || 0; f.querySelectorAll('.cf-pg').forEach(el => { el.hidden = Number(el.dataset.pg) !== n; });

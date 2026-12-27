@@ -36,15 +36,32 @@ const NAV = [
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
 const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'call', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design', 'post-edit', 'doc-design', 'maker']);
 const sectionOf = r => r === 'gallery-design' || r === 'post-edit' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'call' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' || r === 'doc-design' || r === 'maker' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+/* Pages that belong together share one tab, and a row of views under it moves between them. Every page keeps its own address, its own name in
+   Customize and everything it could do. [the tab's name, the pages in it, what each view is called unless the owner renamed the page] */
+const SUB_GROUPS = {
+  pipeline: { l: 'Clients', of: ['leads', 'projects', 'progress', 'contacts', 'client-view'], say: () => ({ projects: kw('Booked', 'Current clients'), 'client-view': 'Portals' }) },
+  money: { l: 'Overview', of: ['numbers', 'reports'], say: () => ({ numbers: 'Sales and ads', reports: 'Year by year' }) }
+};
+// The tabs of a section, with grouped pages as one: { r: where it goes, l, on, n }.
+function subTabs(sec, items, counts) {
+  const g = SUB_GROUPS[sec], mine = g ? g.of.map(r => items.find(x => x[0] === r)).filter(Boolean) : [], lead = mine.length && items.find(x => g.of.includes(x[0]))[0], out = []; if (mine.length < 2) return items.map(([r, l]) => ({ r, l, on: V.route === r, n: counts[r] || 0 }));
+  items.forEach(([r, l]) => { if (!g.of.includes(r)) return out.push({ r, l, on: V.route === r, n: counts[r] || 0 }); if (r !== lead) return; const last = (V.subLast || {})[sec]; out.push({ r: mine.some(x => x[0] === last) ? last : mine[0][0], l: g.l, on: mine.some(x => x[0] === V.route), n: mine.reduce((t, x) => t + (counts[x[0]] || 0), 0), group: true }); }); return out;
+}
+function subViews(sec, items) {
+  const g = SUB_GROUPS[sec]; if (!g || !g.of.includes(V.route) || (V.route === 'client-view' && V.portalProject && proj(V.portalProject))) return ''; const mine = g.of.map(r => items.find(x => x[0] === r)).filter(Boolean); if (mine.length < 2) return ''; (V.subLast = V.subLast || {})[sec] = V.route;
+  const own = r => ((((S.settings.custom || {}).nav || {}).labels || {})[r]), say = g.say(), one = (r, l, on, act) => `<button type="button" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''} ${act || `data-act="go" data-to="${r}"`}>${esc(l)}</button>`;
+  return `<div class="subviews" role="group" aria-label="${esc(g.l)}">${mine.map(([r, l]) => (r === 'leads' ? one(r, own(r) || 'Everyone', V.route === r && !['leads'].includes(V.lf.show), 'data-act="cl.view" data-v="all"') + (own(r) ? '' : one(r, 'Leads', V.route === r && V.lf.show === 'leads', 'data-act="cl.view" data-v="leads"')) : one(r, own(r) || say[r] || l, V.route === r))).join('')}</div>`;
+}
+ACT['cl.view'] = d => { V.lf = Object.assign(V.lf, { show: d.v === 'leads' ? 'leads' : 'all', view: '', n: LEAD_PAGE }); if (V.route === 'leads') render(); else go('leads'); };
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
 const tabKey = t => TAB_ALIAS[t] || t;
 
 /* ---------- builders ---------- */
 const pill = (text, tone = '') => `<span class="pill ${tone}">${esc(text)}</span>`;
-const TONE = { draft: '', sent: 'info', viewed: 'info', accepted: 'good', signed: 'warn', countersigned: 'good', paid: 'good', partial: 'accent', overdue: 'bad', submitted: 'good', logged: '', queued: 'warn', sending: 'info', failed: 'bad', received: 'accent', confirmed: 'good', cancelled: '' };
+const TONE = { draft: '', sent: 'info', viewed: 'info', accepted: 'good', signed: 'warn', countersigned: 'good', paid: 'good', partial: 'accent', overdue: 'bad', refunded: 'warn', submitted: 'good', logged: '', queued: 'warn', sending: 'info', failed: 'bad', received: 'accent', confirmed: 'good', cancelled: '' };
 const LABEL = { signed: 'Signed, needs countersign', countersigned: 'Fully signed', partial: 'Partly paid', logged: 'Not emailed', queued: 'Waiting for approval', sent: 'Sent' };
 // A document the owner shared by link, or only marked as sent, never reads "Sent": that word means an email went out.
-const statusPill = (s, x) => (s === 'sent' && docFailed(x) ? pill('Email failed', 'bad') : s === 'sent' && x && (x.via === 'link' || x.via === 'none') ? pill(x.via === 'link' ? 'Link shared' : 'Marked sent', TONE.sent || '') : pill(LABEL[s] || s.charAt(0).toUpperCase() + s.slice(1), TONE[s] || ''));
+const statusPill = (s, x) => (x && x.until && propEnded(x) ? pill('Ended ' + fmtD(x.until), 'warn') : s === 'sent' && docFailed(x) ? pill('Email failed', 'bad') : s === 'sent' && x && (x.via === 'link' || x.via === 'none') ? pill(x.via === 'link' ? 'Link shared' : 'Marked sent', TONE.sent || '') : pill(LABEL[s] || s.charAt(0).toUpperCase() + s.slice(1), TONE[s] || ''));
 function dateBlock(ds) {
   if (!ds) return '<div class="dateblock tbd" aria-label="Date not set"><i>Date</i><b>TBD</b></div>';
   const d = pd(ds); return `<div class="dateblock" aria-label="${esc(fmtD(ds))}"><i>${d.toLocaleDateString('en-US', { month: 'short' })}${d.getFullYear() === new Date().getFullYear() ? '' : ' ’' + String(d.getFullYear()).slice(2)}</i><b>${d.getDate()}</b></div>`;
@@ -126,16 +143,32 @@ function win(p, label, amount) {
   $('#toasts').appendChild(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 4200);
   setTimeout(() => { const c = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (c) { c.classList.add('just-won'); setTimeout(() => c.classList.remove('just-won'), 1800); } }, 60);
 }
-function toast(text, tone = '') { const t = document.createElement('div'); t.className = 'toast ' + tone; t.textContent = text; t.setAttribute('role', 'status'); $('#toasts').appendChild(t); setTimeout(() => t.remove(), tone === 'bad' ? 7000 : 3200); }
+// An old "that did not work" must not sit beside good news: anything that works clears it.
+const clearBad = () => document.querySelectorAll('#toasts .toast.bad').forEach(x => x.remove());
+function toast(text, tone = '') { clearBad(); const t = document.createElement('div'); t.className = 'toast ' + tone; t.textContent = text; t.setAttribute('role', 'status'); $('#toasts').appendChild(t); setTimeout(() => t.remove(), tone === 'bad' ? 7000 : 3200); }
 function openModal(title, body, o = {}) {
   const r = $('#modal-root'), fresh = !r.classList.contains('open');   // a window eases in when it opens, not each time it redraws
   r.innerHTML = `<div class="modal ${o.wide ? 'wide' : ''}${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
-  r.classList.add('open'); r.scrollTop = 0;
+  r.classList.add('open'); r.scrollTop = 0; if (fresh) backGuard();
   if (typeof applyWords === 'function') applyWords(r);
   const f = r.querySelector('input:not([type=hidden]):not([type=checkbox]),textarea,select'); if (f && !o.noFocus) try { f.focus({ preventScroll: true }); } catch (e) { }
 }
 function closeModal() { const r = $('#modal-root'); r.classList.remove('open'); r.innerHTML = ''; }
 ACT['modal.close'] = closeModal;
+/* The Back button closes an open window before it leaves the page, the way an app on a phone does. Opening a window adds one step to the
+   browser's history (marked, same address); Back takes that step and the window closes. Closed another way, the spare step is skipped. */
+const BG = { on: !!(history.state && history.state.win), hash: location.hash };
+function backGuard() { try { if (!(history.state && history.state.win)) history.pushState({ win: 1 }, '', location.href); BG.on = true; BG.hash = location.hash; } catch (e) { /* Back works as before */ } }
+window.addEventListener('popstate', () => {
+  const on = !!(history.state && history.state.win), was = BG.on, same = location.hash === BG.hash; BG.on = on; BG.hash = location.hash; if (!was || on || !same) return;
+  if ($('#modal-root') && $('#modal-root').classList.contains('open')) closeModal(); else history.back();
+});
+/* A small "More" menu for the things a page needs now and then. Each row is a button or a line: [label, act, data as text, what it does]. */
+const moreMenu = (id, rows, label = 'More') => { const l = rows.filter(Boolean); return l.length ? `<details class="mnu" id="${id}"><summary class="btn">${esc(label)}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div class="mnu-list">${l.map(([t, act, data, say, bid]) => `<button type="button" data-act="${act}" ${data || ''}${bid ? ` id="${bid}"` : ''}><span>${esc(t)}</span>${say ? `<small>${esc(say)}</small>` : ''}</button>`).join('')}</div></details>` : ''; };
+document.addEventListener('click', e => { document.querySelectorAll('details.mnu[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.mnu-list button')) d.open = false; }); });
+// The list opens under its button and is nudged back in where it would run off the screen.
+document.addEventListener('toggle', e => { const d = e.target; if (!d.matches || !d.matches('details.mnu') || !d.open) return; const l = d.querySelector('.mnu-list'); l.style.transform = ''; const r = l.getBoundingClientRect(), x = r.left < 10 ? 10 - r.left : r.right > innerWidth - 10 ? innerWidth - 10 - r.right : 0; if (x) l.style.transform = `translateX(${Math.round(x)}px)`; }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('details.mnu[open]').forEach(d => { d.open = false; d.querySelector('summary').focus(); }); });
 function confirmModal(title, text, act, data = {}, label = 'Confirm') {
   if (UNDO_ASKED.has(act) && typeof ACT[act] === 'function') return undoable('undo.del', null, () => ACT[act](data));   // removed at once, with Undo, instead of a question
   const d = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ');
@@ -158,7 +191,7 @@ function parseHash() {
   return { route: ROUTES.includes(h) && h !== 'project' && h !== 'call' ? h : (ROUTES.includes(first) ? first : 'dashboard'), id: null };
 }
 // A page outside this person's role (a role the owner made in Settings, Team) opens Home instead.
-const roleStops = to => typeof roleBlocks === 'function' && roleBlocks(sectionOf(to.startsWith('project-') ? 'project' : /^call-/.test(to) ? 'call' : to.replace(/^teamfiles-.*/, 'teamfiles'))[0]);
+const roleStops = to => typeof roleBlocks === 'function' && (to === 'store' ? roleBlocks('money') : roleBlocks(sectionOf(to.startsWith('project-') ? 'project' : /^call-/.test(to) ? 'call' : to.replace(/^teamfiles-.*/, 'teamfiles'))[0]));
 function go(to, opt) {
   if (roleStops(to)) to = 'dashboard';
   if (V.route === 'project' && V.id) (V.tabMem = V.tabMem || {})[V.id] = V.tab;   // so the Back button returns to the tab that was open
@@ -179,7 +212,7 @@ function goBackOr(fallback, tab) { const f = V.cameFrom; V.cameFrom = null; if (
 ACT.go = d => { if ($('#modal-root').classList.contains('open')) closeModal();   // a link inside a window goes to its page, so the window steps out of the way
   const t = d.tab && tabKey(d.tab); if (t) V.tabNext = t; go(d.to); if (t) { V.tab = t; render(); } };
 ACT.tab = d => { V.tab = tabKey(d.tab); render(); };
-window.addEventListener('hashchange', () => { const r = parseHash(); if (roleStops(r.route)) return go('dashboard'); if (r.route !== V.route || r.id !== V.id) { V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio'; if (r.route === 'project') V.tab = (V.tabMem || {})[r.id] || 'overview'; render(); } });
+window.addEventListener('hashchange', () => { const r = parseHash(); if (roleStops(r.route)) return go('dashboard'); if (r.route !== V.route || r.id !== V.id) { if ($('#modal-root').classList.contains('open')) closeModal(); V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio'; if (r.route === 'project') V.tab = (V.tabMem || {})[r.id] || 'overview'; render(); } });
 
 /* ---------- shell ---------- */
 function navCounts() {
@@ -229,6 +262,7 @@ function render() {
   applyLook(S.settings && S.settings.studio && S.settings.studio.look);
   if (typeof ensureStages === 'function' && S.settings && S.settings.stages && ensureStages()) save();
   if (typeof ensureTypes === 'function' && S.settings && S.settings.sessionTypes && ensureTypes()) save();
+  if (typeof ensureFullNames === 'function' && S.settings && ensureFullNames()) save();
   if (typeof ensureKindPages === 'function' && S.settings && ensureKindPages()) save();
   const c = $('#content'); if (!c) return;
   const key = [V.route, V.id, V.tab, V.mode].join('|'); const keep = key === lastKey ? c.scrollTop : 0; lastKey = key;
@@ -255,11 +289,11 @@ function render() {
   $('#nav').innerHTML = navHtml + navMore(navList, sec, counts);
   $('#nav').classList.toggle('short', simple); railDraw();
   // Tabs across a section work the same way: the ones used every day, then "More" for the rest.
-  const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs.length;
+  const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs0 = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs0.length, tabs = subTabs(sec[0], tabs0, counts);
   const noSub = V.route === 'project' || V.route === 'gallery-design' || V.route === 'post-edit' || V.route === 'doc-design' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
   // Setup opens on one page of cards, so its pages show a way back to it and no row of eight tabs.
   const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
-    : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(([r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="${V.route === r ? 'on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${l}${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
+    : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(x => `<a href="#${x.r}" data-act="go" data-to="${x.r}" class="${x.on ? 'on' : ''}" ${x.on ? 'aria-current="page"' : ''}>${x.l}${x.n ? `<span class="count">${x.n}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
   $('#rail-foot').innerHTML = (CAP.storage === 'server' ? '' : `<span>${esc(storageLabel())}</span>`) + (CREDIT.text ? (/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : `<span>${esc(CREDIT.text)}</span>`) : '');
   $('#banners').innerHTML = (typeof auBanner === 'function' ? auBanner() : '') + (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
     + (CAP.storage === 'memory' ? `<div class="banner info">This view cannot store data, so changes disappear when you close it.</div>` : '')
@@ -267,8 +301,10 @@ function render() {
     + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
   let html;
   try { html = (VIEWS[V.route] || VIEWS.dashboard)(); } catch (e) { console.error(e); html = mixedFiles(e) ? `<div class="card">${empty('Finishing an update', 'One moment. This page reloads by itself.')}</div>` : `<div class="card">${empty('This screen hit a problem', e.message)}</div>`; }
-  const top = sub + (typeof pageTip === 'function' && !/<h1>This screen hit/.test(html) ? pageTip(V.route) : '');
+  const top = sub + (noSub ? '' : subViews(sec[0], sec[2])) + (typeof pageTip === 'function' && !/<h1>This screen hit/.test(html) ? pageTip(V.route) : '');
   c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', top) : top + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
+  // Rows that scroll sideways on a phone always show where you are.
+  c.querySelectorAll('.subnav,.subviews,.tabs,.tab-sub,.seg').forEach(r => { const x = r.querySelector('.on'); if (x && r.scrollWidth > r.clientWidth + 4) r.scrollLeft = x.offsetLeft - r.offsetLeft - (r.clientWidth - x.offsetWidth) / 2; });
   const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
   if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
@@ -404,7 +440,7 @@ const RT_DOC = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], 
 const RT_MINI = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['blk', 'Heading', 'Small heading', 'h3'], ['list', '&bull; List', 'Bulleted list']];
 // Details that fill in by themselves ("smart fields") show in an editor as a named chip, never as {{code}}. The saved text still
 // holds the code, so nothing about sending changes: mfHtml draws the chips, rtText writes the code back.
-const MF_NAME = { 'client.firstName': "Client's first name", 'client.lastName': "Client's last name", 'partner.lastName': "Partner's last name", 'client.address': 'Mailing address', 'client.email': "Client's email", 'client.phone': "Client's phone", 'delivery.date': 'Next delivery date', 'appt.name': 'Name of their booking', 'appt.when': 'When their booking is', 'appt.where': 'Where their booking is', 'appt.change': 'Link to change the booking', 'send.link': 'The link being sent', 'file.words': 'Words that match the file', 'file.link': 'The file being sent', 'sample.work': 'Links to your work', 'client.name': "Client's full name", 'partner.firstName': "Partner's first name", 'partner.name': "Partner's full name", 'partner.email': "Partner's email", 'client.names': 'Both names', 'event.date': 'Event date', 'event.venue': 'Location', 'date.check': 'Is the date open', 'studio.name': 'Your studio name', 'studio.owner': 'Your name', 'studio.email': 'Your email', 'studio.phone': 'Your phone', 'package.name': 'Package name', 'package.price': 'Package price', 'package.details': 'What the package includes', 'package.addons': 'Add-ons and extras', 'invoice.items': 'Every line on the invoice', 'invoice.total': 'Invoice total', 'invoice.balance': 'Balance left', 'invoice.nextDue': 'Next payment date', 'invoice.nextAmount': 'Next payment amount', 'payment.schedule': 'Payment schedule', 'portal.link': 'Their private link', 'scheduler.link': 'Your booking link', today: "Today's date" };
+const MF_NAME = { 'client.fullNames': 'Full names of both clients', 'client.firstName': "Client's first name", 'client.lastName': "Client's last name", 'partner.lastName': "Partner's last name", 'client.address': 'Mailing address', 'client.email': "Client's email", 'client.phone': "Client's phone", 'delivery.date': 'Next delivery date', 'appt.name': 'Name of their booking', 'appt.when': 'When their booking is', 'appt.where': 'Where their booking is', 'appt.change': 'Link to change the booking', 'send.link': 'The link being sent', 'file.words': 'Words that match the file', 'file.link': 'The file being sent', 'sample.work': 'Links to your work', 'client.name': "Client's full name", 'partner.firstName': "Partner's first name", 'partner.name': "Partner's full name", 'partner.email': "Partner's email", 'client.names': 'Both names', 'event.date': 'Event date', 'event.venue': 'Location', 'date.check': 'Is the date open', 'studio.name': 'Your studio name', 'studio.owner': 'Your name', 'studio.email': 'Your email', 'studio.phone': 'Your phone', 'package.name': 'Package name', 'package.price': 'Package price', 'package.details': 'What the package includes', 'package.addons': 'Add-ons and extras', 'invoice.items': 'Every line on the invoice', 'invoice.total': 'Invoice total', 'invoice.balance': 'Balance left', 'invoice.nextDue': 'Next payment date', 'invoice.nextAmount': 'Next payment amount', 'payment.schedule': 'Payment schedule', 'portal.link': 'Their private link', 'scheduler.link': 'Your booking link', today: "Today's date" };
 // Text with smart fields shown as their plain names, never as {{codes}}: for anywhere a step or template is only being read.
 const dynName = k => { let m = /^event\.(before|after)\.(\d+)\.(days|weeks|months)$/.exec(k); if (m) return `${m[2]} ${m[2] === '1' ? m[3].slice(0, -1) : m[3]} ${m[1]} the event`; m = /^(?:payment\.(\d+|final)|(retainer))\.(amount|due|percent|name)$/.exec(k); if (m) return `${m[2] ? 'Retainer' : m[1] === 'final' ? 'Final payment' : 'Payment ' + m[1]} ${{ amount: 'amount', due: 'due date', percent: 'percent', name: 'name' }[m[3]]}`; if (/^sign\.here/.test(k)) return k === 'sign.here' ? 'Sign here: everyone' : k === 'sign.here.client' ? 'Sign here: main client' : 'Sign here: partner'; m = /^sign\.(\w+)$/.exec(k); if (m) return (typeof SIGN_NAME === 'object' && SIGN_NAME[m[1]]) || ''; m = /^my\.(\w+)$/.exec(k); if (m) { const has = x => (x.blanks || []).find(y => y.id === m[1]), b = (typeof BLK === 'object' && BLK.find(y => y.id === m[1])) || S.contractTpls.map(has).find(Boolean) || S.contracts.map(has).find(Boolean); return b ? b.name || 'Blank' : ''; } return ''; };
 const mfName = k => MF_NAME[k] || dynName(k) || (/^field\./.test(k) ? (ownFields().find(f => 'field.' + f.id === k) || {}).label : '') || '';

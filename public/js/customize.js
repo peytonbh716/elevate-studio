@@ -6,7 +6,7 @@ const czGet = () => (S && S.settings && S.settings.custom) || {};
 const czEdit = () => (S.settings.custom = S.settings.custom || {});
 const czFields = on => (czGet().fields || []).filter(f => !on || f.on === on);
 // The short menu: these sections show first and the rest fold under "More". Off, every section shows.
-const NAV_CORE = ['home', 'pipeline', 'calendar', 'messages', 'money'], TAB_MORE = { pipeline: ['contacts', 'documents', 'client-view'], messages: ['texts', 'instagram', 'list'], money: ['cashflow', 'ads', 'store'] };
+const NAV_CORE = ['home', 'pipeline', 'calendar', 'messages', 'money'], TAB_MORE = { messages: ['texts', 'instagram', 'list'], money: ['cashflow', 'ads'] };
 const simpleOn = () => czGet().simple === true;   // the full menu is the standard; the short menu is a choice on the Customize page
 // Pages that only do something once a tool is connected stay out of the way until it is.
 const linked = k => typeof ME !== 'undefined' && ME && ME.config && !!ME.config[k];
@@ -40,7 +40,9 @@ const czOrder = (list, order) => list.slice().sort((a, b) => { const i = (order 
 /* ---------- what the rest of the app asks ---------- */
 function navNow(all) {
   const c = czGet().nav || {}, hid = c.hidden || {}, lab = c.labels || {};
-  return czOrder(NAV, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]) && !(x[0] === 'editplan' && (S.settings.studio || {}).kind === 'other' && !S.settings.planner && V.route !== 'editplan'))).map(x => [x[0], lab[x[0]] || x[1]])])
+  // The store sits beside Galleries. Where Galleries is switched off or out of this person's reach, it stays under Numbers. It holds money, so it needs that page.
+  const apart = typeof V !== 'undefined' && (hid['s:delivery'] || roleBlocks('delivery')) && !roleBlocks('money'), nav = NAV.map(g => (g[2].some(x => x[0] === 'store') && (apart || roleBlocks('money')) ? [g[0], g[1], g[2].filter(x => x[0] !== 'store')] : apart && g[0] === 'money' && !all ? [g[0], g[1], g[2].concat([['store', 'Store']])] : g));
+  return czOrder(nav, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]) && !(x[0] === 'editplan' && (S.settings.studio || {}).kind === 'other' && !S.settings.planner && V.route !== 'editplan'))).map(x => [x[0], lab[x[0]] || x[1]])])
     .filter(s => all || (s[2].length && (!hid['s:' + s[0]] || NAV_LOCK.includes('s:' + s[0]))))
     .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
 }
