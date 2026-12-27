@@ -580,7 +580,7 @@ export function mountSite(app, d) {
   // worker has stopped serving the CRM on that address. No `codeAt` means the box stays on.
   const gates = new Map(), isHome = h => !h || h === 'localhost' || h === '127.0.0.1' || /(^|\.)workers\.dev$/.test(h);
   d.gate.fn = async (req, res, next) => { try { const host = hostOf(req), p = req.path; if (isHome(host)) return next();
-      if (p === '/healthz' || p.startsWith('/api/public/') || p.startsWith('/f/') || p.startsWith('/blog/') || p.startsWith('/d/') || p === '/embed.js' || /^\/(js|css|site-demo)\//.test(p) || /^\/icon[\w.-]*$/.test(p)) return next();   // these work the same on every address, so nothing is looked up for them
+      if (p === '/healthz' || p.startsWith('/api/public/') || p.startsWith('/f/') || p.startsWith('/g/') || p.startsWith('/blog/') || p.startsWith('/d/') || p === '/embed.js' || /^\/(js|css|site-demo)\//.test(p) || /^\/icon[\w.-]*$/.test(p)) return next();   // these work the same on every address, so nothing is looked up for them
       await d.init(); let c = gates.get(host);
       if (!c || Date.now() - c.at > 30000) { const row = (await q('select studio_id, home, site from site_domains where host=$1', [host]))[0]; let files = null, dd0 = null; if (row) { dd0 = await data(row.studio_id, 'https://' + host, false, row.site); files = dd0 && dd0.site && dd0.site.on ? codeOf(dd0.site) : null; } c = { at: Date.now(), files, home: (row && row.home) || '', since: files ? Number(dd0.site.codeAt) || Infinity : 0 }; if (gates.size > 300) gates.clear(); gates.set(host, c); }
       if (!c.files) return next(); const read = req.method === 'GET' || req.method === 'HEAD', own = Date.now() - c.since > 45000;

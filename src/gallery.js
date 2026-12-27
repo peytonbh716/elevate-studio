@@ -82,14 +82,20 @@ export function bothStores(big, small) {
 }
 
 export function mountGalleries(app, d) {
-  const { q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, bucket, tokenOk, studioOfToken, projectOk, studioFace, galleryPage, sendLink, selection, proofed, shop } = d;
+  const { q, auth, owner, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, bucket, tokenOk, studioOfToken, projectOk, studioFace, galleryPage, sendLink, selection, proofed, shop } = d;
   const need = () => { const b = bucket(); if (!b) throw new HttpError(400, 'Photo storage is not ready.'); return b; };
   const now = () => new Date().toISOString();
   const key = (sid, gid, item, v) => `${sid}/${gid}/${item}/${v}`;
   const passHash = (sid, gid, pw) => crypto.createHash('sha256').update(sid + '|' + gid + '|' + pw).digest('hex');
   const dlKey = g => crypto.createHmac('sha256', g.pin_hash + '|' + g.token).update('download').digest('hex').slice(0, 40), pinOk = (req, g) => !g.pin_hash || String(req.query.d || '') === dlKey(g);
-  // Links use the studio's own domain once it has been checked and found connected.
-  const home = async (sid, base) => { const h = (await q('select host from site_domains where studio_id=$1 and live=1 order by site', [sid]).catch(() => []))[0]; return h ? 'https://' + h.host : base; };
+  /* Where gallery links live. A gallery opens on every address that leads to this CRM, so no domain of its own is needed: it is /g/... on the CRM's
+     address or on one of the studio's website domains. The owner picks which one links are written with (meta galhome:<studio>): 'crm', or a website
+     domain. Nothing picked, or a domain that is no longer connected: the first connected website domain, then the CRM's address. */
+  const homes = async sid => (await q('select host, site from site_domains where studio_id=$1 and live=1 order by site', [sid]).catch(() => [])).map(r => ({ host: r.host, site: r.site || '' }));
+  const picked = async sid => ((await q('select val from meta where key=$1', ['galhome:' + sid]))[0] || {}).val || '';
+  const home = async (sid, base) => { const l = await homes(sid); if (!l.length) return base; const p = await picked(sid); if (p === 'crm') return base; return 'https://' + (l.find(h => h.host === p) || l[0]).host; };
+  app.get('/api/gallery/home', auth, owner, wrap(async (req, res) => { const sid = req.user.studio_id, crm = baseUrl(req), l = (await homes(sid)).filter(h => 'https://' + h.host !== crm), now = await home(sid, crm); res.json({ crm, now: now === crm ? 'crm' : now.slice(8), domains: l }); }));
+  app.post('/api/gallery/home', auth, owner, sameSite, wrap(async (req, res) => { const sid = req.user.studio_id, to = String((req.body || {}).to || ''); if (to !== 'crm' && !(await homes(sid)).some(h => h.host === to)) throw new HttpError(400, 'That domain is not connected yet.'); await q('insert into meta(key, val) values($1,$2) on conflict (key) do update set val = excluded.val', ['galhome:' + sid, to]); res.json({ ok: true, base: await home(sid, baseUrl(req)) }); }));
   const unlockKey = g => crypto.createHmac('sha256', g.pass_hash + '|' + g.token).update('gallery').digest('hex').slice(0, 40);
   const sections = g => { try { const s = JSON.parse(g.sections || '[]'); return Array.isArray(s) ? s.filter(x => x && idOk(x.id)).map(x => ({ id: x.id, name: cut(x.name, 60) })).slice(0, 30) : []; } catch (e) { return []; } };
   // A login limited to its own leads reaches only the galleries of those leads (d.seeSet gives their ids, or null for everyone else).
@@ -204,7 +210,7 @@ export function mountGalleries(app, d) {
   // Email the client their link, through the same queue as every other client email.
   app.post('/api/galleries/:id/send', auth, staff, sameSite, limit('gsend', 30, 36e5), wrap(async (req, res) => {
     const g = await mine(req, req.params.id); if (!g.live) throw new HttpError(400, 'Turn the gallery on first.');
-    const out = await sendLink(g.studio_id, baseUrl(req), { projectId: g.project_id, name: g.name, url: `${baseUrl(req)}/g/${g.token}`, password: !!g.pass_hash, expires: g.expires });
+    const out = await sendLink(g.studio_id, baseUrl(req), { projectId: g.project_id, name: g.name, url: `${await home(g.studio_id, baseUrl(req))}/g/${g.token}`, password: !!g.pass_hash, expires: g.expires });
     if (out !== true) throw new HttpError(400, typeof out === 'string' ? out : 'That project has no client email.'); res.json({ ok: true });
   }));
 

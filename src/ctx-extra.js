@@ -9,11 +9,11 @@ function projectByToken(token) { return token && S.projects.find(p => p.portalTo
 function payerByToken(token) { const t = str(token, 200); if (t.length < 24) return null; for (const p of S.projects) { if (p.status !== 'active') continue; const py = (p.payers || []).find(x => x.token && x.token === t); if (py) return { p, py }; } return null; }
 function payerSlice(x, cfg) {
   const { p, py } = x, out = {}; KEYS.forEach(k => out[k] = []);
-  out.settings = publicSettings(cfg); out.settings.payerView = py.name; out.settings.availability = Object.assign({}, out.settings.availability, { portalBook: false });
+  out.settings = publicSettings(cfg); out.settings.payerView = py.name; out.settings.payerId = py.id; out.settings.availability = Object.assign({}, out.settings.availability, { portalBook: false });
   out.contacts = [{ id: 'payer', name: py.name, partnerName: '', email: py.email, phone: '', tags: [], notes: '' }];
   out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, autopay: null, timeline: [], deliverables: [] }];
-  out.contracts = S.contracts.filter(c => c.projectId === p.id && c.payerId === py.id && c.status !== 'draft').map(c => Object.assign({}, c, { body: '' }));
-  out.invoices = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'); docStylesFor(out, out.contracts);
+  out.contracts = S.contracts.filter(c => c.projectId === p.id && (c.payerId === py.id || c.otherId === py.id) && c.status !== 'draft').map(c => Object.assign({}, c, { body: '', audit: c.payerId === py.id ? c.audit : [], parentId: '' }));
+  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'); docStylesFor(out, out.contracts);
   return out;
 }
 /* Someone chose a collection in a shared pricing guide. They become a lead (or the lead they already are), and a draft proposal waits for the studio.
@@ -36,7 +36,7 @@ function guidePick(a) {
 function docStylesFor(out, docs) { const m = {}; docs.forEach(d => { const x = docDesignOf(d); if (x) m[x.id] = docStyle(x); }); if (Object.keys(m).length) out.settings.docStyles = m; }
 function docPageFor(a) {
   const p = projectByToken(a.t), py = p ? null : payerByToken(a.t), pid = p ? p.id : py ? py.p.id : ''; if (!pid) return null;
-  const doc = a.kind === 'proposal' && p ? S.proposals.find(x => x.id === a.id && x.projectId === pid && x.status !== 'draft') : a.kind === 'contract' ? S.contracts.find(x => x.id === a.id && x.projectId === pid && x.status !== 'draft' && (p ? !x.payerId : x.payerId === py.py.id)) : null, x = docDesignOf(doc); if (!x) return null;
+  const doc = a.kind === 'proposal' && p ? S.proposals.find(x => x.id === a.id && x.projectId === pid && x.status !== 'draft' && x.status !== 'closed') : a.kind === 'contract' ? S.contracts.find(x => x.id === a.id && x.projectId === pid && x.status !== 'draft' && (p ? !x.payerId : x.payerId === py.py.id || x.otherId === py.py.id)) : null, x = docDesignOf(doc); if (!x) return null;
   return { site: x.live || x.site, fonts: myFonts(), name: S.settings.studio.name, title: doc.title, ctx: docCtx(a.kind, doc) };
 }
 // A pricing guide or brochure with its link turned on. The link opens that one design and nothing else.
@@ -61,7 +61,7 @@ function busyDays() { return S.settings.availability.blockEventDays ? S.projects
 function portalSlice(token, cfg) {
   const p = projectByToken(token); if (!p) { const x = payerByToken(token); return x ? payerSlice(x, cfg) : null; }
   const c = contactOf(p), pid = p.id, out = {}; KEYS.forEach(k => out[k] = []);
-  const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft');
+  const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft' && x.status !== 'closed');
   const pk = new Set(proposals.flatMap(x => x.packageIds).concat(p.packageId || [])), ad = new Set(proposals.flatMap(x => x.addonIds));
   const sends = S.formSends.filter(x => x.projectId === pid), fids = new Set(sends.map(x => x.formId));
   out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p);
@@ -175,7 +175,7 @@ function siteData(draft, which) {
   const box = siteBoxOf(which); if (!box) return null; const home = typeof STUDIO_SLUG === 'string' ? STUDIO_SLUG : '';
   const tags = draft ? null : pubTags(), st = S.settings.studio, s = (draft && box.siteDraft) || box.site || {}, c = s.contact || {}, f = S.forms.find(x => x.id === c.formId && x.token) || S.forms.find(x => x.token && x.kind !== 'questionnaire') || null;
   return { tags, id: which ? box.id : '', at: which ? home + '--' + box.slug : home, name: (which && box.showAs) || st.name, owner: st.owner, fonts: myFonts(), email: c.showEmail ? st.email || '' : '', slug: typeof STUDIO_SLUG === 'string' ? STUDIO_SLUG : '', site: s,
-    packages: s.showPackages === false ? [] : S.packages.slice(0, 6).map(p => ({ name: p.name, desc: p.desc, price: s.showPrices && p.price ? money(p.price) : '' })),
+    packages: s.showPackages === false ? [] : S.packages.slice(0, 6).map(p => ({ name: p.name, desc: pkgFlat(p), price: s.showPrices && p.price ? money(p.price) : '' })),
     forms: S.forms.filter(x => x.token && x.kind !== 'questionnaire').slice(0, 60).map(x => ({ id: x.id, name: x.name, token: x.token })), formToken: c.form === false || !f ? '' : f.token, booking: !!c.booking && (S.settings.sessionTypes || []).some(t => !t.off) };
 }
 /* Agreements with people the studio hires (associates, second shooters, editors). They are not client contracts: they belong to
@@ -279,8 +279,8 @@ function galleryProof(d) {
 function formBooking(f) {
   const b = f.booking || {}; if (!['after', 'gate', 'middle'].includes(b.when)) return null;
   const nameId = (f.fields.find(x => x.map === 'contact.name') || {}).id || '', emailId = (f.fields.find(x => x.map === 'contact.email') || f.fields.find(x => x.type === 'email') || {}).id || '';
-  if (b.with === 'elevate') { const t = S.settings.sessionTypes.find(x => x.id === b.typeId && !x.off); return t && typeof STUDIO_SLUG === 'string' ? { when: b.when, with: 'elevate', slug: STUDIO_SLUG, type: t.slug || '', nameId, emailId } : null; }
-  const url = calLinkOk(b.url) ? b.url : calBooking(); return url ? { when: b.when, with: 'calendly', url, nameId, emailId } : null;
+  if (b.with === 'elevate') { const t = S.settings.sessionTypes.find(x => x.id === b.typeId && !x.off); return t && typeof STUDIO_SLUG === 'string' ? { when: b.when, show: b.show === 'over' ? 'over' : '', with: 'elevate', slug: STUDIO_SLUG, type: t.slug || '', nameId, emailId } : null; }
+  const url = calLinkOk(b.url) ? b.url : calBooking(); return url ? { when: b.when, show: b.show === 'over' ? 'over' : '', with: 'calendly', url, nameId, emailId } : null;
 }
 /* What a visitor's browser needs to draw a form. "map" (where answers are copied to) stays on the server. */
 /* Google tag and Meta Pixel. Only the page address and the word "visit" or "lead" are sent, as a tiny picture request: no Google or Meta
@@ -304,8 +304,8 @@ function publicFormView(token) {
 function portalOp(token, op, meta, cfg) {
   let p = projectByToken(token), payer = null;
   // A payer's link may open and sign their own agreement and pay an invoice. Everything else on a project is the couple's.
-  if (!p) { const x = payerByToken(token); if (!x) return 'This link is no longer active.'; p = x.p; payer = x.py; if (!['viewed', 'sign', 'payTest', 'saidPaid'].includes(op.op) || (op.op === 'viewed' && op.kind === 'proposal')) return 'That is not available on this link.'; }
-  const mine = (list, id) => list.find(x => x.id === id && x.projectId === p.id && (list !== S.contracts || (payer ? x.payerId === payer.id : !x.payerId)));
+  if (!p) { const x = payerByToken(token); if (!x) return 'This link is no longer active.'; p = x.p; payer = x.py; if (!['viewed', 'sign', 'payTest', 'saidPaid'].includes(op.op) || (payer.only && ['payTest', 'saidPaid'].includes(op.op)) || (op.op === 'viewed' && op.kind === 'proposal')) return 'That is not available on this link.'; }
+  const mine = (list, id) => list.find(x => x.id === id && x.projectId === p.id && (list !== S.contracts || (payer ? x.payerId === payer.id || x.otherId === payer.id : !x.payerId)));
   if (op.op === 'viewed') {
     const now = nowISO();
     if (op.kind === 'proposal') { const pr = mine(S.proposals, op.id); if (pr && !pr.viewedAt && pr.status !== 'draft') { pr.viewedAt = now; if (pr.status === 'sent') pr.status = 'viewed'; log(p, 'proposal', 'Client opened the proposal'); } }
@@ -314,7 +314,7 @@ function portalOp(token, op, meta, cfg) {
     return '';
   }
   if (op.op === 'select') {
-    const pr = mine(S.proposals, op.id); if (!pr || pr.status === 'draft') return 'This proposal is not available.';
+    const pr = mine(S.proposals, op.id); if (!pr || pr.status === 'draft' || pr.status === 'closed') return 'This proposal is not available.';
     if (!pr.packageIds.includes(op.packageId)) return 'That package is not part of this proposal.';
     const addons = (Array.isArray(op.addonIds) ? op.addonIds : []).filter(id => pr.addonIds.includes(id));
     const oldC = S.contracts.find(c => c.id === pr.contractId), oldI = S.invoices.find(i => i.id === pr.invoiceId);
@@ -323,7 +323,7 @@ function portalOp(token, op, meta, cfg) {
     selectProposal(pr, op.packageId, addons, { planId: str(op.planId, 40) }); return '';
   }
   // A final proposal with no contract to sign: saying yes to the invoice is what makes it real.
-  if (op.op === 'accept') { const pr = mine(S.proposals, op.id); if (!pr || pr.status === 'draft' || !pr.final) return 'This proposal is not available.'; if (pr.contractId) return 'Sign the agreement first.'; acceptProposal(pr); return ''; }
+  if (op.op === 'accept') { const pr = mine(S.proposals, op.id); if (!pr || pr.status === 'draft' || pr.status === 'closed' || !pr.final) return 'This proposal is not available.'; if (pr.contractId) return 'Sign the agreement first.'; acceptProposal(pr); return ''; }
   if (op.op === 'sign') {
     const c = mine(S.contracts, op.id), NEW = 'The agreement changed while you had it open. This is the new one. Please read it and sign again.'; if (!c) return NEW;
     if (c.status !== 'sent') return c.clientSig ? '' : NEW; if (op.at && c.sentAt && op.at !== c.sentAt) return NEW;
@@ -334,10 +334,13 @@ function portalOp(token, op, meta, cfg) {
       strokes = sig.strokes.map(s => (Array.isArray(s) ? s : []).slice(0, 1500).map(pt => [Math.max(0, Math.min(600, Math.round(Number(pt && pt[0]) || 0))), Math.max(0, Math.min(150, Math.round(Number(pt && pt[1]) || 0)))])).filter(s => s.length);
       if (strokes.reduce((n, s) => n + s.length, 0) < 8) return 'Draw your signature in the box first.';
     }
-    const g0 = (signersOf(c) || []).find(s => s.id === str(sig.signerId, 40) && !s.sig) || (signersOf(c) || []).find(s => !s.sig) || {}, need = spotsFor(c, g0.id), got = Array.isArray(sig.spots) ? sig.spots.map(Number) : []; if (need.some(i => !got.includes(i))) return 'Some places inside the agreement still need your signature.';
+    { const h = blankHoles(c); if (h.length) return `This cannot be signed yet. ${endDot(S.settings.studio.name)} still has to fill in: ${h.join(', ')}. Send them a message.`; }
+    // Someone with a link of their own signs only there, and nobody else signs for them.
+    const all = signersOf(c) || [], can = all.filter(s => !s.sig && (payer && c.otherId === payer.id ? s.py === payer.id : !s.py)), g0 = can.find(s => s.id === str(sig.signerId, 40)) || (sig.signerId && all.length ? null : can[0]) || null; if (all.length && !g0) return all.some(s => s.id === str(sig.signerId, 40) && s.sig) ? '' : 'That person signs on their own link.';
+    const need = spotsFor(c, (g0 || {}).id), got = Array.isArray(sig.spots) ? sig.spots.map(Number) : []; if (need.some(i => !got.includes(i))) return 'Some places inside the agreement still need your signature.';
     // The blanks this person may fill in, checked here: only the ones on this agreement, and none that is required left empty.
-    const fills = {}, first1 = !(signersOf(c) || []).some(s => s.sig); if (first1) { for (const b of usedBlanks(c).filter(blankOpen)) { const v = blankVal((op.fills || {})[b.id] != null ? op.fills[b.id] : (c.vals || {})[b.id]); if (b.req && !v) return 'Please fill in: ' + b.name; fills[b.id] = v; } }
-    signContract(c, { name, mode: strokes ? 'drawn' : 'typed', strokes, signerId: g0.id || '', spots: need }, { agent: meta.agent, ip: meta.ip, fills }); return '';
+    const fills = {}; for (const b of blanksFor(c, g0)) { const v = blankVal((op.fills || {})[b.id] != null ? op.fills[b.id] : (c.vals || {})[b.id]); if (b.req && !v) return 'Please fill in: ' + b.name; fills[b.id] = v; }
+    signContract(c, { name, mode: strokes ? 'drawn' : 'typed', strokes, signerId: (g0 || {}).id || '', spots: need }, { agent: meta.agent, ip: meta.ip, fills }); return '';
   }
   if (op.op === 'payTest') {
     if (cfg.stripe || cfg.paypal || cfg.square || !cfg.test) return 'Test payments are turned off.';
@@ -369,7 +372,7 @@ function bookPlan(d) {
   const type = typesOpen().find(t => t.id === d.typeId); if (!type) return { error: 'That is not open for booking right now.' };
   const date = str(d.date, 10), slot = Number(d.slot); if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !slotsFor(type, date).includes(slot)) return { error: 'That time was just taken. Please pick another.' };
   const kind = type.kind || 'one', host = kind === 'one' ? pickHost(type, date, slot) : HOST_ME, start = new Date(`${date}T${hmStr(slot)}`);
-  return { host, zoom: !!(type.zoom || type.meet) && kind === 'one', meet: !!type.meet, zoomOn: type.meet ? hostMeetOn(host) : hostZoomOn(host), topic: `${type.name}: ${str(d.name, 120)}`, start: start.toISOString().slice(0, 19) + 'Z', duration: Number(type.duration) || 30 };
+  const by = typeZoom(type) || host; return { host, by, zoom: !!(type.zoom || type.meet) && kind === 'one', meet: !!type.meet, zoomOn: type.meet ? hostMeetOn(host) : zoomReady(by), topic: `${type.name}: ${str(d.name, 120)}`, start: start.toISOString().slice(0, 19) + 'Z', duration: Number(type.duration) || 30 };
 }
 function bookOp(d) {
   const type = typesOpen().find(t => t.id === d.typeId); if (!type) return 'That is not open for booking right now.';
@@ -379,7 +382,7 @@ function bookOp(d) {
   const name = str(d.name, 120), email = str(d.email, 200); if (!d.projectId && (name.length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) return 'Enter your name and a valid email.';
   const answers = Array.isArray(d.answers) ? d.answers.slice(0, 8).map(x => str(x, 1000)) : [], tracking = {};
   if (d.tracking && typeof d.tracking === 'object') Object.keys(d.tracking).slice(0, 30).forEach(k => { if (TRACK_KEYS.test(k) && d.tracking[k]) tracking[k] = str(d.tracking[k], 300); });
-  const zoom = d.zoom && (d.zoom.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(d.zoom.url || '') ? { url: str(d.zoom.url, 600), id: str(d.zoom.id, 40), meet: !!d.zoom.meet } : null;
+  const zoom = d.zoom && (d.zoom.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(d.zoom.url || '') ? { url: str(d.zoom.url, 600), id: str(d.zoom.id, 40), meet: !!d.zoom.meet, by: str(d.zoom.by, 40) } : null;
   bookAppt(type, date, slot, { name, email, notes: str(d.notes, 2000), projectId: d.projectId || '', answers, tracking, hostId }, { zoom, zoomNote: zoom ? '' : str(d.zoomNote, 160) }); return '';
 }
 /* Zoom meetings that no longer match their booking: the booking was cancelled (delete the meeting) or moved (change its time). */
@@ -391,17 +394,17 @@ function zoomTodo() {
   const utc = x => new Date(x).toISOString().slice(0, 19) + 'Z', mins = a => Math.max(5, Math.round((new Date(a.end) - new Date(a.start)) / 6e4)), out = [];
   S.appts.forEach(a => {
     if (out.length >= 5) return;
-    if (a.zoomId) { if ((a.status === 'cancelled' && !a.zoomGone) || (a.status === 'confirmed' && a.zoomAt !== a.start)) out.push({ id: a.id, zoomId: a.zoomId, host: apptHost(a), gone: a.status === 'cancelled', topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) }); return; }
+    if (a.zoomId) { if ((a.status === 'cancelled' && !a.zoomGone) || (a.status === 'confirmed' && a.zoomAt !== a.start)) out.push({ id: a.id, zoomId: a.zoomId, host: a.zoomBy || apptHost(a), gone: a.status === 'cancelled', topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) }); return; }
     // Booked from the client portal or inside the CRM, where no meeting was made at the time: make one now.
     const t = a.status === 'confirmed' && !a.ext && !a.zoomNote && !a.meet && a.end.slice(0, 10) >= today() && S.settings.sessionTypes.find(x => x.id === a.typeId);
-    if (t && (t.zoom || t.meet) && (t.kind || 'one') === 'one') out.push({ id: a.id, make: true, meet: !!t.meet, host: apptHost(a), on: t.meet ? hostMeetOn(apptHost(a)) : hostZoomOn(apptHost(a)), topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) });
+    if (t && (t.zoom || t.meet) && (t.kind || 'one') === 'one') out.push({ id: a.id, make: true, meet: !!t.meet, host: typeZoom(t) || apptHost(a), on: t.meet ? hostMeetOn(apptHost(a)) : zoomReady(typeZoom(t) || apptHost(a)), topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) });
   });
   return out;
 }
 function zoomDone(list) {
   (list || []).forEach(x => { const a = S.appts.find(y => y.id === x.id); if (!a) return;
     if (x.note) { a.zoomNote = str(x.note, 160); return; }
-    if (x.made) { if (!(x.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(x.url || '')) return; a.location = str(x.url, 600); if (x.meet) a.meet = true; else { a.zoomId = str(x.zoomId, 40); a.zoomAt = a.start; } const p = a.projectId && proj(a.projectId); if (p) apptEmail(p, a, 'appt'); return; }   // the client gets the confirmation again, now with the link
+    if (x.made) { if (!(x.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(x.url || '')) return; a.location = str(x.url, 600); if (x.meet) a.meet = true; else { a.zoomId = str(x.zoomId, 40); a.zoomAt = a.start; if (x.by) a.zoomBy = str(x.by, 40); } const p = a.projectId && proj(a.projectId); if (p) apptEmail(p, a, 'appt'); return; }   // the client gets the confirmation again, now with the link
     if (x.gone) a.zoomGone = true; else a.zoomAt = a.start; });
   return true;
 }
@@ -437,6 +440,14 @@ function gcalDone(d) {
 }
 /* Busy times read from one host's own calendar. */
 function setHostExternal(d) { const h = (S.settings.hosts || []).find(x => x.id === d.id); if (!h) return 0; const list = d.keep ? (h.external || []) : (d.list || []); if (JSON.stringify(h.external || []) !== JSON.stringify(list)) h.external = list; if (h.cal !== !!d.on) h.cal = !!d.on; if ((h.calNote || '') !== (d.note || '')) h.calNote = d.note || ''; return list.length; }
+/* More than one account of the same app (two Zoom accounts, say). Each extra one is a sign-in of its own at Composio, under a short id kept here with
+   the name the owner gave it. '' or 'me' is the first one; a host's id (h...) is that host's own. */
+function addAppAcct(a) { const l = S.settings.appAccts = S.settings.appAccts || []; if (l.length >= 20) return null; const y = { id: a.id, app: str(a.app, 80), name: str(a.name, 40) }; l.push(y); return y; }
+function dropAppAcct(id) { S.settings.appAccts = (S.settings.appAccts || []).filter(y => y.id !== id); S.settings.sessionTypes.forEach(t => { if (t.zoomAcct === id) delete t.zoomAcct; }); return true; }
+const appAcctsNow = () => ({ extra: S.settings.appAccts || [], main: S.settings.appMain || {}, hosts: (S.settings.hosts || []).map(h => ({ id: h.id, name: h.name })) });
+// The Zoom account an event type uses: the one picked for it, or the host's own.
+const typeZoom = t => { const id = t && t.zoom && !t.meet ? str(t.zoomAcct, 40) : ''; return !id ? '' : id === HOST_ME || hostById(id) || (S.settings.appAccts || []).some(y => y.id === id && y.app === 'zoom') ? id : ''; };
+const zoomReady = id => (/^a/.test(id) ? true : hostZoomOn(id));
 function hostIds() { return (S.settings.hosts || []).map(h => h.id); }
 /* A client using the link from their confirmation email: move the booking to another open time, or cancel it. */
 function bookChange(d) {
@@ -503,13 +514,13 @@ function apiLead(d) {
 /* Payment lookups used by the card checkout. Amounts always come from here, never from the visitor. */
 const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayMust && i.status !== 'draft' && i.schedule.some(x => !x.paidAt));
 function payable(token, invoiceId, partId) {
-  const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p) return null;
+  const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
   const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null;
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   if (x) part.payBy = x.py.name; else delete part.payBy;
-  if (x) return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true };
-  return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken, must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
+  if (x) return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true, acct: str(p.stripeAcct, 40) };
+  return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
 }
 /* A tip is the one amount a client chooses. The server sets the limits (whole cents, $1 to $5,000, tips switched on and
    offered at this moment: tipNow in engine.js) and what is written down later is an amount Stripe says it collected, never a number from the page. */
@@ -520,7 +531,7 @@ function tipable(token, cents, invoiceId, partId) {
   const inv = invoiceId ? S.invoices.find(x => x.id === invoiceId && x.projectId === p.id) : null, part = inv ? inv.schedule.find(x => x.id === partId && !x.paidAt) : null;
   // Beside a payment, or on its own. Someone whose card is charged automatically can add one on its own whenever a payment is.
   if (!(part ? tipNow(p, inv, part) || tipNow(p) : tipNow(p) || (p.autopay && p.autopay.on && S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && i.schedule.some(x => !x.paidAt && i.schedule.find(y => !y.paidAt) === x && tipNow(p, i, x)))))) return null;
-  return { projectId: p.id, amount: n, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: tip`, email: contactOf(p).email };
+  return { projectId: p.id, amount: n, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: tip`, email: contactOf(p).email, acct: str(p.stripeAcct, 40) };
 }
 function tipPaid(projectId, cents, ref) {
   const p = proj(projectId), n = Number(cents), r = str(ref, 80); if (!p || !r || !Number.isInteger(n) || n < TIP_MIN || n > TIP_MAX) return 'ignored';
@@ -746,7 +757,7 @@ const TX_STOP = /^(stop|stopall|unsubscribe|cancel|end|quit|help|info|start|unst
 // What is true about one client, in plain lines. Only this project: never another client, a note to self, or a cost.
 function clientFacts(p) {
   const c = contactOf(p), k = pkg(p.packageId), up = S.appts.filter(a => a.projectId === p.id && a.status !== 'cancelled' && a.start >= remindLimit(0)).sort((a, z) => a.start.localeCompare(z.start)).slice(0, 5), inv = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'), pays = inv.flatMap(i => (i.schedule || []).map(y => ({ label: y.label, amount: money(y.amount), due: y.due ? fmtLong(y.due) : 'no date', paid: !!y.paidAt, paid_on: y.paidAt ? fmtD(ymd(new Date(y.paidAt))) : '', overdue: !y.paidAt && !!y.due && y.due < today() }))), tot = inv.reduce((n, i) => { const v = invTotals(i); n.total += v.total; n.paid += v.paid; n.balance += v.balance; return n; }, { total: 0, paid: 0, balance: 0 }), deliv = (p.deliverables || []).filter(d => d.due || d.done).slice(0, 8).map(d => ({ what: d.name, due: d.due ? fmtLong(d.due) : '', delivered: !!d.done, link: d.done && /^https:/.test(d.link || '') ? d.link : '' }));
-  return { client: c.name, partner: c.partnerName || '', event: { type: p.type || '', date: p.eventDate ? fmtLong(p.eventDate) : 'not set', place: p.venue || 'not set' }, booked: !!p.bookedAt, package: k ? { name: k.name, includes: pkgLines(k) } : null, appointments: up.map(a => ({ what: a.title, when: fmtLong(a.start.slice(0, 10)) + ' at ' + hm12(hm(a.start.slice(11))), where: a.location || '' })), payments: pays, total: inv.length ? money(tot.total) : '', paid_so_far: inv.length ? money(tot.paid) : '', balance: inv.length ? money(tot.balance) : '', deliveries: deliv, timeline: (p.timeline || []).slice(0, 25).map(r => ({ time: r.time, what: r.title })), private_page: PORTAL_BASE && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : '' };
+  return { client: c.name, partner: c.partnerName || '', event: { type: p.type || '', date: p.eventDate ? fmtLong(p.eventDate) : 'not set', place: p.venue || 'not set' }, booked: !!p.bookedAt, package: k ? { name: k.name, includes: pkgLines(k).map(incPlain) } : null, appointments: up.map(a => ({ what: a.title, when: fmtLong(a.start.slice(0, 10)) + ' at ' + hm12(hm(a.start.slice(11))), where: a.location || '' })), payments: pays, total: inv.length ? money(tot.total) : '', paid_so_far: inv.length ? money(tot.paid) : '', balance: inv.length ? money(tot.balance) : '', deliveries: deliv, timeline: (p.timeline || []).slice(0, 25).map(r => ({ time: r.time, what: r.title })), private_page: PORTAL_BASE && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : '' };
 }
 const textsWith = (p, num) => (S.texts || []).filter(t => t.ch !== 'ig' && t.projectId === p.id && phoneKey(t.from || t.to) === phoneKey(num) && t.status !== 'failed');
 const inHours = c => { if (!c.from || !c.to || c.from === c.to) return true; const n = new Date(), m = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); return c.from < c.to ? m >= c.from && m < c.to : m >= c.from || m < c.to; };
@@ -767,7 +778,7 @@ function textAiDone(a) {
   if (thread.some(y => y.dir === 'out' && !y.auto && !y.ai && y.status !== 'draft' && y.ts > t.ts)) return 'owner';
   let j = null; try { const m = /\{[\s\S]*\}/.exec(String(a.text || '')); j = m ? JSON.parse(m[0]) : null; } catch (e) { j = null; } if (!j || typeof j !== 'object') { tell('The assistant could not write an answer' + (a.error ? ': ' + str(a.error, 120) : '') + '. Please reply yourself.'); return 'failed'; }
   let text = str(j.text, 480).replace(/\s+/g, ' ').trim(), hand = !!j.handoff || !!a.hard; const bot = TX_BOT.test(t.body), ok = JSON.stringify([clientFacts(p), S.settings.faqs || []]), sums = factSums(ok), days = factDays(ok), odd = factSums(text).some(y => !sums.includes(y)) || factDays(text).some(y => !days.includes(y)) || (text.match(/https?:\/\/\S+/g) || []).some(y => !ok.includes(y.replace(/[.,)]+$/, ''))), again = a.open;
-  if (bot && !/\b(ai|assistant|automated|bot)\b/i.test(text)) text = `Yes, I'm an AI assistant for ${S.settings.studio.name}. ${own} reads these too.`;
+  if (bot && !/\b(ai|assistant|automated|bot)\b/i.test(text)) text = `Yes, I'm an AI assistant for ${endDot(S.settings.studio.name)} ${own} reads these too.`;
   if (odd && !hand) { tell('The assistant was not sure of an amount, a date or a link, so it did not send: "' + text.slice(0, 160) + '"'); return 'unsure'; }
   if (hand) { const say = [`Let me get ${own} to look at that. You'll hear from ${own} directly.`, `That one is for ${own}. I've passed it along.`, `${own} should answer that one, so I've sent it over.`], risky = odd || !text || text.length > 260 || /\b(yes|sure|of course|no problem|absolutely|done|approved|confirmed|we can|i can|you can|will be moved|that works)\b/i.test(text); if (again && !bot) text = ''; else if (risky && !bot) text = say.find(y => !thread.some(z => z.body === y)) || say[0]; tell((a.hard ? 'The client ' + a.hard + '. ' : '') + (v => v.charAt(0).toUpperCase() + v.slice(1))(str(j.summary, 200) || t.body.slice(0, 160))); if (text) t.handSaid = true; }
   if (!text) return hand ? 'handed' : 'quiet'; const draft = c0.mode === 'ask' || !inHours(c0);
