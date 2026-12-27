@@ -1298,3 +1298,34 @@ connected website domain (`home` in `src/gallery.js`).
 
 **A form with a calendar** shows the calendar in place of the form, or in a window over it where the space is too small (`over` in `public/js/embed.js`).
 With `booking.show` the answers are saved before the calendar opens and the visitor is not told anything was sent.
+## Fewer tabs, refunds, drafts, time zones (3.8.0)
+
+**Tabs.** `SUB_GROUPS` in `public/js/ui.js` puts several pages behind one tab (`subTabs`) with a row of views under it (`subViews`). The pages keep their
+routes, their entries in `NAV` and their names and hiding in Customize. The owner agreed to fewer tabs on the condition that every feature stays easy to
+reach: never drop a page from a group without giving it another place. `P_GROUPS` in `views-a.js` does the same on a client's page (`projTabs`); `V.tab` still
+holds the old keys, so `data-tab="deliverables"` and the like work everywhere. The store is in the `delivery` section but needs the `money` page (`roleStops`, `navNow`).
+
+**Menus.** `moreMenu(id, rows, label)` is the small drop-down. Pages have at most one.
+
+**The Back button** (`backGuard` in ui.js): opening a window pushes one marked history step, so Back closes it. Do not call `history.pushState` elsewhere.
+
+**Drafts** (`public/js/drafts.js`): unsaved forms, workflows and emails to a client, kept in this browser per login. Nothing goes live from a draft.
+
+**Refunds.** `part.refunds` on a payment; `refundPart`, `refunds`, `refundLeft`. `invTotals` returns `refunded`, `paid` is what was kept, and `balance` does not go up again.
+`payments()` and `moneyLines()` carry a refund as a negative line on its own day. Real money moves only through `POST /api/refund`: owner only, Stripe only, the
+amount checked by `refundAsk` against the studio's records, with an idempotency key.
+
+**Late payments.** `settings.reminders.late` is a list of days and `call` adds a task (`lateStep`, `lateCall`). An account without `late` keeps one email. `from` is the
+day the schedule was chosen, so choosing one never sends a burst for old invoices.
+
+**Time zones.** `whenSay(local, tz, place)` in core.js: a call shows the client's time first, a session in person shows the time at the place. `appt.tz` is where the
+client was. Never build "day at time" for a client by hand; use `apptSay` or `whenSay`. `/book/<slug>/calendar/<token>` is the calendar file.
+
+**Proposals.** `pr.until` is the last day (`propEnded`), checked on the server for choosing, accepting and signing. `ppMid`: chosen but not signed, so they come back to the signature.
+
+**Contracts** use `{{client.fullNames}}`. `ensureFullNames` changes only a starter contract nobody edited; for the owner's own, Templates offers it (`fullNamesLeft`).
+
+**Forms.** Mistakes show under their own question (`check`, `mark`). `cfAsk` asks once about a likely slip (email ending, a past event date) and never blocks.
+New lead forms start with `early` on.
+
+**Switching a workflow off** asks about the people already in it (`wfOffAsk`). **Tips** show on Home only.
