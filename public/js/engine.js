@@ -259,7 +259,7 @@ function briefing() {
 }
 function conflictsFor(p) {
   if (!p.eventDate) return [];
-  return S.projects.filter(o => o.id !== p.id && o.status === 'active' && o.eventDate === p.eventDate && o.bookedAt);
+  return S.projects.filter(o => o.id !== p.id && o.status === 'active' && o.eventDate === p.eventDate && o.bookedAt && !dateLetGo(o));
 }
 function projMoney(p) {
   const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft');
@@ -272,11 +272,47 @@ function projMoney(p) {
 function invTotals(inv) {
   const sub = inv.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
   const disc = inv.discount ? (inv.discount.type === 'pct' ? sub * inv.discount.value / 100 : Number(inv.discount.value) || 0) : 0;
-  const taxable = Math.max(0, sub - disc), tax = r2(taxable * (Number(inv.taxRate) || 0) / 100), total = r2(taxable + tax);
+  const taxable = Math.max(0, sub - disc), tax = r2(taxable * (Number(inv.taxRate) || 0) / 100), fees = lateFeesOn(inv), total = r2(taxable + tax + fees);
   // Money given back comes off what was paid. It does not make the client owe it again: what is still to pay stays as it was.
   const got = r2(inv.schedule.filter(x => x.paidAt).reduce((s, x) => s + x.amount, 0)), refunded = r2(inv.schedule.reduce((s, x) => s + refunds(x), 0));
-  return { sub: r2(sub), disc: r2(disc), tax, total, paid: r2(got - refunded), refunded, balance: r2(total - got) };
+  return { sub: r2(sub), disc: r2(disc), tax, fees, total, paid: r2(got - refunded), refunded, balance: r2(total - got) };
 }
+/* ---------- late fees ----------
+   settings.payments.lateFee = { on, type: 'flat' | 'pct', value, days, from }. The fee is added to the late payment itself (part.lateFee = { amount, at, how }),
+   so the client pays one amount once, and it shows as its own line on the invoice with no tax or discount on it. Once for each payment.
+   Nothing is ever added to: a payment due before the setting was switched on (from), a client with noLateFee, a payment whose fee was taken off
+   (feeOff holds that due date), a client whose card is charged automatically, a payment they said is on its way (a week), or a closed proposal. */
+const lateFeesOn = inv => r2((inv.schedule || []).reduce((s, x) => s + ((x.lateFee && Number(x.lateFee.amount)) || 0), 0));
+function lateFeeCfg() {
+  const x = (S.settings.payments || {}).lateFee || {}, type = x.type === 'pct' ? 'pct' : 'flat', value = Math.min(type === 'pct' ? 50 : 10000, Math.max(0, Number(x.value) || 0));
+  return { on: !!x.on && value > 0, type, value, days: Math.min(365, Math.max(1, Math.round(Number(x.days)) || 5)), from: x.from || '' };
+}
+const lateFeeFor = part => { const c = lateFeeCfg(), base = r2(part.amount - ((part.lateFee || {}).amount || 0)); return r2(c.type === 'pct' ? base * c.value / 100 : c.value); };
+const feeSay = part => (part && part.lateFee ? ` (includes a ${money(part.lateFee.amount)} late fee)` : '');
+// The day a fee would be added to this payment if it is still open then. Empty when none is coming.
+function lateFeeDay(inv, part) {
+  const c = lateFeeCfg(), p = proj(inv.projectId); if (!c.on || !p || p.status !== 'active' || p.noLateFee || inv.status === 'draft' || part.paidAt || part.lateFee || !part.due || !(part.amount > 0) || part.due < c.from || part.feeOff === part.due) return '';
+  return (p.autopay && p.autopay.on) || invShut(inv) ? '' : addDays(part.due, c.days);
+}
+function lateFeeAdd(inv, partId, how) {
+  const part = inv.schedule.find(x => x.id === partId), p = proj(inv.projectId), n = part ? lateFeeFor(part) : 0; if (!part || part.paidAt || part.lateFee || !(n > 0)) return 0;
+  part.amount = r2(part.amount + n); part.lateFee = { amount: n, at: nowISO(), how: how || 'you' }; delete part.feeOff; delete part.feeWas;
+  log(p, 'payment', `Late fee of ${money(n)} added to ${part.label}${how === 'auto' ? ', which was due ' + fmtD(part.due) : ''}`); emit('payment.late_fee', p, { invoice: inv.number, payment: part.label, fee: n, amount: part.amount }); return n;
+}
+function lateFeeOff(inv, partId, why) {
+  const part = inv.schedule.find(x => x.id === partId), n = part && part.lateFee && !part.paidAt ? r2(part.lateFee.amount) : 0; if (!n) return 0;
+  part.amount = Math.max(0, r2(part.amount - n)); delete part.lateFee; part.feeOff = part.due; part.feeWas = n; log(proj(inv.projectId), 'payment', `Late fee of ${money(n)} taken off ${part.label}${why ? ': ' + why : ''}`); return n;
+}
+function lateFees(td) {
+  let changed = false; if (!lateFeeCfg().on) return changed;
+  for (const inv of S.invoices) { if (inv.status === 'draft') continue; for (const part of inv.schedule) {
+    if (part.paidAt || !part.due || part.due >= td) continue; const day = lateFeeDay(inv, part); if (!day || day > td) continue;
+    if ((part.said && dayDiff(td, ymd(new Date(part.said.at))) < 7) || (part.apWait && Date.now() - new Date(part.apWait).getTime() < 2 * 864e5)) continue;   // the money may already be on its way
+    const n = lateFeeAdd(inv, part.id, 'auto'); if (n) { changed = true; autoLog(proj(inv.projectId), `Added a ${money(n)} late fee`, `${part.label} was due ${fmtD(part.due)} and is not paid`, 'money'); } } }
+  return changed;
+}
+// Part of a payment came in: what is left keeps as much of the fee as it can hold, so the invoice still adds up and the fee can still be taken off.
+function lateFeeSplit(part, rest) { if (part.feeOff) rest.feeOff = part.feeOff; const f = part.lateFee; if (!f) return; const on = Math.min(f.amount, rest.amount), left = r2(f.amount - on); rest.lateFee = Object.assign({}, f, { amount: on }); if (left > 0) part.lateFee = Object.assign({}, f, { amount: left }); else delete part.lateFee; }
 /* ---------- refunds ----------
    Kept on the payment itself: part.refunds = [{ id, amount, at, how, ref, note }]. The payment stays paid, with what was given back beside it. */
 const refunds = part => (part && part.paidAt ? r2((part.refunds || []).reduce((s, r) => s + (Number(r.amount) || 0), 0)) : 0);
@@ -373,7 +409,9 @@ const apptIs = (a, id) => (a.typeId ? a.typeId === id : (t => !!t && typeNamed(t
 // A plan can cost more or less than the listed price (adj: 5 is 5% more, -3 is 3% less). It is its own line on the invoice, so the client sees why.
 function planLine(inv, plan) { inv.items = inv.items.filter(i => !i.planAdj); const n = Number(plan && plan.adj) || 0; if (!n || inv.custom) return; const sub = inv.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0), amt = r2(sub * n / 100); if (amt) inv.items.push({ desc: `${plan.name} (${n > 0 ? '+' : ''}${n}%)`, qty: 1, price: amt, planAdj: true }); }
 // What each copy of a repeating invoice comes to.
-const recurTotal = inv => (inv.recur && inv.recur.items ? r2(inv.recur.items.reduce((n, x) => n + x.qty * x.price, 0) * (1 + (Number(inv.taxRate) || 0) / 100)) : invTotals(inv).total);
+const recurTotal = inv => (inv.recur && inv.recur.items ? r2(inv.recur.items.reduce((n, x) => n + x.qty * x.price, 0) * (1 + (Number(inv.taxRate) || 0) / 100)) : invBase(inv));
+// What the items come to, without any late fee.
+const invBase = inv => { const t = invTotals(inv); return r2(t.total - t.fees); };
 function newInvoice(p, d = {}) {
   const plan = S.planTpls.find(x => x.id === d.planTplId) || S.planTpls[0];
   const inv = { id: uid('i'), number: nextInvNumber(), projectId: p.id, title: d.title || 'Invoice', items: d.items || [], discount: d.discount || null, taxRate: d.taxRate != null ? d.taxRate : S.settings.taxRate, planTplId: plan.id, schedule: [], status: 'draft', autopay: false, notes: d.notes || '', created: d.ts || nowISO(), sentAt: null, viewedAt: null, payLink: '' };
@@ -382,9 +420,9 @@ function newInvoice(p, d = {}) {
 }
 function rebuildSchedule(inv) {
   if (inv.custom) return false;   // the owner typed these amounts and dates; they are never rebuilt from a template
-  if (inv.schedule.some(x => x.paidAt)) return false; if (inv.dates) { const was = inv.schedule, pl = S.planTpls.find(x => x.id === inv.planTplId) || S.planTpls[0]; if (pl.parts.length === was.length) { planLine(inv, pl); inv.schedule = buildSchedule(invTotals(inv).total, pl, proj(inv.projectId), today()).map((x, i) => Object.assign(x, { due: was[i].due })); return true; } delete inv.dates; }   // dates changed by hand stay
+  if (inv.schedule.some(x => x.paidAt)) return false; if (inv.dates) { const was = inv.schedule, pl = S.planTpls.find(x => x.id === inv.planTplId) || S.planTpls[0]; if (pl.parts.length === was.length) { planLine(inv, pl); inv.schedule = buildSchedule(invBase(inv), pl, proj(inv.projectId), today()).map((x, i) => Object.assign(x, { due: was[i].due })); return true; } delete inv.dates; }   // dates changed by hand stay
   const plan = S.planTpls.find(x => x.id === inv.planTplId) || S.planTpls[0];
-  planLine(inv, plan); inv.schedule = buildSchedule(invTotals(inv).total, plan, proj(inv.projectId), today()); return true;
+  planLine(inv, plan); inv.schedule = buildSchedule(invBase(inv), plan, proj(inv.projectId), today()); return true;
 }
 // A custom payment plan: how far the payments are from the invoice total, and putting that difference on the last open payment.
 const planGap = inv => r2(invTotals(inv).total - inv.schedule.reduce((n, x) => n + x.amount, 0));
@@ -422,7 +460,7 @@ function payPart(inv, partId, opt = {}) {
   log(p, 'payment', `Payment received: ${money(part.amount)} for ${part.label} (${part.method})${part.paidBy ? ', paid by ' + part.paidBy : ''}`, opt.ts);
   if (!opt.silent) {
     const tpl = S.emailTpls.find(t => t.key === 'receipt');
-    const x = { 'payment.amount': money(part.amount), 'payment.label': part.label };
+    const x = { 'payment.amount': money(part.amount) + feeSay(part), 'payment.label': part.label };
     if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'A payment came in' });
     emit('payment.received', p, { invoice: inv.number, payment: part.label, amount: part.amount, method: part.method, reference: part.ref, balance: invTotals(inv).balance });
     advance(p, 'booked'); trigger('payment_received', p, { first: S.invoices.filter(i => i.projectId === p.id).flatMap(i => i.schedule || []).filter(x => x.paidAt).length === 1 });
@@ -611,6 +649,7 @@ function newProposal(p, d = {}) {
   const pr = { id: uid('q'), projectId: p.id, title: d.title || `Proposal for ${coupleName(contactOf(p))}`, message: d.message || '', packageIds: d.packageIds || [], addonIds: d.addonIds || [], contractTplId: d.contractTplId || (offerTpls() ? '__offer' : (defaultTpl() || {}).id) || '', planTplId: d.planTplId || (S.planTpls[0] || {}).id || '', planIds: (d.planIds || []).filter(id => id !== d.planTplId), status: 'draft', until: /^\d{4}-\d\d-\d\d$/.test(d.until || '') ? d.until : '', selected: null, signWho: d.signWho || '', contractId: null, invoiceId: null, created: d.ts || nowISO(), sentAt: null, viewedAt: null, acceptedAt: null, page: d.page || null };
   const dz = d.dz === undefined && !d.page ? (S.settings.docDefault || {}).proposal : d.dz; if (dz && (S.settings.docDesigns || []).some(x => x.id === dz)) pr.dz = dz;
   if (d.autopayMust) pr.autopayMust = true; if ((d.clauses || []).length) pr.clauses = d.clauses; if ((d.extras || []).length) pr.extras = d.extras; if (d.final) pr.final = true;
+  if (d.end) propEndSet(pr, d.end);
   S.proposals.push(pr); if (pr.final) finalMake(pr, { ts: d.ts }); return pr;
 }
 // A proposal writes its contract by itself once the client has chosen, so the studio's own blanks in it are asked for before the proposal goes out.
@@ -621,11 +660,56 @@ function proposalBlanks(pr) {
   return own.concat(more).filter((b, i, a) => a.findIndex(y => y.id === b.id) === i).concat(third);
 }
 const proposalMissing = pr => proposalBlanks(pr).filter(b => b.req && (b.cid || !blankVal((pr.vals || {})[b.id])));
-// "Good until": a date the owner may put on a proposal. After it the client can still read that it ended, and can no longer choose or sign. Once anyone has signed, it no longer counts.
-const propEnded = pr => { if (!pr || !pr.until || !['sent', 'viewed'].includes(pr.status) || pr.until >= today()) return false; const c = S.contracts.find(x => x.id === pr.contractId); return !(c && (c.clientSig || (signersOf(c) || []).some(s => s.sig))); };
-const propLive = pr => !!pr && !!pr.until && ['sent', 'viewed'].includes(pr.status) && !propEnded(pr);
+/* When a proposal ends. pr.endsAt is the exact moment; pr.until and pr.untilT say the same on the studio's clock. pr.endRule = { n, from: 'sent' | 'opened' }
+   starts the clock by itself when it is sent, or when the client first opens it. After that moment the client can still read what it was and can no longer
+   choose, sign or pay, until the studio opens it again. What stops the clock: everything signed, and the first payment made when that payment is due
+   by then. "I have sent it" counts, and so does any payment, however it arrives. A proposal from before 3.11.0 has only `until`, a whole day, and there a
+   signature alone is enough, as it was. */
+const endMs = (day, t) => { const l = `${day}T${/^\d\d:\d\d$/.test(t || '') ? t : '23:59'}`, z = studioTz(); return z ? zMs(l, z) : new Date(l).getTime(); };
+const endClock = ms => { const f = o => new Intl.DateTimeFormat('en-US', Object.assign(studioTz() ? { timeZone: studioTz() } : {}, { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }, o)).formatToParts(ms).reduce((a, x) => Object.assign(a, { [x.type]: x.value }), {}), x = f({}); return [`${x.year}-${x.month}-${x.day}`, `${x.hour}:${x.minute}`]; };
+function propEndAt(pr, ms) { ms = Math.floor(ms / 6e4) * 6e4; const [d, t] = endClock(ms); pr.endsAt = new Date(ms).toISOString(); pr.until = d; pr.untilT = t; delete pr.endTold; }
+const propEndClear = pr => { pr.until = ''; delete pr.endsAt; delete pr.untilT; delete pr.endTold; };
+const endHours = n => Math.min(2160, Math.max(1, Math.round(Number(n) || 0) || 72));
+// o: { kind: '' | 'sent' | 'opened' | 'date', n, day, time }
+function propEndSet(pr, o) {
+  propEndClear(pr); delete pr.endRule; if (o.kind === 'date' && /^\d{4}-\d\d-\d\d$/.test(o.day || '')) return propEndAt(pr, endMs(o.day, o.time));
+  if (o.kind === 'sent' || o.kind === 'opened') { pr.endRule = { n: endHours(o.n), from: o.kind }; const at = o.kind === 'sent' ? pr.sentAt : pr.viewedAt; if (at && pr.status !== 'draft') propEndAt(pr, new Date(at).getTime() + pr.endRule.n * 36e5); }
+}
+// Sent, or opened for the first time. Sending it again after it ended starts the clock again; sending it again while it is open does not move it.
+function propClock(pr, what) { const r = pr.endRule; if (r && r.from === what && (!pr.endsAt || (what === 'sent' && propEnded(pr)))) propEndAt(pr, Date.now() + endHours(r.n) * 36e5); }
+const propUnclock = pr => { if (pr.endRule) propEndClear(pr); };
+const propEndMs = pr => (!pr || !pr.until ? 0 : pr.endsAt ? new Date(pr.endsAt).getTime() : endMs(pr.until, '23:59') + 6e4);
+const propInv = pr => S.invoices.find(i => i.id === pr.invoiceId);
+const propNeedsPay = pr => { const i = pr.endsAt && propInv(pr), x = i && i.schedule[0]; return !!x && x.amount > 0 && (!x.due || x.due <= pr.until); };
+function propDone(pr) {
+  const c = S.contracts.find(x => x.id === pr.contractId), i = propInv(pr); if (i && i.schedule.some(x => x.paidAt || x.said)) return true;
+  if (!pr.endsAt) return pr.status === 'accepted' || !!(c && (c.clientSig || (signersOf(c) || []).some(s => s.sig)));
+  return pr.status === 'accepted' && !propNeedsPay(pr);
+}
+const propOpenKinds = ['sent', 'viewed', 'accepted'];
+const propEnded = pr => !!pr && !!pr.until && propOpenKinds.includes(pr.status) && Date.now() >= propEndMs(pr) && !propDone(pr);
+const propLive = pr => !!pr && !!pr.until && propOpenKinds.includes(pr.status) && Date.now() < propEndMs(pr) && !propDone(pr);
+// "Thursday, January 7 at 12:00 PM". tz: the reader's own time zone; when it differs from the studio's, it says which one it is.
+function endSay(pr, tz) {
+  const ms = propEndMs(pr) - (pr.endsAt ? 0 : 6e4), z = zoneOk(tz) ? tz : studioTz(), f = (o, q) => new Intl.DateTimeFormat('en-US', Object.assign(q ? { timeZone: q } : {}, o)).format(ms).replace(/\u202f/g, ' '), y = new Date(ms).getFullYear() !== new Date().getFullYear() && Math.abs(ms - Date.now()) > 90 * 864e5;
+  const T = { hour: 'numeric', minute: '2-digit' }, away = studioTz() && z !== studioTz() && f(T, z) !== f(T, studioTz()), zone = away ? ' ' + ((new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(ms).find(x => x.type === 'timeZoneName') || {}).value || '') : '';
+  return `${f(Object.assign({ weekday: 'long', month: 'long', day: 'numeric' }, y ? { year: 'numeric' } : {}), z)} at ${f(T, z)}${zone}`;
+}
+const endShort = pr => { const s = endSay(pr).split(' at '); return `${fmtD(pr.until)}${pr.endsAt ? ', ' + s[1] : ''}`; };
+const endHold = pr => (propNeedsPay(pr) ? 'sign and pay' : pr.endsAt && !propInv(pr) ? 'sign and pay the first payment' : 'sign');
+const docProp = (kind, id) => S.proposals.find(q => (kind === 'proposal' ? q.id === id : kind === 'invoice' ? q.invoiceId === id : q.contractId && (q.contractId === id || (S.contracts.find(c => c.id === id && c.kind === 'extra') || {}).parentId === q.contractId))) || null;
+// An invoice whose proposal has ended: it cannot be paid, and nobody is reminded about it. (`shut` is set by the server for someone who pays on their own link.)
+const invShut = inv => !!inv && (inv.shut === true || propEnded(docProp('invoice', inv.id)));
+// Signed but not paid in time: the date counts as open again. Opening the proposal again takes it back.
+const dateLetGo = p => !S.invoices.some(i => i.projectId === p.id && i.schedule.some(x => x.paidAt)) && S.proposals.some(q => q.projectId === p.id && q.endsAt && propEnded(q));
+// The studio hears once when one ends.
+function propsEnded() {
+  let changed = false; for (const pr of S.proposals) { if (!pr.endsAt || pr.endTold === pr.endsAt || !propEnded(pr)) continue; const p = proj(pr.projectId); pr.endTold = pr.endsAt; changed = true; if (!p || p.status !== 'active') continue;
+    const why = pr.status === 'accepted' ? 'They signed and did not pay in time' : 'They did not sign in time'; log(p, 'proposal', `Proposal ended: ${pr.title}. ${why}.`); autoLog(p, 'Closed their proposal', why, 'do'); emit('proposal.ended', p, { title: pr.title, signed: pr.status === 'accepted', date: p.eventDate || '' }); }
+  return changed;
+}
 function sendProposal(pr, opt = {}) {
-  const p = proj(pr.projectId); if (pr.final) finalSend(pr, opt); pr.status = 'sent'; pr.sentAt = opt.ts || nowISO();
+  const p = proj(pr.projectId); if (pr.final) finalSend(pr, opt); { const over = propEnded(pr); pr.status = 'sent'; pr.sentAt = opt.ts || nowISO(); if (over && pr.endRule) propEndClear(pr); propClock(pr, 'sent'); }
   log(p, 'proposal', `Proposal ${opt.word || 'sent'}: ${pr.title}`, opt.ts);
   if (!opt.silent) advance(p, 'proposal');
 }
@@ -653,7 +737,7 @@ function finalSend(pr, opt = {}) {
 }
 const finalLocked = pr => { const c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(i => i.id === pr.invoiceId), any = x => x && (x.clientSig || (signersOf(x) || []).some(s => s.sig)); return pr.status === 'accepted' || any(c) || (c && extrasOf(c).some(any)) || !!(inv && inv.schedule.some(x => x.paidAt)); };
 // Taking a final proposal back to change it: the client's link says it is being updated, and the agreement is written again when it goes out.
-function finalBack(pr) { if (finalLocked(pr)) return false; const c = S.contracts.find(x => x.id === pr.contractId); if (c) { S.contracts.filter(x => x.withProposal === pr.id && !x.clientSig).forEach(x => { x.status = 'draft'; delete x.parentId; }); S.contracts = S.contracts.filter(x => x !== c && !(x.kind === 'extra' && x.parentId === c.id)); } pr.contractId = null; pr.status = 'draft'; pr.sentAt = null; pr.viewedAt = null; delete pr.mailId; log(proj(pr.projectId), 'proposal', 'Proposal taken back to change it'); return true; }
+function finalBack(pr) { if (finalLocked(pr)) return false; const c = S.contracts.find(x => x.id === pr.contractId); if (c) { S.contracts.filter(x => x.withProposal === pr.id && !x.clientSig).forEach(x => { x.status = 'draft'; delete x.parentId; }); S.contracts = S.contracts.filter(x => x !== c && !(x.kind === 'extra' && x.parentId === c.id)); } propUnclock(pr); pr.contractId = null; pr.status = 'draft'; pr.sentAt = null; pr.viewedAt = null; delete pr.mailId; log(proj(pr.projectId), 'proposal', 'Proposal taken back to change it'); return true; }
 
 /* Extra documents that go out with a contract (kind 'extra', parentId the contract): a release, an NDA, a second agreement. who: 'client' (the same
    people who sign the contract), 'all' (them, one more named person, and the studio) or 'studio' (the client only reads it). Everyone signs all of
@@ -705,7 +789,7 @@ function closeOthers(p, pr) {
   S.proposals.filter(x => x !== pr && x.projectId === p.id && !x.keep && (x.status === 'sent' || x.status === 'viewed')).forEach(x => { if (finalLocked(x)) return; dropWaiting(x); x.status = 'closed'; x.closedAt = nowISO(); log(p, 'proposal', `Closed "${x.title}", because they signed "${pr.title}"`); });
 }
 function dropWaiting(x) { const c = S.contracts.find(y => y.id === x.contractId); if (c) S.contracts = S.contracts.filter(y => y !== c && !(y.kind === 'extra' && y.parentId === c.id)); S.contracts.filter(y => y.withProposal === x.id && !y.clientSig).forEach(y => { y.status = 'draft'; delete y.parentId; }); x.contractId = null; if (!x.final) { S.invoices = S.invoices.filter(i => !(i.id === x.invoiceId && i.held)); x.invoiceId = null; x.selected = null; } }
-function reopenProposal(x) { if (x.status !== 'closed') return false; x.status = 'draft'; x.sentAt = null; x.viewedAt = null; delete x.closedAt; delete x.mailId; log(proj(x.projectId), 'proposal', `Opened "${x.title}" again`); return true; }
+function reopenProposal(x) { if (x.status !== 'closed') return false; x.status = 'draft'; propUnclock(x); x.sentAt = null; x.viewedAt = null; delete x.closedAt; delete x.mailId; log(proj(x.projectId), 'proposal', `Opened "${x.title}" again`); return true; }
 // Signed (or there was nothing to sign): the proposal counts as accepted, and its invoice goes out.
 function acceptProposal(pr, opt = {}) {
   if (pr.status === 'accepted') return; const p = proj(pr.projectId), inv = S.invoices.find(i => i.id === pr.invoiceId), k = pr.selected && pkg(pr.selected.packageId);
@@ -963,7 +1047,7 @@ function smartWanted(td) {
     if (R.countersign.on && c.status === 'signed') add('countersign', c.id, p, `Countersign the contract for ${who(p)}`);
   }
   for (const inv of S.invoices) {
-    const p = proj(inv.projectId); if (inv.status === 'draft' || !ok(p)) continue;
+    const p = proj(inv.projectId); if (inv.status === 'draft' || !ok(p) || invShut(inv)) continue;
     for (const part of inv.schedule) {
       if (part.paidAt || !part.due) continue; const dd = dayDiff(part.due, td);
       if (R.pay_upcoming.on && dd >= 0 && dd <= R.pay_upcoming.days) add('pay_upcoming', part.id, p, `Payment coming up: ${money(part.amount)} from ${who(p)} on ${fmtD(part.due)}`, part.due);
@@ -1363,9 +1447,11 @@ function tick(force) {
   if (taskReminders()) changed = true;
   if (!off && apptReminders()) changed = true;
   if (repliesDue()) changed = true;
+  if (propsEnded()) changed = true;
+  if (!off && lateFees(td)) changed = true;   // before the reminders, so the next one says the right amount
   const rem = S.settings.reminders;
   if (!off) for (const inv of S.invoices) {
-    if (inv.status === 'draft') continue; const p = proj(inv.projectId); if (!p || p.status !== 'active') continue;
+    if (inv.status === 'draft' || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active') continue;
     for (const part of inv.schedule) {
       if (part.paidAt || !part.due) continue;
       const dd = dayDiff(part.due, td);
@@ -1376,7 +1462,7 @@ function tick(force) {
       if (kind && !(kind === 'soon' && (part.rem || {}).soon) && !(part.said && dayDiff(td, ymd(new Date(part.said.at))) < 7)) {   // they say it is on its way: give it a week
         part.rem = Object.assign({}, part.rem, kind === 'late' ? { late: true, lateN: lateAt + 1, lateAt: nowISO() } : { soon: true });
         const tpl = S.emailTpls.find(t => t.key === (kind === 'late' ? 'overdue' : 'reminder'));
-        const x = { 'payment.amount': money(part.amount), 'payment.due': fmtD(part.due), 'payment.label': part.label }; Object.assign(x, fileFields({ kind: 'invoice', id: inv.id }, fill('{{portal.link}}', p)));
+        const x = { 'payment.amount': money(part.amount) + feeSay(part), 'payment.due': fmtD(part.due), 'payment.label': part.label }; Object.assign(x, fileFields({ kind: 'invoice', id: inv.id }, fill('{{portal.link}}', p)));
         if (tpl) { let sj = fill(tpl.subject, p, x), bd = fill(tpl.body, p, x); if (kind === 'soon' && dd === 0) { sj = sj.replace(/^Reminder: (.*) due .*$/, '$1 is due today'); bd = bd.replace('A quick reminder that your', 'Your').replace(' is due on ' + fmtD(part.due), ' is due today, ' + fmtD(part.due)); }   // the first notice on the day itself is not a reminder
           if (kind === 'late' && lateAt > 0) sj = 'Following up: ' + sj;
           sendEmail(p, { subject: sj, body: bd }, { auto: true, ask: true, why: kind === 'late' ? `${lateAt > 0 ? `Reminder ${lateAt + 1}. ` : ''}${part.label} was due ${fmtD(part.due)}` : `${part.label} is due ${fmtD(part.due)}` }); changed = true; }
