@@ -75,7 +75,7 @@ function portalSlice(token, cfg) {
   out.invoices = S.invoices.filter(x => x.projectId === pid && (x.status !== 'draft' || (x.held && proposals.some(q => q.final && q.invoiceId === x.id))));   // a final proposal shows its invoice before it is signed; it cannot be paid yet (payable)
   out.formSends = sends; out.forms = S.forms.filter(f => fids.has(f.id)).map(f => Object.assign({}, f, { token: '' }));
   out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id));
-  out.messages = S.messages.filter(m => m.projectId === pid && (m.dir === 'in' || m.status === 'sent')).slice(-40);
+  out.messages = S.messages.filter(m => m.projectId === pid && (m.dir === 'in' || m.status === 'sent') && !notTheirs(m, p)).slice(-40);
   out.appts = busyAppts(pid); out.busyDays = busyDays();
   return out;
 }
@@ -97,11 +97,11 @@ function apiBooking(d) {
   const name = str(d.name, 120), email = str(d.email, 200); if (!name && !email) return { error: 'name or email is required' }; if (!d.start || isNaN(new Date(d.start))) return { error: 'start is required, as a date and time like 2027-05-01T15:00:00Z' };
   return externalBooking({ key: str(d.key || d.id, 300), name, email, title: str(d.title, 120), start: d.start, end: d.end, location: str(d.location, 300), source: str(d.source, 40) || 'Booking tool', cancelUrl: /^https:/i.test(d.cancel_url || '') ? str(d.cancel_url, 500) : '', rescheduleUrl: /^https:/i.test(d.reschedule_url || '') ? str(d.reschedule_url, 500) : '', tracking: cleanTrack(d) });
 }
-function apiRecording(d) { return addRecording({ url: str(d.url || d.share_url || d.link, 1000), title: str(d.title || d.topic || d.name, 120), start: d.start || d.start_time, email: str(d.email, 200) }); }
+function apiRecording(d) { return addRecording({ url: str(d.url || d.share_url || d.link, 1000), title: str(d.title || d.topic || d.name, 120), start: d.start || d.start_time, email: str(d.email, 200), meeting: str(d.meeting_id, 20), key: str(d.recording_id || d.uuid, 120), transcript: str(d.transcript_url, 1000) }); }
 // One delivery from Calendly: the invitee who booked or cancelled, with the scheduled event inside it.
 function calendlyEvent(ev) {
   const pl = (ev && ev.payload) || {}, se = pl.scheduled_event || {}, loc = se.location || {};
-  if (ev.event === 'invitee.created') return externalBooking({ key: str(pl.uri, 300), name: str(pl.name, 120), email: str(pl.email, 200), title: str(se.name, 120) || 'Calendly booking', start: se.start_time, end: se.end_time, location: str(loc.join_url || loc.location || '', 300), source: 'Calendly',
+  if (ev.event === 'invitee.created') return externalBooking({ key: str(pl.uri, 300), name: str(pl.name, 120), email: str(pl.email, 200), title: str(se.name, 120) || 'Calendly booking', start: se.start_time, end: se.end_time, location: str(loc.join_url || loc.location || '', 300), source: 'Calendly', host: str(((Array.isArray(se.event_memberships) ? se.event_memberships : [])[0] || {}).user_email, 200), hostName: str(((Array.isArray(se.event_memberships) ? se.event_memberships : [])[0] || {}).user_name, 80),
     cancelUrl: /^https:/i.test(pl.cancel_url || '') ? str(pl.cancel_url, 500) : '', rescheduleUrl: /^https:/i.test(pl.reschedule_url || '') ? str(pl.reschedule_url, 500) : '', tracking: cleanTrack(pl.tracking), answers: (Array.isArray(pl.questions_and_answers) ? pl.questions_and_answers : []).slice(0, 8).map(x => ({ q: str(x.question, 200), a: str(x.answer, 1000) })).filter(x => x.q && x.a) });
   if (ev.event === 'invitee.canceled') return externalCancel({ key: str(pl.uri, 300), rescheduled: !!pl.rescheduled });
   return { ignored: true };
@@ -339,6 +339,7 @@ function portalOp(token, op, meta, cfg) {
     { const h = blankHoles(c); if (h.length) return `This cannot be signed yet. ${endDot(S.settings.studio.name)} still has to fill in: ${h.join(', ')}. Send them a message.`; }
     // Someone with a link of their own signs only there, and nobody else signs for them.
     const all = signersOf(c) || [], can = all.filter(s => !s.sig && (payer && c.otherId === payer.id ? s.py === payer.id : !s.py)), g0 = can.find(s => s.id === str(sig.signerId, 40)) || (sig.signerId && all.length ? null : can[0]) || null; if (all.length && !g0) return all.some(s => s.id === str(sig.signerId, 40) && s.sig) ? '' : 'That person signs on their own link.';
+    if (isOther(g0) && otherWaits(c)) return `${all.filter(s => !isOther(s)).map(s => s.name).join(' and ')} still ${all.filter(s => !isOther(s)).length > 1 ? 'have' : 'has'} details to fill in. You can sign after that.`;
     const need = spotsFor(c, (g0 || {}).id), got = Array.isArray(sig.spots) ? sig.spots.map(Number) : []; if (need.some(i => !got.includes(i))) return 'Some places inside the agreement still need your signature.';
     // The blanks this person may fill in, checked here: only the ones on this agreement, and none that is required left empty.
     const fills = {}; for (const b of blanksFor(c, g0)) { const v = blankVal((op.fills || {})[b.id] != null ? op.fills[b.id] : (c.vals || {})[b.id]); if (b.req && !v) return 'Please fill in: ' + b.name; fills[b.id] = v; }
@@ -383,9 +384,9 @@ function bookOp(d) {
   if (!slotsFor(type, date, null, hostId).includes(slot)) return 'That time was just taken. Please pick another.';
   const name = str(d.name, 120), email = str(d.email, 200); if (!d.projectId && (name.length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))) return 'Enter your name and a valid email.';
   const answers = Array.isArray(d.answers) ? d.answers.slice(0, 8).map(x => str(x, 1000)) : [], tracking = {};
-  if (d.tracking && typeof d.tracking === 'object') Object.keys(d.tracking).slice(0, 30).forEach(k => { if (TRACK_KEYS.test(k) && d.tracking[k]) tracking[k] = str(d.tracking[k], 300); });
+  if (d.tracking && typeof d.tracking === 'object') Object.keys(d.tracking).slice(0, 30).forEach(k => { if (TRACK_KEYS.test(k) && d.tracking[k]) tracking[k] = str(d.tracking[k], 500); });
   const zoom = d.zoom && (d.zoom.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(d.zoom.url || '') ? { url: str(d.zoom.url, 600), id: str(d.zoom.id, 40), meet: !!d.zoom.meet, by: str(d.zoom.by, 40) } : null;
-  bookAppt(type, date, slot, { name, email, notes: str(d.notes, 2000), projectId: d.projectId || '', answers, tracking, hostId, tz: str(d.tz, 60) }, { zoom, zoomNote: zoom ? '' : str(d.zoomNote, 160) }); return '';
+  bookAppt(type, date, slot, { name, email, notes: str(d.notes, 2000), projectId: d.projectId || '', answers, tracking, hostId, tz: str(d.tz, 60), web: d.web || null }, { zoom, zoomNote: zoom ? '' : str(d.zoomNote, 160) }); return '';
 }
 /* Zoom meetings that no longer match their booking: the booking was cancelled (delete the meeting) or moved (change its time). */
 const MEET_URL = /^https:\/\/meet\.google\.com\/[a-z0-9-]+$/i, hostMeetOn = id => (id === HOST_ME ? !!S.settings.availability.meetOn : !!(hostById(id) || {}).meetOn);
@@ -417,7 +418,9 @@ const gcalStamp = a => a.start + '|' + a.end + '|' + (a.location || '');
 // A workflow step that had to reach Meta or another app and did not: it says so, instead of "Done".
 function actionFailed(d) {
   const [rid, sid] = String(d.id || '').split('.'), run = S.runs.find(r => r.id === rid), s = run && run.steps.find(x => x.id === sid), p = (run && proj(run.projectId)) || proj(d.pid), why = str(d.why, 200) || 'It was refused.';
-  if (s && s.status === 'done') { s.status = 'skipped'; s.note = why; } if (p) { log(p, s ? 'workflow' : 'form', `Did not reach ${d.meta ? 'Meta' : 'the other app'}: ${why}`); autoLog(p, `Did not reach ${d.meta ? 'Meta' : 'the other app'}`, why); }
+  if (s && s.status === 'done') { s.status = 'skipped'; s.note = why; } if (d.meta && s && s.once && p) { const c = contactOf(p), nm = s.metaCustom != null ? metaName(s.metaCustom) : s.metaEvent || 'Lead'; if (c.metaSent) delete c.metaSent[nm]; }   // it never arrived, so it may be sent again
+  if (!p && run) autoLog(null, `Did not reach the other app: ${run.name}`, why);
+  if (p) { log(p, s ? 'workflow' : 'form', `Did not reach ${d.meta ? 'Meta' : 'the other app'}: ${why}`); autoLog(p, `Did not reach ${d.meta ? 'Meta' : 'the other app'}`, why); }
 }
 function gcalTodo(o) {
   if (o && o.again) S.appts.forEach(a => { if (a.gcalBad) delete a.gcalBad; });   // Check now tries everything again
@@ -475,6 +478,7 @@ function publicFormSubmit(token, raw, x) {
   if (formPath(f, a).ended || formEndRule(f, a)) return { error: 'This form ended early for these answers, so nothing was sent.' };   // an early ending is never a lead
   // Before the calendar of a "must pick a time" form: does a rule send this person somewhere else? Nothing is saved by asking.
   if (o.peek) return { ruled: !!formRuled(f, a) };
+  const web = p => { if (p && o.web) webKeep(p, o.web); };
   const fakeLead = () => { const why = leadLooksFake(f, a); if (why) f.blocked = (Number(f.blocked) || 0) + 1; return why; };
   /* "Save their details as soon as they give them" (form.early): the answers so far are saved as a lead the moment the person
      moves past their email or phone, so someone who never finishes can still be followed up. The rest is added to the same
@@ -485,7 +489,7 @@ function publicFormSubmit(token, raw, x) {
     // The same person starting again within a day carries on with the lead they already started.
     const mail = String(got.email || '').toLowerCase(), again = mail ? S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5 && String((contactOf(proj(s.projectId) || {}) || {}).email || '').toLowerCase() === mail) : null; if (again) { again.answers = a; return { resume: again.resume }; }
     const n0 = S.formSends.length, p = submitLeadForm(f, a, {}), fs = S.formSends.length > n0 ? S.formSends[S.formSends.length - 1] : null; if (!p || !fs || fs.projectId !== p.id) return { resume: '' };   // someone who already sent this form today: their lead was brought up to date instead
-    { fs.part = true; fs.early = true; fs.resume = fs.resume || mkToken(); delete fs.submittedAt; fs.status = 'started';
+    web(p); { fs.part = true; fs.early = true; fs.resume = fs.resume || mkToken(); delete fs.submittedAt; fs.status = 'started';
       const c = contactOf(p); if (c) { c.tags = Array.isArray(c.tags) ? c.tags : []; if (!c.tags.includes(FORM_EARLY_TAG)) c.tags.push(FORM_EARLY_TAG); }
       formAfter(p, Object.assign({}, f, { fields: [], metaRules: [] }), a, fs.id); log(p, 'form', `Started "${f.name}". Their details are saved; the form is not finished yet.`); }
     return { resume: fs.resume };
@@ -496,7 +500,7 @@ function publicFormSubmit(token, raw, x) {
     const need = first.filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); if (need.length) return { error: 'Please answer: ' + need.join(', ') };
     const fake1 = fakeLead(); if (fake1) return { error: fake1 };
     const keep = {}; first.forEach(fl => { if (a[fl.id] != null) keep[fl.id] = a[fl.id]; }); f.fields.forEach(fl => { if (fl.type === 'hidden' && a[fl.id] != null) keep[fl.id] = a[fl.id]; });
-    const p = submitLeadForm(f, keep, { join: true }), fs = S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop(); fs.part = true; fs.resume = mkToken();
+    const p = submitLeadForm(f, keep, { join: true }), fs = S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop(); fs.part = true; fs.resume = mkToken(); web(p);
     return { resume: fs.resume };
   }
   const miss = missingRequired(f, a); if (miss.length) return { error: 'Please answer: ' + miss.join(', ') };
@@ -504,7 +508,7 @@ function publicFormSubmit(token, raw, x) {
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
   const wasEarly = !!(open && open.early), p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
-  if (p) formToList(f, a);
+  web(p); if (p) formToList(f, a);
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
   if (p) leadFormDone(p, f);
   // ruled: one of the form's own rules chose where this person goes. They are not shown the calendar (see cfMount in forms.js).
@@ -626,7 +630,7 @@ function setExternal(list) { const av = S.settings.availability; if (JSON.string
 function enrich(events) {
   return events.map(e => { const p = proj(e.projectId), c = p ? contactOf(p) : null, m = p ? projMoney(p) : null;
     return { event: e.type, occurred_at: e.at, studio: S.settings.studio.name, currency: S.settings.currency || 'USD', data: e.data || {},
-      project: p ? { id: p.id, name: p.name, stage: stage(p.stage).name, wedding_date: p.eventDate, venue: p.venue, services: p.services, source: p.source, tracking: p.tracking || {}, value: m.total, paid: m.paid, balance: m.balance, portal_url: PORTAL_BASE + '/p/' + p.portalToken } : null,
+      project: p ? { id: p.id, name: p.name, stage: stage(p.stage).name, wedding_date: p.eventDate, venue: p.venue, services: p.services, source: p.source, tracking: p.tracking || {}, ...(e.type === 'action.meta' ? { web: p.web || {}, created: p.created } : {}), value: m.total, paid: m.paid, balance: m.balance, portal_url: PORTAL_BASE + '/p/' + p.portalToken } : null,
       contact: c ? { name: c.name, partner_name: c.partnerName, email: c.email, phone: c.phone } : null }; });
 }
 function ensureTokens(mk) { ensureSubTokens(mk); S.projects.forEach(p => { if (!p.portalToken) p.portalToken = mk(); if (p.vendorOn && !p.vendorToken) p.vendorToken = mk(); }); S.forms.forEach(f => { if (f.kind === 'lead' && !f.token) f.token = mk(); }); }
@@ -693,6 +697,7 @@ function ownerAlerts() {
       // The lead has an owner: that person hears about it too, at their own address. Never twice to the same address.
       const cm = p.ownerId ? (S.settings.team || []).find(x => x.id === p.ownerId) : null, same = cm && (!cm.email || String(cm.email).toLowerCase() === String(to).toLowerCase());
       if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New lead for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` }); }
+    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: `Applied again: ${who}`, body: `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${link}` });
     else if (e.type === 'appointment.booked' && a.booked !== false) out.push({ to, subject: `Call booked: ${who}`, body: `${who} booked a time with you.${link}` });
     else if (e.type === 'appointment.cancelled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking cancelled: ${who}`, body: `${who} cancelled their ${d.session || 'booking'}${d.start ? ' on ' + fmtD(d.start.slice(0, 10)) : ''}.${link}` });
     else if (e.type === 'appointment.rescheduled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking moved: ${who}`, body: `${who} moved their ${d.session || 'booking'} to ${d.start ? fmtLong(d.start.slice(0, 10)) + ' at ' + hm12(hm(d.start.slice(11))) : 'a new time'}.${link}` });
@@ -1290,11 +1295,14 @@ function digFor(o, names, depth) { if (!o || typeof o !== 'object' || (depth || 
 function composioEvent(a) {
   const d = (a && a.data) || {};
   if (a.slug === 'ZOOM_NEW_CLOUD_RECORDING_TRIGGER') {
-    const files = [d.recording_files, (d.object || {}).recording_files, (d.recording || {}).recording_files, (d.payload || {}).recording_files].find(Array.isArray) || [], https = u => (/^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u) : '');
+    const files = [d.recording_files, (d.object || {}).recording_files, (d.recording || {}).recording_files, (d.payload || {}).recording_files, ((d.payload || {}).object || {}).recording_files].find(Array.isArray) || [], https = u => (/^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u) : '');
     const tr = files.find(f => /transcript/i.test(String(f.file_type || '') + String(f.recording_type || ''))), vid = files.find(f => /mp4/i.test(String(f.file_type || ''))) || files[0] || {};
-    const url = https(digFor(d, ['share_url'])) || https(vid.play_url) || https(digFor(d, ['play_url', 'recording_play_url'])), transcript = tr ? https(tr.play_url) || https(tr.download_url) : '';
-    if (!url) return { ignored: 'no link in the event' };
-    const rec = { url: str(url, 1000), title: str(digFor(d, ['topic', 'title']), 120) || 'Zoom recording', start: digFor(d, ['start_time', 'recording_start']) }; return Object.assign({ url: rec.url, title: rec.title, at: rec.start }, addRecording(Object.assign({ transcript: str(transcript, 1000), email: '' }, rec)));
+    let url = https(digFor(d, ['share_url'])) || https(vid.play_url) || https(digFor(d, ['play_url', 'recording_play_url'])); const transcript = tr ? https(tr.play_url) || https(tr.download_url) : '', pass = digFor(d, ['recording_play_passcode']);
+    if (!url) return { ignored: 'no link in the event' }; if (pass && /zoom\.(us|com)\/rec\//i.test(url) && !/[?&]pwd=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'pwd=' + encodeURIComponent(pass);   // opens without typing the passcode
+    const obj = [d, d.object, d.recording, d.payload, (d.payload || {}).object].find(x => x && typeof x === 'object' && (x.topic || x.uuid || x.recording_files)) || d;
+    const rec = { url: str(url, 1000), title: str(digFor(d, ['topic', 'title']), 120) || 'Zoom recording', start: digFor(d, ['start_time', 'recording_start']), meeting: str(obj.meeting_id || obj.id || '', 20).replace(/\D/g, ''), key: str(obj.uuid || digFor(d, ['uuid']), 120), host: str(a.slot, 40) || HOST_ME, hostEmail: str(digFor(d, ['host_email']), 200), transcript: str(transcript, 1000) };
+    const got = a.attach ? addRecording(Object.assign({ email: '' }, rec)) : {};
+    return { url: rec.url, title: rec.title, at: rec.start, key: rec.key, transcript: rec.transcript, slot: rec.host, projectId: got.projectId || '', apptId: got.apptId || '', placed: !!got.ok };
   }
   return { ignored: true };
 }

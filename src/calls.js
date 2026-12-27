@@ -40,7 +40,7 @@ export function mountCalls(app, d) {
   /* Adds a call and puts it on the right client. `who` is everyone's email; an appointment close to the same time also counts. */
   async function add(sid, base, x) {
     const at = isoOr(x.at), ext = cut(x.ext, 120); if (ext) { const had = (await q('select * from calls where studio_id=$1 and ext=$2', [sid, ext]))[0]; if (had) return { call: had, had: true }; }
-    const m = x.projectId || x.apptId || x.noMatch ? { projectId: cut(x.projectId, 60), apptId: cut(x.apptId, 60) } : await match(sid, { emails: (x.emails || []).map(e => cut(e, 200).toLowerCase()).filter(Boolean).slice(0, 30), at }) || {};
+    const m = x.projectId || x.apptId || x.noMatch ? { projectId: cut(x.projectId, 60), apptId: cut(x.apptId, 60) } : await match(sid, { emails: (x.emails || []).map(e => cut(e, 200).toLowerCase()).filter(Boolean).slice(0, 30), at, title: cut(x.title, 160), names: [...new Set((x.lines || []).map(l => (Array.isArray(l) ? cut(l[1], 60) : '')).filter(Boolean))].slice(0, 20), loose: x.source === 'Recorded' }) || {};
     const id = newId(), title = cut(x.title, 160) || 'Call', url = LINK.test(x.url || '') ? x.url : '';
     await q('insert into calls(id, studio_id, project_id, appt_id, title, at, secs, source, ext, media, url, state, by_id, created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)', [id, sid, m.projectId || '', m.apptId || '', title, at, Math.max(0, Math.min(86400, Math.round(Number(x.secs) || 0))), cut(x.source, 40), ext, url ? 'link' : '', url, cut(x.state, 20), x.by || '', now()]);
     if (x.lines && x.lines.length) await putText(sid, id, rowsOf(x.lines));
