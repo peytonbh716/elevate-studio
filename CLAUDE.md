@@ -1353,3 +1353,21 @@ In the workflow builder a change in a typed box redraws after the press ends (`w
 **Someone else who signs.** `notTheirs(m, p)`: email to or from another payer or signer, or holding their link, never goes into `portalSlice`. Whoever opens that link can sign as
 them, so any new list sent to the clients' page needs the same check. `otherWaits(c)`: while the clients can still type in the document, the other person cannot sign; `signContract`
 emails them (`mailOther`) once the clients' part is fixed. `otherWhat` starts blanks such as "Payor's full name" with that person's own details, never the clients'.
+## The domain tutorial (3.10.0)
+
+`DOM_GUIDE` in `public/js/portal.js` is the "Use your own domain" tutorial: one part per job, each with the second its chapter starts at in `public/help/domain.mp4` (`help.seek`).
+`help.open` takes `data-part`, so any screen can open the right part (Website, Settings, Your own domain does). If the video is made again, change the seconds.
+Cloudflare's screens in the video are drawings, on purpose. When Cloudflare or Squarespace rename a step, change the words here first. Keep the two warnings: a domain bought from Squarespace
+leaves a live Squarespace site when its nameservers change, and MX and TXT records are the owner's email and are never deleted.
+## Late fees and proposals that end (3.11.0)
+
+**Late fees.** `settings.payments.lateFee = { on, type, value, days, from }`, off by default. The server adds the fee in `tick` (`lateFees`), before the reminders. It lives on the
+payment: `part.lateFee`, and `part.amount` already includes it, so checkout, autopay and receipts need nothing special. `invTotals` returns `fees`; `invBase` is the total without them
+and is what a payment plan is built from. Never add a fee as an invoice item: items lock, and tax and discounts would apply. `lateFeeDay` holds every reason there is no fee
+(due before `from`, `project.noLateFee`, `feeOff`, automatic card payments on, a closed proposal). `markPaid` accepts the amount from before a fee was added or taken off, because
+someone may have the payment page open.
+
+**When a proposal ends.** `pr.endsAt` is the exact moment; `until` and `untilT` say it on the studio's clock; `endRule` counts hours from sent or first opened (`propClock`). Set it only through
+`propEndSet` / `propEndAt`. `propEnded` is the one test: not signed, or signed with the first payment due and unpaid. Then choosing, signing and paying are refused on the server
+(`docProp`, `invShut`, `payable().over`), reminders and late fees stop, and `dateLetGo` frees the date. Money that arrives anyway is always recorded and settles it. A proposal with only
+`until` (before 3.11.0) keeps its old rule: a whole day, and one signature is enough. `expNote` is the client's notice: its own sticky line, never a floating box over the page.
