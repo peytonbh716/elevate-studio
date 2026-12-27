@@ -1795,3 +1795,20 @@ select.inp.sm{padding-right:30px;background-position:right 10px center} #tf-view
 @media (min-width:821px){#lead-body td:nth-child(2){min-width:190px;max-width:300px}} #lead-body td:nth-child(2) :is(b,a,.small){overflow-wrap:anywhere} .row.nowrap>.check.grow{min-width:0} .row.nowrap>.check.grow>span{overflow-wrap:anywhere;min-width:0}
 #lead-body td:nth-child(2),#lead-body td:nth-child(2) *{white-space:normal}
 @media (max-width:640px){.wf-row-main b{white-space:normal;overflow:visible}}
+/* Writing to a lead */
+.mail-top{display:flex;align-items:center;gap:10px;padding:12px 14px;margin-bottom:14px}
+.mail-start{flex:1;min-width:0;text-align:left;min-height:44px;padding:10px 14px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;cursor:text;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-start:hover,.mail-start:focus-visible{border-color:var(--accent)}
+.mail-was{border-top:1px solid var(--line);padding-top:12px;margin-top:4px} .mail-was .mail-body{white-space:pre-wrap;font-size:14px;margin-top:6px;max-height:38vh;overflow:auto;overflow-wrap:anywhere}
+@media (max-width:620px){.mail-foot .btn.primary{flex:1 1 100%;order:-1;min-height:46px} .mail-foot .grow{display:none}}
+/* On a phone the box to write in has the whole width, its buttons sit under it, and nothing floats over Send. */
+@media (max-width:900px){
+  form[data-form="text.send"] .field.grow,form[data-form="text.send"] textarea,form[data-form="dm.send"] .field.grow,form[data-form="dm.send"] textarea,form[data-form="tm.reply"] textarea{flex:1 1 100%;width:100%}
+  form[data-form="text.send"],form[data-form="dm.send"],form[data-form="tm.reply"]{flex-wrap:wrap!important} form[data-form="text.send"] .btn.primary,form[data-form="dm.send"] .btn.primary,form[data-form="tm.reply"] .btn.primary{margin-left:auto;min-width:96px}
+  .mail-new .rt-bar,.box-reply .rt-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:2px} .mail-new .rt-bar>*,.box-reply .rt-bar>*{flex:none} .mail-new .rt-bar select,.box-reply .rt-bar select{width:auto}
+  .mail-new .rt-ed{min-height:150px!important}
+  form[data-form="text.send"],form[data-form="dm.send"],.box-reply{scroll-margin-bottom:96px} #texts-card{scroll-margin-bottom:90px}
+}
+@media (max-width:900px){body:has(#texts-card,.box.open,.mail-top) #quick-btn{display:none}}
+.box-thread{grid-template-columns:minmax(0,1fr)} .box-reply,.box-reply form,.box-reply .field,.mail-new,.mail-new .field{min-width:0} .mail-foot .btn.primary{justify-content:center;text-align:center}
+#wfc-times .row{gap:6px} #wfc-times select{flex:1 1 0;min-width:0;padding-right:26px} #wfc-times input[type=time]{flex:0 0 118px;width:118px;padding-left:8px;padding-right:6px}
