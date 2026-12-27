@@ -11,9 +11,9 @@ function payerSlice(x, cfg) {
   const { p, py } = x, out = {}; KEYS.forEach(k => out[k] = []);
   out.settings = publicSettings(cfg); out.settings.payerView = py.name; out.settings.payerId = py.id; out.settings.availability = Object.assign({}, out.settings.availability, { portalBook: false });
   out.contacts = [{ id: 'payer', name: py.name, partnerName: '', email: py.email, phone: '', tags: [], notes: '' }];
-  out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, autopay: null, timeline: [], deliverables: [] }];
+  out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
   out.contracts = S.contracts.filter(c => c.projectId === p.id && (c.payerId === py.id || c.otherId === py.id) && c.status !== 'draft').map(c => Object.assign({}, c, { body: '', audit: c.payerId === py.id ? c.audit : [], parentId: '' }));
-  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'); docStylesFor(out, out.contracts);
+  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
   return out;
 }
 /* Someone chose a collection in a shared pricing guide. They become a lead (or the lead they already are), and a draft proposal waits for the studio.
@@ -49,13 +49,13 @@ function publicSettings(cfg, types) {
   return { meta: { setup: true, sample: false }, studio: { name: s.studio.name, owner: s.studio.owner, email: s.studio.email, phone: s.studio.phone, website: s.studio.website, tz: s.studio.tz || '', look: clientLook(), book: bookLook(), credit: s.studio.credit !== false, brand: (s.custom || {}).brand || null, portal: (s.custom || {}).portal || null, kind: s.studio.kind || '' }, custom: { words: (s.custom || {}).words || {} },
     currency: s.currency, taxRate: Number(s.taxRate) || 0, taxShow: s.taxShow || '', stages: s.stages, sources: [], expenseCats: [], deliverables: [], team: [], sessionTypes: (types || typesListed()).map(publicType), availability: Object.assign({}, s.availability, { link: '', zoomOn: false, meetOn: false, gcalOn: false, gcalNote: '', gcalErr: '', gcalCals: [], gcalUse: null, own: (s.availability.own || []).filter(e => e.busy !== false).map(e => ({ start: e.start, end: e.end, allDay: !!e.allDay })) }), hosts: (s.hosts || []).map(h => ({ id: h.id, name: '', own: !!h.own, days: h.days || {}, external: (h.external || []).concat(h.gcalBusy || []).map(e => ({ start: e.start, end: e.end })) })),   // a host's hours and busy times only: no name, email or links
    
-    email: { mode: 'log', on: ['live', 'gmail'].includes((s.email || {}).mode) }, reminders: { on: false, before: 0, after: 0 }, payments: { link: s.payments.link || '', wise: s.payments.wise || '', bank: s.payments.bank || '', later: !!cfg.stripe && !!s.payments.later, tips: !!s.payments.tips && (!!cfg.stripe || tipCfg().mode === 'words'), tip: s.payments.tips ? tipCfg() : null, stripe: !!cfg.stripe, paypal: !!cfg.paypal, square: !!cfg.square, test: !cfg.stripe && !cfg.paypal && !cfg.square && !!cfg.test } };
+    email: { mode: 'log', on: ['live', 'gmail'].includes((s.email || {}).mode) }, reminders: { on: false, before: 0, after: 0 }, payments: { link: s.payments.link || '', wise: s.payments.wise || '', bank: s.payments.bank || '', later: !!cfg.stripe && !!s.payments.later, lateFee: lateFeeCfg().on ? lateFeeCfg() : null, tips: !!s.payments.tips && (!!cfg.stripe || tipCfg().mode === 'words'), tip: s.payments.tips ? tipCfg() : null, stripe: !!cfg.stripe, paypal: !!cfg.paypal, square: !!cfg.square, test: !cfg.stripe && !cfg.paypal && !cfg.square && !!cfg.test } };
 }
 function busyAppts(ownProjectId) {
   // The event type stays on a hidden booking so a group time can show how many spots are left. No names or details leave.
   return S.appts.filter(a => a.status === 'confirmed').map(a => a.projectId && a.projectId === ownProjectId ? a : { id: a.id, typeId: a.typeId || '', title: 'Busy', projectId: '', name: '', email: '', start: a.start, end: a.end, status: 'confirmed', notes: '', location: '', hostId: a.hostId || '' });
 }
-function busyDays() { return S.settings.availability.blockEventDays ? S.projects.filter(o => o.status === 'active' && o.bookedAt && o.eventDate).map(o => o.eventDate) : []; }
+function busyDays() { return S.settings.availability.blockEventDays ? S.projects.filter(o => o.status === 'active' && o.bookedAt && o.eventDate && !dateLetGo(o)).map(o => o.eventDate) : []; }
 
 /* The slice of studio data one client may see: their own project and nothing else. */
 function portalSlice(token, cfg) {
@@ -67,7 +67,7 @@ function portalSlice(token, cfg) {
   out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p);
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
-    team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null,
+    team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, noLateFee: !!p.noLateFee,
     tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
@@ -300,7 +300,7 @@ function publicFormView(token) {
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
 }
 
-const PROP_OVER = pr => `This proposal was open until ${fmtLong(pr.until)}. Send a message to ask for more time.`;
+const PROP_OVER = pr => `This proposal ended ${endSay(pr)}. Send a message to ask for more time.`;
 /* One action taken by a client from their portal link. Returns an error string, or '' when it worked. */
 function portalOp(token, op, meta, cfg) {
   let p = projectByToken(token), payer = null;
@@ -309,7 +309,7 @@ function portalOp(token, op, meta, cfg) {
   const mine = (list, id) => list.find(x => x.id === id && x.projectId === p.id && (list !== S.contracts || (payer ? x.payerId === payer.id || x.otherId === payer.id : !x.payerId)));
   if (op.op === 'viewed') {
     const now = nowISO();
-    if (op.kind === 'proposal') { const pr = mine(S.proposals, op.id); if (pr && !pr.viewedAt && pr.status !== 'draft') { pr.viewedAt = now; if (pr.status === 'sent') pr.status = 'viewed'; log(p, 'proposal', 'Client opened the proposal'); } }
+    if (op.kind === 'proposal') { const pr = mine(S.proposals, op.id); if (pr && !pr.viewedAt && pr.status !== 'draft') { pr.viewedAt = now; if (pr.status === 'sent') pr.status = 'viewed'; propClock(pr, 'opened'); log(p, 'proposal', 'Client opened the proposal'); } }
     if (op.kind === 'invoice') { const inv = mine(S.invoices, op.id); if (inv && !inv.viewedAt && inv.status !== 'draft') { inv.viewedAt = now; log(p, 'invoice', `Client opened invoice ${inv.number}`); } }
     if (op.kind === 'contract') { const c = mine(S.contracts, op.id); if (c && c.status === 'sent' && !c.audit.some(a => a.event.startsWith('Opened by client'))) c.audit.push({ ts: now, event: 'Opened by client' + (meta.ip ? ' from IP ' + meta.ip : '') }); }
     return '';
@@ -327,7 +327,7 @@ function portalOp(token, op, meta, cfg) {
   if (op.op === 'accept') { const pr = mine(S.proposals, op.id); if (!pr || pr.status === 'draft' || pr.status === 'closed' || !pr.final) return 'This proposal is not available.'; if (propEnded(pr)) return PROP_OVER(pr); if (pr.contractId) return 'Sign the agreement first.'; acceptProposal(pr); return ''; }
   if (op.op === 'sign') {
     const c = mine(S.contracts, op.id), NEW = 'The agreement changed while you had it open. This is the new one. Please read it and sign again.'; if (!c) return NEW;
-    { const over = S.proposals.find(q => propEnded(q) && (q.contractId === c.id || (c.kind === 'extra' && q.contractId === c.parentId))); if (over) return PROP_OVER(over); }
+    { const over = docProp('contract', c.id); if (propEnded(over)) return PROP_OVER(over); }
     if (c.status !== 'sent') return c.clientSig ? '' : NEW; if (op.at && c.sentAt && op.at !== c.sentAt) return NEW;
     const sig = op.sig || {}, name = str(sig.name, 120); if (name.length < 2) return 'Type your full legal name to sign.';
     let strokes = null;
@@ -347,13 +347,13 @@ function portalOp(token, op, meta, cfg) {
   }
   if (op.op === 'payTest') {
     if (cfg.stripe || cfg.paypal || cfg.square || !cfg.test) return 'Test payments are turned off.';
-    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.';
+    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (invShut(inv)) return PROP_OVER(docProp('invoice', inv.id));
     const part = inv.schedule.find(x => x.id === op.partId); if (!part) return 'That payment is not on this invoice.';
     payPart(inv, part.id, { method: 'Card (test mode)', paidBy: payer ? payer.name : '' }); return '';
   }
   // "I have sent it" (Wise or a bank transfer). It never marks anything paid: it tells the studio to look, and the studio records the payment.
   if (op.op === 'saidPaid') {
-    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (!S.settings.payments.wise && !S.settings.payments.bank) return 'That is not available here.';
+    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (invShut(inv)) return PROP_OVER(docProp('invoice', inv.id)); if (!S.settings.payments.wise && !S.settings.payments.bank) return 'That is not available here.';
     if (!inv.schedule.some(x => x.id === op.partId)) return 'That payment is not on this invoice.'; saidPaid(inv, op.partId, payer ? payer.name : ''); return '';
   }
   if (op.op === 'form') {
@@ -527,11 +527,12 @@ const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayM
 function payable(token, invoiceId, partId) {
   const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
-  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null;
+  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) };
+  const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   if (x) part.payBy = x.py.name; else delete part.payBy;
-  if (x) return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true, acct: str(p.stripeAcct, 40) };
-  return { projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
+  if (x) return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true, acct: str(p.stripeAcct, 40) };
+  return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
 }
 /* A tip is the one amount a client chooses. The server sets the limits (whole cents, $1 to $5,000, tips switched on and
    offered at this moment: tipNow in engine.js) and what is written down later is an amount Stripe says it collected, never a number from the page. */
@@ -553,7 +554,10 @@ function tipPaid(projectId, cents, ref) {
 function markPaid(invoiceId, partId, amountCents, method, ref) {
   const inv = S.invoices.find(x => x.id === invoiceId); if (!inv) return 'missing';
   const part = inv.schedule.find(x => x.id === partId); if (!part) return 'missing'; if (part.paidAt) return 'already';
-  if (Math.round(part.amount * 100) !== Number(amountCents)) return 'amount';
+  // They opened the payment page before a late fee was added (or taken off) and paid what it said then. That is what they owed when they started.
+  const cents = Number(amountCents), is = n => Math.round(n * 100) === cents; if (part.lateFee && is(part.amount - part.lateFee.amount)) lateFeeOff(inv, part.id, 'they started paying before it was added');
+  else if (part.feeWas && is(part.amount + part.feeWas)) { part.lateFee = { amount: part.feeWas, at: nowISO(), how: 'paid' }; part.amount = r2(part.amount + part.feeWas); delete part.feeOff; delete part.feeWas; }
+  if (!is(part.amount)) return 'amount';
   payPart(inv, part.id, { method: str(method, 60), ref: str(ref, 80) }); return 'paid';
 }
 
@@ -562,7 +566,7 @@ function setAutopay(projectId, card) { const p = proj(projectId); if (!p) return
 function autopayDue() {
   if (autoPaused()) return [];
   const td = today(), now = nowISO(), out = [];
-  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || !p.autopay || !p.autopay.on || inv.status === 'draft') return;
+  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv)) return;
     inv.schedule.forEach(x => { if (!x.paidAt && !x.apSkip && x.due && x.due <= td && x.apTry !== td && (x.apFails || 0) < 3 && !(x.apWait && x.apWait > now)) out.push({ projectId: p.id, invoiceId: inv.id, partId: x.id, attempt: x.apFails || 0, amount: Math.round(x.amount * 100), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${x.label} (${inv.number})`, card: p.autopay.card }); }); });
   return out;
 }
@@ -704,6 +708,7 @@ function ownerAlerts() {
     else if (e.type === 'contract.signed' && a.signed !== false) out.push({ to, subject: `Contract signed: ${who}`, body: `${who} signed their contract.${link}` });
     else if (e.type === 'payment.received' && a.paid !== false) out.push({ to, subject: `Payment received: ${who}`, body: `${who} paid${d.amount ? ' ' + money(d.amount) : ''}${d.payment ? ' (' + d.payment + ')' : ''}.${link}` });
     else if (e.type === 'payment.said' && a.paid !== false) out.push({ to, subject: `Payment on its way: ${who}`, body: `${who} says they sent ${money(d.amount)} for ${d.payment}. Check your account, then record the payment on the invoice.${link}` });
+    else if (e.type === 'proposal.ended' && a.signed !== false) out.push({ to, subject: `Proposal ended: ${who}`, body: `${who} ${d.signed ? 'signed their proposal and did not pay in time' : 'did not sign their proposal in time'}, so it has closed.${d.date ? ` ${fmtLong(d.date)} is open again.` : ''} You can open it again from their page.${link}` });
     else if (e.type === 'tip.received' && a.paid !== false) out.push({ to, subject: `Tip received: ${who}`, body: `${who} left you a tip of ${money(d.amount)}.${link}` });
     else if (e.type === 'message.received' && a.message !== false) out.push({ to, subject: `New message: ${who}`, body: `${who} wrote to you.${link}` });
     for (let i = n0; i < out.length; i++) out[i].url = '/app#project-' + p.id;
@@ -1134,12 +1139,12 @@ function crmCall(name, d, app) {
     if (d.id && !old) return fail('No record with that id in ' + list + '. Leave id out to add a new one.');
     if (list === 'contracts' || list === 'agreements') { if (crmSigned(old)) return fail('A signed contract cannot be changed. Make an amendment in the CRM instead.'); delete next.signatures; delete next.signedAt; if (next.status === 'signed' || next.status === 'countersigned') delete next.status; }
     // Money already recorded stays exactly as it is: a payment is only ever marked paid by the payment itself or by the owner in the CRM.
-    if (list === 'invoices' && Array.isArray(next.schedule)) { const was = (old && old.schedule) || []; next.schedule = next.schedule.map(x => { const o = was.find(y => y.id === (x && x.id)), c = Object.assign({}, x); ['paidAt', 'paidVia', 'ref', 'stripe', 'method', 'refunds'].forEach(k => { if (o && o[k] !== undefined) c[k] = o[k]; else delete c[k]; }); if (o && o.paidAt) c.amount = o.amount; if (!c.id) c.id = uid('pm'); return c; }); const gone = was.filter(o => o.paidAt && !next.schedule.some(x => x.id === o.id)); if (gone.length) return fail('A payment that was already made cannot be taken off an invoice.'); }
+    if (list === 'invoices' && Array.isArray(next.schedule)) { const was = (old && old.schedule) || []; next.schedule = next.schedule.map(x => { const o = was.find(y => y.id === (x && x.id)), c = Object.assign({}, x); ['paidAt', 'paidVia', 'ref', 'stripe', 'method', 'refunds', 'lateFee', 'feeOff', 'feeWas'].forEach(k => { if (o && o[k] !== undefined) c[k] = o[k]; else delete c[k]; }); if (o && o.paidAt) c.amount = o.amount; if (c.lateFee && Number(c.amount) < c.lateFee.amount) delete c.lateFee; if (!c.id) c.id = uid('pm'); return c; }); const gone = was.filter(o => o.paidAt && !next.schedule.some(x => x.id === o.id)); if (gone.length) return fail('A payment that was already made cannot be taken off an invoice.'); }
     if (list === 'campaigns' && ((old && old.kind === 'seq') || next.kind === 'seq')) {   // an email sequence: written here, switched on by the owner in the CRM
       Object.assign(next, { kind: 'seq', status: 'seq', on: !!(old && old.on) }); if (next.steps) next.steps = (Array.isArray(next.steps) ? next.steps : []).slice(0, 30).map(x => ({ id: str(x && x.id, 40) || uid('st'), days: Math.min(365, Math.max(0, Number(x && x.days) || 0)), subject: str(x && x.subject, 300), body: str(x && x.body, 20000) })); else if (!old) next.steps = []; if (!old && !next.trig) next.trig = 'join'; }
     else if (list === 'campaigns') { if (old && old.status && old.status !== 'draft') return fail('A campaign that has been sent or scheduled cannot be changed from here.'); next.status = 'draft'; delete next.sentAt; delete next.sendAt; }
     if (list === 'projects' && !old && !contactOf({ contactId: next.contactId }).id && !S.contacts.some(c => c.id === next.contactId)) return fail('A new project needs contactId, the id of a contact. Use create_lead to add a lead and its contact together.');
-    if (old) { crmKeep(list, old); Object.assign(old, next); crmNote(app, name, list, old.id, 'Changed ' + (crmName(old) || 'a record') + ' in ' + list + ': ' + Object.keys(next).slice(0, 8).join(', ')); return { ok: true, id: old.id, changed: Object.keys(next) }; }
+    if (old) { crmKeep(list, old); if (list === 'proposals' && next.until !== undefined && next.endsAt === undefined) { const day = str(next.until, 10); delete next.until; propEndSet(old, day ? { kind: 'date', day } : {}); } Object.assign(old, next); crmNote(app, name, list, old.id, 'Changed ' + (crmName(old) || 'a record') + ' in ' + list + ': ' + Object.keys(next).slice(0, 8).join(', ')); return { ok: true, id: old.id, changed: Object.keys(next) }; }
     const rec = Object.assign({ id: uid(CRM_PRE[list] || 'r') }, next); if (list === 'workflows') { rec.active = !!rec.active; rec.steps = Array.isArray(rec.steps) ? rec.steps : []; rec.trigger = rec.trigger && TRIGGERS[rec.trigger.type] ? rec.trigger : { type: 'manual' }; }
     a.push(rec); crmNote(app, name, list, rec.id, 'Added ' + (crmName(rec) || 'a record') + ' to ' + list); return { ok: true, id: rec.id, added: true };
   }
@@ -1183,7 +1188,7 @@ function mcpCall(a) {
     return { appointments: S.appts.filter(x => x.status === 'confirmed' && x.start.slice(0, 10) >= td && x.start.slice(0, 10) <= lim).sort((x, y) => x.start.localeCompare(y.start)).slice(0, 100).map(x => ({ title: x.title, start: x.start, end: x.end || '', with: x.name || '', project_id: x.projectId || '', location: x.location || '', booked_through: x.ext || 'Elevate' })) };
   }
   if (name === 'list_unpaid') {
-    return { today: td, unpaid: S.invoices.filter(i => i.status !== 'draft' && i.status !== 'void').flatMap(i => { const p = proj(i.projectId); return i.schedule.filter(x => !x.paidAt).map(x => ({ project_id: p ? p.id : '', project: p ? p.name : '', invoice: i.number, label: x.label, amount: x.amount, due: x.due || '', overdue: !!(x.due && x.due < td) })); }).sort((x, y) => String(x.due || '9').localeCompare(String(y.due || '9'))).slice(0, 200) };
+    return { today: td, unpaid: S.invoices.filter(i => i.status !== 'draft' && i.status !== 'void').flatMap(i => { const p = proj(i.projectId); return i.schedule.filter(x => !x.paidAt).map(x => ({ project_id: p ? p.id : '', project: p ? p.name : '', invoice: i.number, label: x.label, amount: x.amount, late_fee: (x.lateFee || {}).amount || 0, due: x.due || '', overdue: !!(x.due && x.due < td) })); }).sort((x, y) => String(x.due || '9').localeCompare(String(y.due || '9'))).slice(0, 200) };
   }
   if (name === 'list_workflows') {
     return { workflows: S.workflows.map(w => ({ id: w.id, name: w.name, on: !!w.active, starts_when: TRIGGERS[w.trigger.type] || w.trigger.type, steps: w.steps.map(s => stepText(s)) })),

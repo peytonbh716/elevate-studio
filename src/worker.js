@@ -1916,7 +1916,7 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
   const b = req.body || {}, provider = ['paypal', 'square'].includes(b.provider) ? b.provider : 'stripe', sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req);
   if (!cfg[provider]) throw new HttpError(400, 'That way to pay is not set up for this studio yet.');
   const r = await withStudio(sid, base, api => api.call('payable(a.t, a.i, a.p)', { t: token, i: String(b.invoiceId || ''), p: String(b.partId || '') }));
-  const pay = r.out; if (!pay) throw new HttpError(400, 'That payment is not available. It may already be paid.');
+  const pay = r.out; if (!pay) throw new HttpError(400, 'That payment is not available. It may already be paid.'); if (pay.over) throw new HttpError(400, pay.over);
   if (pay.must && cfg.stripe && (provider !== 'stripe' || b.save !== true)) throw new HttpError(400, 'This booking is paid with automatic card payments. Tick the box that says so, then pay by card.');
   const cents = Math.round(pay.amount * 100), back = `${base}/p/${token}`, pend = (id, ref) => q('insert into pending_pay(id, studio_id, provider, ref, invoice_id, part_id, amount) values($1,$2,$3,$4,$5,$6,$7)', [id, sid, provider, ref, pay.invoiceId, pay.partId, cents]);
   if (provider === 'paypal') {
@@ -1934,6 +1934,7 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
   const tipCents = b.tip == null || b.tip === '' || pay.payer ? 0 : Math.round(Number(b.tip) * 100);
   if (tipCents) { const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c, a.i, a.p)', { t: token, c: tipCents, i: pay.invoiceId, p: pay.partId }))).out; if (!tip) throw new HttpError(400, 'Enter a tip between $1 and $5,000.');
     Object.assign(params, { 'line_items[1][quantity]': '1', 'line_items[1][price_data][currency]': pay.currency, 'line_items[1][price_data][unit_amount]': String(tip.amount), 'line_items[1][price_data][product_data][name]': 'Tip, this time only', 'metadata[tip_add]': String(tip.amount) }); }
+  if (pay.by && pay.by < Date.now() + 23 * 36e5) params.expires_at = String(Math.floor(Math.max(pay.by, Date.now() + 31 * 6e4) / 1000));   // Stripe allows no less than half an hour
   if (b.save === true && !pay.payer) Object.assign(params, { customer_creation: 'always', 'payment_intent_data[setup_future_usage]': 'off_session', 'metadata[save]': '1' });
   if (isEmail(pay.email) && !/@example\./i.test(pay.email)) params.customer_email = pay.email;
   const s = await stripeReq(stripeKeyOf(cfg, pay.acct), 'POST', '/v1/checkout/sessions', params);
