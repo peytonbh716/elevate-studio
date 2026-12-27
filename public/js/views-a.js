@@ -926,7 +926,7 @@ PT.emails = p => {
 };
 CHG['email.tpl'] = (v, d) => { const t = S.emailTpls.find(x => x.id === v), p = proj(d.id); $('#f-em-subject').value = t ? fill(t.subject, p) : ''; $('#f-em-body').value = t ? fill(t.body, p) : ''; rtPull('f-em-body'); };
 FORM['email.send'] = async (v, f) => {
-  const p = proj(v.id), msg = sendEmail(p, { to: v.to, subject: v.subject, body: v.body }); mailRead(p.id);   // answering counts as reading
+  if (btnCheck(v.body, proj(v.id))) return; const p = proj(v.id), msg = sendEmail(p, { to: v.to, subject: v.subject, body: v.body }); mailRead(p.id);   // answering counts as reading
   if (msg.status === 'sending') { const b = f.querySelector('button.primary'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Sending'; await deliverGmail(msg); toast(msg.status === 'sent' ? 'Email sent' : (msg.error || 'The email did not send.'), msg.status === 'sent' ? '' : 'bad'); }
   else toast('Saved on the timeline. It was not emailed.');
   commit();

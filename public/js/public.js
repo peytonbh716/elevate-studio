@@ -69,6 +69,8 @@
         if (back) { const q = S.proposals.find(x => x.final && x.status === 'accepted' && (finalInv(x) || { schedule: [] }).schedule.some(y => y.paidAt)); if (q && finalInv(q).schedule.filter(y => y.paidAt).length === 1) { PD.doc = { kind: 'proposal', id: q.id }; PD.step = 4; } }
         // A button in an email that leads to their questionnaire.
         if (!back && location.hash === '#form') { const fs = S.formSends.find(x => x.status === 'sent'); if (fs) { ACT['portal.doc']({ kind: 'form', id: fs.id }); history.replaceState(null, '', location.pathname); } }
+        // A button in an email that opens one exact document. The agreement of an open proposal opens inside that proposal.
+        { const m = !back && /^#(proposal|contract|invoice|form)-([\w-]{2,40})$/.exec(location.hash); if (m) { let k = m[1], id = m[2]; const c = k === 'contract' && S.contracts.find(x => x.id === id), q = c && S.proposals.find(x => ['sent', 'viewed'].includes(x.status) && (x.contractId === c.id || (c.parentId && x.contractId === c.parentId))); if (q) { k = 'proposal'; id = q.id; } if ({ proposal: S.proposals, contract: S.contracts, invoice: S.invoices, form: S.formSends }[k].some(x => x.id === id && !(k === 'form' && x.status === 'submitted'))) ACT['portal.doc']({ kind: k, id }); history.replaceState(null, '', location.pathname + location.search); } }
         render();
         // Files the studio shared with this client arrive after the page is up.
         pub('GET', base + '/files').then(r => { if (r.files && r.files.length) { PORTAL_FILES.splice(0, PORTAL_FILES.length, ...r.files); render(); } }).catch(() => { });

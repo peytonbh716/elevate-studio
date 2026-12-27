@@ -46,12 +46,12 @@ const ppSample = (i, wide, n) => { const l = wide ? PP_SAMPLE_WIDE : PP_SAMPLE_T
 const PP_SAMPLE_TAG = '<span class="pp-sample">Sample photo. Clients do not see it.</span>';
 const PP_TONES = [['', 'None'], ['card', 'Soft band'], ['accent', 'Color band'], ['ink', 'Dark band']];
 const PP_TONED = ['heading', 'text', 'image', 'gallery', 'split', 'video', 'quote', 'faq', 'steps', 'columns', 'addons', 'packages', 'list', 'letter', 'timeline', 'cta'];
-const ppBullets = d => { const s = String(d || '').trim(), list = (/\n/.test(s) ? s.split('\n') : s.split(/,\s+/)).map(x => x.trim()).filter(Boolean); return list.length >= 3 ? list : null; };
+const ppBullets = k => { const l = pkgLines(k); return l.length >= 3 || l.some(x => x[0] === '#') ? l : null; };
 /* The package choice. live: the client's real buttons. Otherwise a still picture of them for the builder. */
 function ppPacks(pks, b, o = {}) {
   b = b || {}; const cards = b.layout === 'cards' && pks.length > 1 && pks.length <= 4, star = b.star === '' || b.star == null ? -1 : Number(b.star), tag = o.live ? 'button' : 'div';
-  return `<div class="${cards ? 'pp-pks n' + pks.length : 'stack'}">${pks.map((k, i) => { const bl = cards && ppBullets(k.desc);
-    return `<${tag} class="pkg${o.sel === k.id ? ' on' : ''}${i === star ? ' star' : ''}"${o.live ? ` data-act="pp.pk" data-id="${esc(k.id)}"` : ''}>${i === star ? `<span class="pkg-star">${esc(b.starLabel || 'Recommended')}</span>` : ''}<div class="row between"><b>${esc(k.name)}</b><span class="price">${money(k.price)}${pkgMonthly(k) ? `<small>then ${money(pkgMonthly(k))} a month</small>` : ''}</span></div>${bl ? `<span class="pkg-ul">${bl.map(x => `<span>${esc(x)}</span>`).join('')}</span>` : `<div class="small" style="margin-top:4px">${esc(k.desc)}</div>`}${cards ? `<span class="pkg-pick">${o.sel === k.id ? 'Selected' : 'Select'}</span>` : ''}</${tag}>`; }).join('')}</div>`;
+  return `<div class="${cards ? 'pp-pks n' + pks.length : 'stack'}">${pks.map((k, i) => { const bl = (cards || /\n/.test(k.desc || '')) && ppBullets(k);
+    return `<${tag} class="pkg${o.sel === k.id ? ' on' : ''}${i === star ? ' star' : ''}"${o.live ? ` data-act="pp.pk" data-id="${esc(k.id)}"` : ''}>${i === star ? `<span class="pkg-star">${esc(b.starLabel || 'Recommended')}</span>` : ''}<div class="row between"><b>${esc(k.name)}</b><span class="price">${money(k.price)}${pkgMonthly(k) ? `<small>then ${money(pkgMonthly(k))} a month</small>` : ''}</span></div>${bl ? `<span class="pkg-ul">${bl.map(x => (x[0] === '#' ? `<span class="h">${incMarks(x.slice(1).trim())}</span>` : `<span>${incMarks(x)}</span>`)).join('')}</span>` : `<div class="small" style="margin-top:4px">${pkgLines(k).map(incMarks).join(', ')}</div>`}${cards ? `<span class="pkg-pick">${o.sel === k.id ? 'Selected' : 'Select'}</span>` : ''}</${tag}>`; }).join('')}</div>`;
 }
 /* o.packages draws the package choice for a packages block: a function of the block (or ready HTML, as before).
    o.pick: the builder (blocks can be pressed, empty spots are marked). o.sample: sample photos and sample reviews may be shown. */

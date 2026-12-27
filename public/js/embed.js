@@ -64,24 +64,38 @@
       u = base + '/book/' + encodeURIComponent(bk.slug) + (bk.type ? '/' + encodeURIComponent(bk.type) : '') + '?' + (function () { var e = new URLSearchParams(q.toString()); e.set('embed', '1'); return e.toString(); })() + '#' + h.toString(); calKind = 'elevate';
     }
     if (!u) return answer(true);   // no calendar to show: carry on without one
-    calBox = document.createElement('div'); calBox.className = 'crm-form-calendar';
-    calBox.style.cssText = full ? 'position:fixed;inset:0;background:' + (calKind === 'calendly' ? '#fff' : 'transparent') : 'width:100%';
-    if (who.back) { var bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Back to the questions'; bb.style.cssText = (full ? 'position:fixed;left:12px;bottom:12px;z-index:2;box-shadow:0 6px 20px rgba(0,0,0,.25);' : 'display:block;margin:0 0 8px;') + 'font:600 14px system-ui,sans-serif;padding:10px 15px;border:1px solid #c9cedb;border-radius:999px;background:#fff;color:#111;cursor:pointer'; bb.addEventListener('click', function () { answer(false); }); calBox.appendChild(bb); }
-    var bar = null; if (full) { bar = document.createElement('div'); bar.textContent = 'Last step: pick a time'; bar.style.cssText = 'position:absolute;left:0;right:0;top:0;height:52px;display:flex;align-items:center;justify-content:center;font:600 16px system-ui,sans-serif;color:#111;background:#fff;border-bottom:1px solid #e3e6ee;z-index:1'; calBox.appendChild(bar); }
+    /* Two ways to show it: in place of the form, or in a window over it. The form's own page always uses the window, over the form's own background,
+       so it never looks like another page. Closing the window without a time leaves a button to open it again. */
+    var over = full || bk.show === 'over', btnCss = 'font:600 14px system-ui,sans-serif;padding:9px 14px;border:1px solid #c9cedb;border-radius:999px;background:#fff;color:#111;cursor:pointer';
+    calBox = document.createElement('div'); calBox.className = 'crm-form-calendar' + (over ? ' over' : '');
     cal = document.createElement('iframe'); cal.src = u; cal.title = 'Pick a time';
-    cal.style.cssText = full ? 'position:absolute;left:0;right:0;top:52px;bottom:0;width:100%;height:calc(100% - 52px);border:0;display:block' : 'width:100%;border:0;display:block;min-height:700px;height:' + (calKind === 'calendly' ? '1000px' : '700px') + ';background:transparent';
+    if (over) {
+      calBox.setAttribute('role', 'dialog'); calBox.setAttribute('aria-modal', 'true'); calBox.setAttribute('aria-label', 'Pick a time');
+      calBox.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(10,12,20,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:max(12px,3vh) 12px;box-sizing:border-box';
+      var card = document.createElement('div'); card.style.cssText = 'width:100%;max-width:1020px;height:min(860px,94vh);background:#fff;border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(0,0,0,.35)';
+      var bar = document.createElement('div'); bar.style.cssText = 'flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px 12px 20px;font:600 16px system-ui,sans-serif;color:#111;border-bottom:1px solid #e6e8ef'; var ti = document.createElement('span'); ti.textContent = 'Last step: pick a time'; bar.appendChild(ti);
+      var x = document.createElement('button'); x.type = 'button'; x.textContent = who.back ? 'Back to the questions' : 'Close'; x.style.cssText = btnCss;
+      var shut = function () { document.removeEventListener('keydown', esc); if (who.back) return answer(false); if (calBox) { calBox.remove(); calBox = null; cal = null; } }, esc = function (k) { if (k.key === 'Escape' && calBox) shut(); };
+      x.addEventListener('click', shut); document.addEventListener('keydown', esc); bar.appendChild(x); card.appendChild(bar);
+      cal.style.cssText = 'flex:1;width:100%;min-height:0;border:0;display:block;background:' + (calKind === 'calendly' ? '#fff' : 'transparent'); card.appendChild(cal); calBox.appendChild(card); document.body.appendChild(calBox); try { x.focus({ preventScroll: true }); } catch (z) { /* older browsers */ }
+      return;
+    }
+    calBox.style.cssText = 'width:100%';
+    if (who.back) { var bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Back to the questions'; bb.style.cssText = 'display:block;margin:0 0 8px;' + btnCss; bb.addEventListener('click', function () { answer(false); }); calBox.appendChild(bb); }
+    cal.style.cssText = 'width:100%;border:0;display:block;min-height:700px;height:' + (calKind === 'calendly' ? '1000px' : '700px') + ';background:transparent';
     calBox.appendChild(cal); f.parentNode.insertBefore(calBox, f.nextSibling); f.style.display = 'none';
-    try { calBox.scrollIntoView({ block: 'nearest' }); } catch (x) { /* older browsers */ }
+    // The questions may have been long: bring the top of the calendar into view, where the form was.
+    try { var r = calBox.getBoundingClientRect(); if (r.top < 0 || r.top > window.innerHeight * 0.6) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 90), behavior: 'smooth' }); } catch (z) { /* older browsers */ }
   };
   window.addEventListener('message', function (e) {
     if (!cal || e.source !== cal.contentWindow || !e.data) return; var d = e.data;
     if (calKind === 'calendly') {
       if (e.origin !== 'https://calendly.com') return;
-      if (!full && d.event === 'calendly.page_height' && d.payload && parseInt(d.payload.height, 10) > 0) cal.style.height = Math.min(4000, Math.max(500, parseInt(d.payload.height, 10))) + 'px';
+      if (!calBox.classList.contains('over') && d.event === 'calendly.page_height' && d.payload && parseInt(d.payload.height, 10) > 0) cal.style.height = Math.min(4000, Math.max(500, parseInt(d.payload.height, 10))) + 'px';
       if (d.event === 'calendly.event_scheduled') answer(true);
     } else {
       if (e.origin !== base) return;
-      if (!full && typeof d.crmBookHeight === 'number') cal.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
+      if (!calBox.classList.contains('over') && typeof d.crmBookHeight === 'number') cal.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
       if (d.crmBooked) setTimeout(function () { answer(true); }, 900);
     }
   });

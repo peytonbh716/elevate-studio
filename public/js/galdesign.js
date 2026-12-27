@@ -77,10 +77,8 @@ const gdCtx = () => { const it = gdItems(), g = it.length ? GAL.cur : null, p = 
 const gdSame = d => !!d.live && JSON.stringify(d.live) === JSON.stringify(d.site);
 function gdBar() {
   const d = galDesign(SBG), same = gdSame(d);
-  return `<button type="button" class="btn sm" data-act="gd.done" id="gd-done">‹ Galleries</button><input class="inp" id="gd-name" style="width:190px" value="${esc(d.name)}" data-chg="gd.name" aria-label="Name of this design" maxlength="40"><button class="btn sm" data-act="gd.pick" data-swap="1">Templates</button><span class="sb-sep"></span>
-    <div class="seg" role="group" aria-label="Screen size"><button class="${SB.dev === 'desk' ? 'on' : ''}" data-act="site.dev" data-d="desk" aria-pressed="${SB.dev === 'desk'}">Computer</button><button class="${SB.dev === 'phone' ? 'on' : ''}" data-act="site.dev" data-d="phone" aria-pressed="${SB.dev === 'phone'}">Phone</button></div>
-    <button class="btn sm" data-act="site.undo" id="site-undo" aria-label="Undo" ${SB.hist.length ? '' : 'disabled'}>↶</button><button class="btn sm" data-act="site.redo" id="site-redo" aria-label="Redo" ${SB.redo.length ? '' : 'disabled'}>↷</button>
-    <span class="grow"></span><span class="small muted" id="gd-state">${same ? 'Clients see this' : 'Clients do not see your changes yet'}</span><button class="btn sm" data-act="gd.keep" id="gd-keep">Save as my template</button><button class="btn primary" data-act="gd.save" id="gd-save" ${same ? 'disabled' : ''}>Save for clients</button>`;
+  return `<button type="button" class="btn sm" data-act="gd.done" id="gd-done">‹ Galleries</button><input class="inp" id="gd-name" style="width:190px" value="${esc(d.name)}" data-chg="gd.name" aria-label="Name of this design" maxlength="40">
+    <span class="grow"></span><span class="small muted" id="gd-state">${same ? 'Clients see this' : 'Clients do not see your changes yet'}</span><button class="btn primary" data-act="gd.save" id="gd-save" ${same ? 'disabled' : ''}>Save for clients</button>`;
 }
 CHG['gd.name'] = v => { const d = galDesign(SBG); if (d) { d.name = String(v).trim().slice(0, 40) || 'My design'; save(); } };
 ACT['gd.save'] = () => { const d = galDesign(SBG); if (!d) return; sbFlush(); d.live = clone(d.site); commit(); toast(GDG ? 'Saved. This is what your client sees.' : 'Saved. Every gallery with this design now looks like this.'); };

@@ -378,7 +378,7 @@ function cfMount(host, form, opt) {
         const r = await o.onSubmit(a, hp, resume ? { resume: resume } : {}); if (r && r.keep) { btn.disabled = false; return; }
         if (o.onSaved) o.onSaved(a, r || {});
         // Someone a rule sends elsewhere (not a fit, say) goes straight there and is never shown the calendar.
-        if (book === 'after' && !(r && r.ruled)) { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait">Pick a time to finish.</div></div>`); await o.onCalendar(a, { back: false }); }
+        if (book === 'after' && !(r && r.ruled)) { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait"><p>One step left: pick a time that works for you.</p><button type="button" class="cf-btn" data-cal-open>Pick a time</button></div></div>`); await o.onCalendar(a, { back: false }); }
         draw(cfDoneHTML(form, o, r && r.thanks, r && r.note)); if (o.onDone) o.onDone(a, r || {});
       } catch (x) { err.textContent = x.message || 'That did not work. Try again.'; err.hidden = false; btn.disabled = false; }
     } finally { busy = false; }
@@ -402,11 +402,13 @@ function cfMount(host, form, opt) {
     o.onPick(el.dataset.fid); };
   // One question at a time: picking a single choice moves on by itself.
   /* All questions on one page, with a calendar after them: picking an answer to the last question moves on by itself, as long as
-     everything asked for is filled in. Nobody has to find the button. A typed last answer still uses the button. */
-  const lastPick = e => { const t = e.target, f = t && t.closest && t.closest('form.cf-form'); if (!f || busy || !book || book === 'middle' || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return;
+     everything asked for is filled in. Nobody has to find the button. A typed last answer moves on once they leave the box, unless they went to
+     another question to change it. */
+  const lastPick = e => { const t = e.target, f = t && t.closest && t.closest('form.cf-form'); if (!f || busy || !book || book === 'middle' || t.type === 'checkbox' || t.type === 'file' || t.type === 'hidden' || !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !t.value) return; const typed = !(t.type === 'radio' || t.tagName === 'SELECT');
     if (o.paged && pg < cfPages(form).length - 1) return; const qs = Array.from(f.querySelectorAll('.cf-pg:not([hidden]) .cf-field, .cf-grid > .cf-field')).filter(x => !/cf-t-(hidden|heading|paragraph|statement|image|button|divider)/.test(x.className) && !x.hidden && x.offsetParent !== null);
     if (!qs.length || qs[qs.length - 1] !== t.closest('.cf-field')) return; const a = cfRead(f, form); if (cfMissing(form, a, o.paged ? pg : null).length) return;
-    setTimeout(() => { if (!busy && f.isConnected && f.requestSubmit) f.requestSubmit(); }, 350); };
+    if (typed && !t.checkValidity()) return;
+    setTimeout(() => { const at = root.activeElement || document.activeElement; if (e.type === 'focusout' && at === t) return; if (typed && at && at !== t && f.contains(at) && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(at.tagName)) return; if (!busy && f.isConnected && f.requestSubmit) f.requestSubmit(); }, typed ? 250 : 350); };
   const addUp = f => { const el = f && f.querySelector('.cf-total b'); if (el) el.textContent = cfMoney(cfTotal(form, cfRead(f, form)), form); };
   const change = e => { const t0 = e.target; if (t0 && t0.closest) addUp(t0.closest('form.cf-form')); if (t0 && (t0.type === 'radio' || t0.type === 'checkbox') && t0.closest) sel(t0.closest('.cf-field')); if (o.pick) return; if (!steps) return lastPick(e); const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-button):not(.cf-t-statement):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
   // The full-page look: press A, B, C to pick a choice.
@@ -419,7 +421,7 @@ function cfMount(host, form, opt) {
     if (btn) btn.disabled = true; t.disabled = true; let bad = ''; for (const x of got.slice(0, 10)) { if (x.size > 10e6) { bad = `${x.name} is larger than 10 MB.`; continue; } say.textContent = `Sending ${x.name}`; try { const r = await o.onFile(x, fl), now = cfFileList(box.querySelector('input[type=hidden]').value); fileSet(box, now.concat((r && r.name) || x.name)); } catch (y) { bad = y.message || 'That file did not go through. Try again.'; } }
     t.disabled = false; if (btn) btn.disabled = false; say.textContent = bad || 'PDF, photo or Word file, up to 10 MB each'; };
   root.addEventListener('change', files); root.addEventListener('click', e => { const u = e.target.closest && e.target.closest('[data-unfile]'); if (!u || o.pick) return; e.preventDefault(); const box = u.closest('.cf-file'), l = cfFileList(box.querySelector('input[type=hidden]').value); l.splice(Number(u.dataset.unfile), 1); fileSet(box, l); });
-  root.addEventListener('change', change);
+  root.addEventListener('change', change); if (!steps && !o.pick && book) root.addEventListener('focusout', e => { const t = e.target; if (t && t.type !== 'radio' && t.tagName !== 'SELECT') lastPick(e); });   // back in the last box and out again, without a change
   root.addEventListener('submit', submit); root.addEventListener('click', click); root.__cf = { submit, click, change };
   return root;
 }

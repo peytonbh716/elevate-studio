@@ -43,6 +43,8 @@
   var touched = function (e) { var el = (e.composedPath && e.composedPath()[0]) || e.target; if (!el || !el.name || String(el.name).indexOf('a_') !== 0) return; var has = el.type === 'checkbox' || el.type === 'radio' ? el.checked : String(el.value || '').trim() !== ''; mark('start'); if (has) mark('q:' + String(el.name).slice(2)); };
   root.addEventListener('input', touched, true); root.addEventListener('change', touched, true);
   window.addEventListener('pagehide', function () { send(true); });
+  // The window with the calendar was closed without a time: this opens it again.
+  var askCal = null; root.addEventListener('click', function (e) { if (askCal && e.target.closest && e.target.closest('[data-cal-open]')) { e.preventDefault(); askCal(); } });
   call('GET').then(function (r) {
     var form = r.form; document.title = form.name + ' · ' + r.studio;
     var bk = form.booking && form.booking.when ? form.booking : null;
@@ -59,7 +61,7 @@
       // Without the page around it answering (the form was put in a frame by hand), the calendar step is skipped.
       onCalendar: !bk ? null : function (answers, opt) {
         if (!hosted) return Promise.resolve(true);
-        return new Promise(function (done) { waiting = done; say({ crmFormCalendar: { name: String(answers[bk.nameId] || '').slice(0, 120), email: String(answers[bk.emailId] || '').slice(0, 200), back: !!(opt && opt.back) } }); });
+        return new Promise(function (done) { waiting = done; askCal = function () { say({ crmFormCalendar: { name: String(answers[bk.nameId] || '').slice(0, 120), email: String(answers[bk.emailId] || '').slice(0, 200), back: !!(opt && opt.back) } }); }; askCal(); });
       },
       onSaved: function (answers) {
         say({ crmFormSubmitted: KEY, crmFormTags: r.tags || null }); if (r.tags && !framed) count(r.tags, 'lead', location.href.split('#')[0], document.referrer, qs.get('fbclid'));

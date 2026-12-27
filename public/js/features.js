@@ -89,7 +89,7 @@ document.addEventListener('input', e => { if (e.target.id !== 'feat-q') return; 
 /* One quiet line at the top of a page: something it can do that is not in use yet. Closing it shows the next one another day; a person who closes three in a row on a page is left alone there. */
 const TIP_KEY = 'elevate-tips', tipSeen = () => { try { return JSON.parse(localStorage.getItem(TIP_KEY)) || {}; } catch (e) { return {}; } };
 function pageTip(route) {
-  if (route === 'dashboard' || (typeof ME === 'object' && ME && ME.user && ME.user.role && ME.user.role !== 'owner')) return '';
+  if (route === 'dashboard' || route === 'website' || (typeof ME === 'object' && ME && ME.user && ME.user.role && ME.user.role !== 'owner')) return '';
   const seen = tipSeen(), mine = FEATS.filter(f => f[6] === route && featOk(f)); if (!mine.length || mine.filter(f => seen[f[1]]).length >= 3 || seen['day:' + route] === today()) return '';
   const f = mine.find(x => !seen[x[1]] && featOk(x) && featOn(x) === false); if (!f) return ''; const here = /data-(?:to|go)="([^"]+)"/.exec(f[4]), stay = here && here[1] === route && f[3] === 'go';
   return `<div class="tipline" id="tipline"><span><b>${esc(f[1])}.</b> ${esc(f[2])}</span>${stay ? '' : featBtn(f, '', 'Show me')}<button type="button" class="btn sm ghost" data-act="go" data-to="features">See everything</button><button type="button" class="tip-x" data-act="feat.x" data-r="${esc(route)}" data-n="${esc(f[1])}" aria-label="Close this tip">×</button></div>`;
