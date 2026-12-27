@@ -147,3 +147,7 @@ html[data-t] body{font:400 17px/1.6 var(--text);background:var(--bg);color:var(-
 #g-films[data-film=posters] .gf-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}#g-films[data-film=posters] .gf-th{aspect-ratio:2/3}
 @media (max-width:700px){#g-films{padding:0 min(var(--ps),16px)}#g-films .gf-player{border-radius:var(--pr)}#g-films[data-film=list] .gf-card{grid-template-columns:30px minmax(0,1fr) 104px}#g-films[data-film=posters] .gf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#g-films[data-film=side] .gf-grid{grid-template-columns:minmax(0,1fr)}.gf-glow{filter:blur(34px) saturate(1.500)}}
 [data-preview] #g-films{pointer-events:none}[data-preview] .gfilms{min-height:200px}
+/* phones, standard layout: two columns with every photo whole (gridOf in gallery.js) */
+.g-grid.two{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--pg,6px);align-items:start}.g-grid.two::after{display:none}
+.g-grid.two>div:not(.g-it){display:grid;gap:var(--pg,6px);min-width:0}
+.g-grid.two .g-it,#g-photos .g-grid.two .g-it{width:100%!important;height:auto!important;aspect-ratio:var(--ar)}.g-grid.two>.g-it{grid-column:1/-1}
