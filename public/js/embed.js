@@ -9,12 +9,18 @@
   var base = new URL(s.src).origin, KEEP = /^(utm_|gclid$|fbclid$|msclkid$|ttclid$|gbraid$|wbraid$)/;
   // Remember where this visitor came from, so the form still knows after they click through a few pages.
   var here = new URLSearchParams(location.search), found = {}, any = false, saved = {};
-  here.forEach(function (v, k) { if (KEEP.test(k)) { found[k] = String(v).slice(0, 300); any = true; } });
+  here.forEach(function (v, k) { if (KEEP.test(k)) { found[k] = String(v).slice(0, 500); any = true; } });
   try { if (any) localStorage.setItem('crm_ad_tracking', JSON.stringify(found)); else saved = JSON.parse(localStorage.getItem('crm_ad_tracking') || '{}') || {}; } catch (e) { saved = {}; }
+  /* What Meta needs to match an ad click: its own two cookies on this website, and when the visitor arrived from the ad. Handed to the form or the
+     booking page in the frame, which cannot see them by itself. Nothing for a browser that asks not to be followed. */
+  var clickAt = 0; try { var ck = found.fbclid || saved.fbclid || '', had = JSON.parse(localStorage.getItem('crm_ad_click') || '{}') || {}; if (ck) { clickAt = had.c === ck ? Number(had.t) || 0 : 0; if (!clickAt) { clickAt = Date.now(); localStorage.setItem('crm_ad_click', JSON.stringify({ c: ck, t: clickAt })); } } } catch (e) { clickAt = found.fbclid ? Date.now() : 0; }
+  var cookie = function (n) { try { var m = new RegExp('(?:^|; )' + n + '=([^;]+)').exec(document.cookie); return m ? decodeURIComponent(m[1]).slice(0, 520) : ''; } catch (e) { return ''; } };
+  var webNow = function () { return navigator.globalPrivacyControl ? { gpc: 1 } : { fbp: cookie('_fbp'), fbc: cookie('_fbc'), click: found.fbclid || saved.fbclid || '', clk: clickAt, url: location.href.split('#')[0].slice(0, 500) }; }, webSaid = '';
+  var tellWeb = function (frame, any) { var w = webNow(), j = JSON.stringify(w); if (j === webSaid) return; webSaid = j; try { frame.contentWindow.postMessage({ crmWeb: w }, any ? '*' : base); } catch (e) { /* the frame is gone */ } };
   var token = s.getAttribute('data-form'), studio = s.getAttribute('data-booking'); if (!token && !studio) return;
   var q = new URLSearchParams(); q.set('embed', '1');
-  Object.keys(saved).forEach(function (k) { if (KEEP.test(k)) q.set(k, String(saved[k]).slice(0, 300)); });
-  here.forEach(function (v, k) { if (k !== 'embed' && k.charAt(0) !== '_') q.set(k, String(v).slice(0, 300)); });
+  Object.keys(saved).forEach(function (k) { if (KEEP.test(k)) q.set(k, String(saved[k]).slice(0, 500)); });
+  here.forEach(function (v, k) { if (k !== 'embed' && k.charAt(0) !== '_') q.set(k, String(v).slice(0, 500)); });
   q.set('_page', location.href.split('#')[0].slice(0, 500)); if (document.referrer) q.set('_ref', document.referrer.slice(0, 500));
   if (studio) {
     var type = s.getAttribute('data-type') || '', label = s.getAttribute('data-button');
@@ -37,7 +43,7 @@
       });
     } else { b.loading = 'lazy'; s.parentNode.insertBefore(b, s); }
     window.addEventListener('message', function (e) {
-      if (e.source !== b.contentWindow || !e.data) return; var d = e.data;
+      if (e.source !== b.contentWindow || !e.data) return; var d = e.data; tellWeb(b);
       if (typeof d.crmBookHeight === 'number') b.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
       if (d.crmBooked) { try { window.dispatchEvent(new CustomEvent('crmbooking:booked', { detail: { type: type } })); } catch (x) { /* older browsers */ } }
       if (typeof d.crmBookRedirect === 'string' && /^https?:\/\//i.test(d.crmBookRedirect)) location.href = d.crmBookRedirect;
@@ -88,7 +94,7 @@
     try { var r = calBox.getBoundingClientRect(); if (r.top < 0 || r.top > window.innerHeight * 0.6) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 90), behavior: 'smooth' }); } catch (z) { /* older browsers */ }
   };
   window.addEventListener('message', function (e) {
-    if (!cal || e.source !== cal.contentWindow || !e.data) return; var d = e.data;
+    if (!cal || e.source !== cal.contentWindow || !e.data) return; var d = e.data; if (calKind === 'elevate' && e.origin === base) { webSaid = ''; tellWeb(cal); }
     if (calKind === 'calendly') {
       if (e.origin !== 'https://calendly.com') return;
       if (!calBox.classList.contains('over') && d.event === 'calendly.page_height' && d.payload && parseInt(d.payload.height, 10) > 0) cal.style.height = Math.min(4000, Math.max(500, parseInt(d.payload.height, 10))) + 'px';
@@ -109,7 +115,8 @@
   }
   // Messages are trusted only when they come from this exact frame.
   window.addEventListener('message', function (e) {
-    if (e.source !== f.contentWindow || !e.data) return; var d = e.data;
+    if (e.source !== f.contentWindow || !e.data) return; var d = e.data; tellWeb(f, true);   // the form runs in a locked box with no address of its own, so the message goes to that frame and no address can be named
+    // Sent often enough that a cookie set a moment after the page opened is not missed.
     if (typeof d.crmFormHeight === 'number' && !full) f.style.height = Math.min(6000, Math.max(200, d.crmFormHeight)) + 'px';
     if (d.crmFormHello) { try { f.contentWindow.postMessage({ crmFormHost: 1 }, '*'); } catch (x) { /* the form is gone */ } }
     if (d.crmFormCalendar && !cal) {

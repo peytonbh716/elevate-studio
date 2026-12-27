@@ -87,7 +87,9 @@
     KEYSLUG = KEY; const seg = location.pathname.split('/').map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } }), CHANGE = seg[3] === 'change' ? (seg[4] || '') : '', TYPE = CHANGE ? '' : (seg[3] || '');
     const qs = new URLSearchParams(location.search), EMBED = qs.get('embed') === '1', url = '/api/public/book/' + encodeURIComponent(KEY), api = url + '?' + new URLSearchParams(CHANGE ? { change: CHANGE } : TYPE ? { type: TYPE } : {}).toString();
     const KEEP = /^(utm_source|utm_medium|utm_campaign|utm_content|utm_term|fbclid|gclid|msclkid|ttclid)$/;
-    qs.forEach((v, k) => { if (KEEP.test(k) && v) BK.track[k] = String(v).slice(0, 300); });
+    qs.forEach((v, k) => { if (KEEP.test(k) && v) BK.track[k] = String(v).slice(0, 500); });
+    let WEB = navigator.globalPrivacyControl ? { gpc: 1 } : { url: location.href.split('#')[0].slice(0, 500), clk: qs.get('fbclid') ? Date.now() : 0 };   // what the website around this page knows about the ad click (embed.js)
+    window.addEventListener('message', e => { if (e.source === window.parent && e.data && e.data.crmWeb && typeof e.data.crmWeb === 'object') WEB = e.data.crmWeb; });
     if (qs.get('_page')) BK.track.page_url = qs.get('_page').slice(0, 300); if (qs.get('_ref')) BK.track.referrer = qs.get('_ref').slice(0, 300);
     const hs = new URLSearchParams(location.hash.slice(1));   // a form's calendar step passes these after the #, which is never sent to a server
     BK.pre = { name: (qs.get('name') || hs.get('name') || '').slice(0, 120), email: (qs.get('email') || hs.get('email') || '').slice(0, 200) };
@@ -112,7 +114,7 @@
     ACT['bk.keep'] = () => { picking = false; BK.move = null; render(); };
     ACT['bk.cancelAsk'] = () => openModal('Cancel this booking?', `<p>Your time will be given up. You can book a new one any time.</p><div class="modal-foot"><button class="btn" data-act="modal.close">Keep my booking</button><button class="btn danger" data-act="bk.cancel">Cancel my booking</button></div>`, { noFocus: true });
     ACT['bk.cancel'] = async () => { closeModal(); try { const r = await pub('POST', url, { change: CHANGE, action: 'cancel' }); S = r.state; mine = S.mine || mine; if (r.error) toast(r.error, 'bad'); else toast('Your booking is cancelled'); } catch (e) { toast(e.message, 'bad'); } render(); };
-    bookAppt = (type, date, slot, who) => { OPS.push({ typeId: type.id, type: TYPE, date, slot, name: who.name, email: who.email, notes: who.notes || '', answers: who.answers || [], tracking: who.tracking || {}, tz: who.tz || '' }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
+    bookAppt = (type, date, slot, who) => { OPS.push({ typeId: type.id, type: TYPE, date, slot, name: who.name, email: who.email, notes: who.notes || '', answers: who.answers || [], tracking: who.tracking || {}, web: WEB, tz: who.tz || '' }); return { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + type.duration)}` }; };
     moveAppt = (a, date, slot) => { const t = S.settings.sessionTypes.find(x => x.id === a.typeId); OPS.push({ change: CHANGE, action: 'move', date, slot, tz: bkTz() }); return Object.assign(a, { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + (t ? t.duration : 30))}` }); };
     commit = async () => {
       const op = OPS.pop(); OPS.length = 0; if (!op) return render(); if (BK.busy) return;   // a second tap while the first is on its way does nothing

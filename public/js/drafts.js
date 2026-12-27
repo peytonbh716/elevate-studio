@@ -20,7 +20,8 @@ function drKeep() {
   if (typeof WFC !== 'undefined' && WFC && WFC_DIRTY) drPut('flow', WFC.id, WFC, WFC.name);
   const f = drMailForm(); if (f && f.dataset.typed) { const v = formVals(f); if (String(v.body || '').trim() || (String(v.subject || '').trim() && v.subject !== f.dataset.subj)) drPut('mail', v.id, { subject: v.subject || '', body: v.body || '', to: v.to || '' }, ''); else drDrop('mail', v.id); }
 }
-const drMailForm = () => document.querySelector('#content form[data-form="email.send"]');
+const drMailForm = () => document.querySelector('#modal-root form.mail-new') || document.querySelector('#content form[data-form="email.send"]');
+{ const was = closeModal; closeModal = function () { if (document.querySelector('#modal-root form.mail-new')) { drKeep(); const f = drMailForm(), left = f && f.dataset.typed && drGet('mail', (f.querySelector('[name=id]') || {}).value); if (left && String(left.data.body || '').trim()) toast('Kept as a draft. Press Email to carry on.'); } return was.apply(this, arguments); }; ACT['modal.close'] = closeModal; }
 setInterval(drKeep, 1500); window.addEventListener('pagehide', drKeep); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') drKeep(); });
 document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('form[data-form="email.send"]'); if (f) f.dataset.typed = '1'; }, true);
 document.addEventListener('change', e => { const f = e.target.closest && e.target.closest('form[data-form="email.send"]'); if (f) f.dataset.typed = '1'; }, true);
@@ -33,7 +34,7 @@ function drMailBack() {
   if (!d || !sub || !body || body.value.trim()) return; sub.value = d.data.subject; body.value = d.data.body; if (to && d.data.to && to.type !== 'hidden') to.value = d.data.to; rtPull(body.id); f.dataset.typed = '1';
   if (Date.now() - d.at > 15000) f.insertAdjacentHTML('afterbegin', `<p class="small muted dr-line" id="dr-mail">Your unsent draft from ${esc(drAgo(d))} is back. <button type="button" class="linkbtn" data-act="dr.mailClear" data-id="${esc(id)}">Clear it</button></p>`);
 }
-ACT['dr.mailClear'] = d => { drDrop('mail', d.id); const f = drMailForm(); if (f) { delete f.dataset.typed; const b = f.querySelector('textarea[name=body]'); if (b) b.value = ''; } render(); };
+ACT['dr.mailClear'] = d => { drDrop('mail', d.id); const f = drMailForm(); if (f) { delete f.dataset.typed; const b = f.querySelector('textarea[name=body]'); if (b) b.value = ''; if (f.closest('#modal-root')) { const s = f.querySelector('[name=subject]'); if (s) s.value = f.dataset.subj || ''; if (b) rtPull(b.id); const l = document.getElementById('dr-mail'); if (l) l.remove(); return; } } render(); };
 { const was = FORM['email.send']; FORM['email.send'] = async (v, f) => { const n = S.messages.length, r = await was(v, f); if (S.messages.length > n) { drDrop('mail', v.id); const g = drMailForm(); if (g && String((g.querySelector('textarea[name=body]') || {}).value || '') === v.body) { delete g.dataset.typed; render(); } } return r; }; }
 { const was = sendEmail; sendEmail = function (p, m, o) { const r = was.apply(this, arguments); if (!(o || {}).auto) { drDrop('mail', p.id); const f = drMailForm(); if (f && (f.querySelector('[name=id]') || {}).value === p.id) delete f.dataset.typed; } return r; }; }
 { const was = ACT['h.logout']; if (was) ACT['h.logout'] = d => { drAll('mail').forEach(x => drDrop('mail', x.id)); return was(d); }; }

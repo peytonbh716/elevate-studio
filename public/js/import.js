@@ -579,8 +579,8 @@ FORM['imp.run'] = () => { const pn = document.querySelector('#imp-pname'); if (p
 ACT['imp.undo'] = d => confirmModal('Undo this import', 'This removes every project, contact, payment, form and template that import added, and the history and tasks it added to projects you already had. Anything you changed on them since is removed too.', 'imp.undo2', { id: d.id }, 'Undo import');
 ACT['imp.undo2'] = d => { const n = undoImport(d.id); closeModal(); toast(`Import undone. ${n} project${n === 1 ? '' : 's'} removed.`); commit(); };
 ACT['imp.see'] = () => { closeModal(); if ((S.settings.meta.lastImport || {}).pipeline) return go('pipeline'); V.lf = Object.assign(V.lf, { show: 'all', q: '', stage: '', src: '', sort: 'created', dir: -1 }); go('leads'); };
-ACT['proj.autoOn'] = d => { const p = proj(d.id); if (p) { delete p.noAuto; closeModal(); toast('Automatic emails and workflows are on for this one'); commit(); } };
-ACT['proj.autoOff'] = d => { const p = proj(d.id); if (p) { p.noAuto = true; S.runs.forEach(r => { if (r.projectId === p.id && r.status === 'active') r.status = 'stopped'; }); closeModal(); toast('Automatic emails and workflows are off for this one'); commit(); } };
+ACT['proj.autoOn'] = d => { const p = proj(d.id); if (p) { delete p.noAuto; delete p.autoOff; closeModal(); toast('Automatic emails and workflows are on for this one'); commit(); } };
+ACT['proj.autoOff'] = d => { const p = proj(d.id); if (p) { p.noAuto = true; p.autoOff = true; S.runs.forEach(r => { if (r.projectId === p.id && r.status === 'active') r.status = 'stopped'; }); closeModal(); toast('Automatic emails and workflows are off for this one'); commit(); } };
 
 /* ---------- Microsoft Office files, read and written right here in the browser ----------
    An .xlsx or .docx file is a zip of XML files. Nothing is sent anywhere: the file is opened on this computer. */
