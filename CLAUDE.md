@@ -1259,8 +1259,42 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
   and `siteBoxOf(which)` on the server, never `S.settings.siteDraft` directly.
 - Addresses: `/s/<studio>` and `/s/<studio>--<slug>` (`siteBySlug` in `src/site.js`). `siteData().at` is the address name for links and embeds;
   `slug` stays the studio's own, which the booking page needs.
-- `site_domains.site` says which website a domain shows ('' is the first). One domain for each website. Gallery links prefer the first website's domain.
+- `site_domains.site` says which website a domain shows ('' is the first). One domain for each website. Where gallery links live: see 3.7.0.
 - Everything about free code, the draft and Publish holds for each website by itself. A copy or a new website is never published.
 - Assistants: `site_list`, `site_create`, and `site` on every other site tool. Without `site` they work on the main one, as before.
 - Website pages are sent with `Referrer-Policy: strict-origin-when-cross-origin`, because YouTube will not play a video when it cannot see the site it is
   on (error 153). Everything else keeps `no-referrer`: portal, gallery and document links are private. Every video `<iframe>` carries its own `referrerpolicy`.
+
+## The builder, accounts, signing together (3.7.0)
+
+**The builder** (`public/js/canvas.js`), shared by the website, galleries and documents:
+
+- Left (`cvLeft`): Pages (each page, its settings `cvPageSet`, and the open page's sections) and Site. Right (`#cv-right`): settings for what is picked.
+  Bottom (`sbFoot`): add, undo, and Computer / Both / Phone. Top (`sbBar`, `gdBar`, `ddBar`): which one it is, Preview, Publish.
+- Two frames can be on screen (`cvFrames()`, `data-dev` desk or phone). The one being worked on has the id `site-frame` and `SB.dev` says which it is;
+  `cvTurn` moves that to the other one when it is pressed. Everything else only talks to `cvFrame()`. Each frame keeps its own `_secs`, `_k`, `_x`, `_y`, `_s`.
+- Phone sizes are the `PHONES` list. Add new phones there. The size, the view, the divider and the folded menu are remembered on the device only.
+- The main menu folds (`railDraw` in `public/js/ui.js`): folded by default in the builders (`BUILDERS`), open everywhere else.
+
+**Several accounts of one app through Composio.** The first account is the Composio user `elevate-<studio>`. Each extra one is its own Composio user,
+`elevate-<studio>-<slot>`, listed in `settings.appAccts`; a host's own is `-<host id>`. Composio would otherwise use whichever account was added last.
+A workflow step keeps `slot`; an event type keeps `zoomAcct`; a booking keeps `zoomBy`, so its meeting is moved and removed in the account it was made in.
+`composio_zoom` holds one recording trigger for each Zoom account.
+
+**Several Stripe accounts.** `stripe_key` is the first. Others are the secrets `stx_<id>`, `stxn_<id>` (name) and `stxw_<id>`. Which one a client pays into is
+`project.stripeAcct`, read on the server by `payable` and `tipable`. Never take it from the page that asks for a payment. A saved card stays with the
+account it was saved in (`autopay.acct`) and is never charged in another one. The gallery store uses the first account.
+
+**Gallery addresses.** A gallery opens at `/g/...` on every address of this CRM. `galhome:<studio>` in `meta` is what links are written with: `crm` or a
+connected website domain (`home` in `src/gallery.js`).
+
+**Signing.**
+- Everyone who signs a contract does it on one page; someone on a link of their own (`otherId`, `py.only`) sees only that document and has nothing to pay.
+- A blank is for the studio, a client or the other person (`who`), or fills itself from a client field (`auto: 'f:<field>'`). `contractMissing` and
+  `proposalMissing` also look in attached documents. `docFields` fills invoice fields in emails sent by hand.
+- `spreadDue`: when any payment would already be late, all of them are spread evenly to the last date.
+- Proposals can be `closed` (another was accepted). `pr.keep` leaves one open, `reopenProposal` opens it again.
+- What an invoice line includes is `inc` (lines of text), drawn by `incList`.
+
+**A form with a calendar** shows the calendar in place of the form, or in a window over it where the space is too small (`over` in `public/js/embed.js`).
+With `booking.show` the answers are saved before the calendar opens and the visitor is not told anything was sent.
