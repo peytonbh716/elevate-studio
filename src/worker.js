@@ -741,6 +741,11 @@ async function stripeReq(key, method, pathname, params, idem) {
   if (!r.ok) throw Object.assign(new HttpError(502, 'The payment service refused the request: ' + String((j.error && j.error.message) || r.status).slice(0, 200)), { refused: true, reason: String((j.error && (j.error.decline_code || j.error.code || j.error.message)) || r.status).slice(0, 120) });
   return j;
 }
+// Which of the studio's Stripe accounts holds a payment, and its number there. Asked one account at a time, the client's own first.
+async function stripeWhere(cfg, ref, hint) {
+  let first = null; for (const acct of [...new Set([stripeAcctOf(cfg, hint), ''].concat(Object.keys(cfg.stripeX)))]) { try { const k = stripeKeyOf(cfg, acct); if (!k) continue; if (/^cs_/.test(ref)) { const s = await stripeReq(k, 'GET', '/v1/checkout/sessions/' + encodeURIComponent(ref)); if (s.payment_intent) return { acct, id: s.payment_intent }; continue; } await stripeReq(k, 'GET', (/^ch_/.test(ref) ? '/v1/charges/' : '/v1/payment_intents/') + encodeURIComponent(ref)); return { acct, id: ref }; } catch (e) { first = first || e; } }
+  throw first || new HttpError(400, 'Stripe does not know this payment. It may belong to an account that is no longer connected.');
+}
 // A gallery order paid by card. The amount comes from the payment service and must equal the order's own total (orderPaid checks).
 async function settleOrder(studioId, session, base) {
   const md = session.metadata || {}; if (session.payment_status !== 'paid' || md.studio_id !== studioId || !md.order_id) return 'ignored';
@@ -1345,6 +1350,17 @@ app.post('/api/push/test', auth, staff, sameSite, limit('pushtest', 20, 36e5), w
 app.post('/api/connect/meta/test', auth, owner, sameSite, limit('acttest', 20, 36e5), wrap(async (req, res) => {
   const cfg = await studioCfg(req.user.studio_id), r = await metaSend(cfg, { occurred_at: new Date().toISOString(), contact: { email: req.user.email, name: req.user.name }, project: {}, data: { name: 'Lead', id: 'test.' + rid(8) } }, String((req.body || {}).code || '').trim());
   if (!r.ok) throw new HttpError(400, 'Meta said: ' + r.error); res.json({ ok: true });
+}));
+/* Money back to a client's card. Owner only, never on a page's say-so: the amount is checked against the studio's own record of the payment,
+   and the same request sent twice reaches Stripe as one refund. */
+app.post('/api/refund', auth, owner, sameSite, limit('refund', 20, 36e5), wrap(async (req, res) => {
+  const b = req.body || {}, sid = req.user.studio_id, ask = { invoiceId: String(b.invoiceId || '').slice(0, 60), partId: String(b.partId || '').slice(0, 60), amount: Number(b.amount), left: b.left };
+  const r = await withStudio(sid, baseUrl(req), api => ({ d: api.call('refundAsk(a)', ask), cfg: api.cfg })), d = (r.out || {}).d || {}; if (d.error) throw new HttpError(400, d.error);
+  const cfg = await studioCfg(sid); if (!cfg.stripeKey) throw new HttpError(400, 'Stripe is not connected any more. Connect it again under Settings, Payments, or refund this in Stripe and record it here.');
+  const at = await stripeWhere(cfg, d.ref, d.acct), rf = await stripeReq(stripeKeyOf(cfg, at.acct), 'POST', '/v1/refunds', { [/^ch_/.test(at.id) ? 'charge' : 'payment_intent']: at.id, amount: String(d.cents), 'metadata[studio_id]': sid, 'metadata[invoice_id]': ask.invoiceId, 'metadata[part_id]': ask.partId }, `refund-${sid}-${ask.partId}-${d.nth}-${d.cents}`);
+  if (['failed', 'canceled'].includes(rf.status)) throw new HttpError(502, 'Stripe could not make this refund. Look at the payment in Stripe.');
+  const w = await withStudio(sid, baseUrl(req), api => api.call('refundPart(a.i, a.p, a.n, a.o)', { i: ask.invoiceId, p: ask.partId, n: d.amount, o: { how: 'To their card, through Stripe', ref: rf.id, note: String(b.note || '').slice(0, 200) } }));
+  if (w.out) throw new HttpError(500, 'The money is on its way back, but it could not be written down here. Record it by hand with "I already gave it back".'); res.json({ ok: true });
 }));
 app.post('/api/mail/check', auth, owner, sameSite, limit('mailcheck', 30, 6e5), wrap(async (req, res) => { await pullMail(req.user.studio_id); res.json(await mePayload(req)); }));
 app.post('/api/hooks', auth, owner, sameSite, wrap(async (req, res) => {
@@ -2404,13 +2420,18 @@ app.post('/api/public/book/:slug', limit('book', 10, 6e5), wrap(async (req, res)
       else try { zoom = await videoMake(s.id, cfg, zoomBy, plan); if (zoom) zoom.by = zoomBy; } catch (e) { zoomNote = String(e.message || videoName(plan) + ' could not make the meeting.').slice(0, 150); } }
   }
   const r = await withStudio(s.id, baseUrl(req), api => ({
-    error: change ? api.call('bookChange(a)', { token: change, action: b.action, date: b.date, slot: b.slot }) : api.call('bookOp(a)', { typeId: b.typeId, date: b.date, slot: b.slot, name: b.name, email: b.email, notes: b.notes, answers: b.answers, tracking: b.tracking, hostId, zoom, zoomNote }),
+    error: change ? api.call('bookChange(a)', { token: change, action: b.action, date: b.date, slot: b.slot, tz: b.tz }) : api.call('bookOp(a)', { typeId: b.typeId, date: b.date, slot: b.slot, name: b.name, email: b.email, notes: b.notes, answers: b.answers, tracking: b.tracking, tz: b.tz, hostId, zoom, zoomNote }), made: change ? change : api.call("(S.appts[S.appts.length - 1] || {}).token || ''"),
     slice: api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type, change })
   }));
   if (zoom && r.out.error && /^\d{6,20}$/.test(zoom.id)) await zoomCall(cfg, zoomUserFor(s.id, zoomBy), 'ZOOM_DELETE_A_MEETING', { meeting_id: zoom.id }).catch(() => { });   // the time went to someone else: remove the meeting just made
   if (change && !r.out.error) { const c2 = await studioCfg(s.id); if (c2.composio) await zoomSync(s.id, c2).catch(() => { }); }
   if (!r.out.error) bg((async () => { const c3 = await studioCfg(s.id); if (c3.composio) await gcalSync(s.id, c3); })());   // into the host's Google Calendar, without making the client wait
-  res.json({ state: r.out.slice, error: r.out.error || '' });
+  res.json({ state: r.out.slice, error: r.out.error || '', cal: r.out.error || b.action === 'cancel' ? '' : r.out.made });
+}));
+// The calendar file behind "Add it to your calendar". The long code is the same one that opens their own booking.
+app.get('/book/:slug/calendar/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
+  const s = await studioBySlug(req.params.slug), r = await withStudio(s.id, baseUrl(req), api => api.call('apptIcs(a)', String(req.params.token || '').slice(0, 200))); if (!r.out) throw new HttpError(404, 'This booking is no longer on.');
+  res.type('text/calendar; charset=utf-8').set({ 'Content-Disposition': 'attachment; filename="booking.ics"', 'Cache-Control': 'private, no-store' }).send(r.out);
 }));
 app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
   if (!tokenOk(req.params.token)) throw new HttpError(404, 'This form is not available.');
