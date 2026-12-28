@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.15.0";
+export const VERSION = "3.15.1";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -3425,6 +3425,12 @@ function publicFormSubmit(token, raw, x) {
   const f = formByToken(token); if (!f) return { error: 'This form is no longer active.' };
   const a = cleanAnswers(f, raw), o = x || {}, bk = formBooking(f);
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
+  // Someone whose details were already saved (form.early): the answers they have given since are added to that lead, also when a rule ended the form.
+  if (o.part && f.early && o.resume) {
+    const at = S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5), p = at && proj(at.projectId); if (!p) return { resume: '' };
+    const d = formLeadData(f, a); at.answers = a; fillLead(p, d); formExtras(p, f, a, d); if (o.web) webKeep(p, o.web); if ((formPath(f, a).ended || formEndRule(f, a)) && !at.ended) { at.ended = true; log(p, 'form', `Their answers ended "${f.name}" early.`); }
+    return { resume: at.resume };
+  }
   if (formPath(f, a).ended || formEndRule(f, a)) return { error: 'This form ended early for these answers, so nothing was sent.' };   // an early ending is never a lead
   // Before the calendar of a "must pick a time" form: does a rule send this person somewhere else? Nothing is saved by asking.
   if (o.peek) return { ruled: !!formRuled(f, a) };

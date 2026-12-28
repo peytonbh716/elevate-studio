@@ -479,6 +479,12 @@ function publicFormSubmit(token, raw, x) {
   const f = formByToken(token); if (!f) return { error: 'This form is no longer active.' };
   const a = cleanAnswers(f, raw), o = x || {}, bk = formBooking(f);
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
+  // Someone whose details were already saved (form.early): the answers they have given since are added to that lead, also when a rule ended the form.
+  if (o.part && f.early && o.resume) {
+    const at = S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5), p = at && proj(at.projectId); if (!p) return { resume: '' };
+    const d = formLeadData(f, a); at.answers = a; fillLead(p, d); formExtras(p, f, a, d); if (o.web) webKeep(p, o.web); if ((formPath(f, a).ended || formEndRule(f, a)) && !at.ended) { at.ended = true; log(p, 'form', `Their answers ended "${f.name}" early.`); }
+    return { resume: at.resume };
+  }
   if (formPath(f, a).ended || formEndRule(f, a)) return { error: 'This form ended early for these answers, so nothing was sent.' };   // an early ending is never a lead
   // Before the calendar of a "must pick a time" form: does a rule send this person somewhere else? Nothing is saved by asking.
   if (o.peek) return { ruled: !!formRuled(f, a) };
