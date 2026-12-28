@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.14.0";
+export const VERSION = "3.15.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -252,7 +252,7 @@ const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'prop
 let S = {};
 /* True when this code runs in the hosted app (a real server keeps the data and runs automations). */
 const HOSTED = typeof window !== 'undefined' && !!window.__HOSTED__;
-const V = { route: 'dashboard', id: null, tab: 'overview', mode: 'studio', portalProject: null, pipeView: 'board', calMonth: null, f: {}, lf: { show: 'leads', q: '', stage: '', src: '', sort: 'created', dir: -1, more: {}, n: 100, view: '' } };
+const V = { route: 'dashboard', id: null, tab: 'overview', mode: 'studio', portalProject: null, pipeView: 'board', calMonth: null, f: {}, lf: { show: 'all', q: '', stage: '', src: '', sort: 'created', dir: -1, more: {}, n: 100, view: '' } };
 
 /* ---------- saving one record at a time ----------
    Two copies of the data can change at once: this browser and the server (another person, a client signing, an automation).
@@ -515,7 +515,7 @@ function fieldMap(p, extra) {
     'package.name': pk ? pk.name : 'your package', 'package.price': pk ? pkgMoney(pk) : '', 'package.details': (pk ? pkgWords(pk) : '') + (extra && extra.__invs && addedWords(invs) ? (pk && pk.desc ? (/\n- /.test(pkgWords(pk)) ? '\n- Also included: ' : '. Also included: ') : '') + addedWords(invs) : ''), 'package.addons': addedWords(invs) || 'none', 'invoice.items': invs.flatMap(i => i.items || []).filter(x => x.desc && !x.planAdj).map(x => `${x.desc}${x.qty !== 1 ? ' × ' + x.qty : ''}`).join('\n- '),
     'invoice.total': money(tot.total), 'invoice.balance': money(tot.balance), 'invoice.nextDue': next ? fmtD(next.due) : 'no payments due', 'invoice.nextAmount': next ? money(next.amount) : money(0),
     'payment.schedule': invs.flatMap(i => i.schedule).map(x => `${x.label}: ${money(x.amount)} due ${fmtD(x.due)}`).concat(invs.filter(i => i.monthly).map(i => `After that: ${money(i.monthly)} every month, month to month`)).join('\n') || 'See invoice',
-    'portal.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : '[your client portal link]', 'portal.password': p.portalPw || '', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'sample.work': sampleWork(), 'today': fmtD(today()), 'file.words': 'Open your page', 'file.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''
+    'portal.link': portalUrl(p) || '[your client portal link]', 'portal.password': p.portalPw || '', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'sample.work': sampleWork(), 'today': fmtD(today()), 'file.words': 'Open your page', 'file.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''
   }, extra || {});
 }
 // One sentence for a first reply: whether the date they asked about is free. It checks the events already booked.
@@ -530,6 +530,17 @@ function fillLines(v, at, s) { if (typeof v !== 'string' || !v.includes('\n')) r
 // A name that ends in a period (Co., Inc.) at the end of a sentence does not get a second one.
 const noDot = (v, i, s) => (typeof v === 'string' && /\.$/.test(v) && s[i] === '.' && s[i + 1] !== '.' ? v.slice(0, -1) : v);
 function fill(text, p, extra) { const m = fieldMap(p, extra); return String(text || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (x, k, at, all) => { if (k in m) return fillLines(noDot(m[k], at + x.length, all), at, all); const v = /^(payment|retainer|event)\./.test(k) ? dynField(k, p, m.__invs || S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft')) : null; return v == null ? x : v; }); }
+
+/* ---------- a client's portal link ----------
+   portalToken is the key and always works. slugs holds the readable endings on top of it, newest first: { s: 'ava-and-ryan-k7x2m9', c: 1 }. c says it carries
+   a code nobody can guess. An ending without a code is only allowed while the page has a password, because names are easy to guess and the page holds
+   contracts, addresses and payments. Older endings keep opening the page, so a link already sent never breaks. The server looks them up (portalBySlug in worker.js). */
+const portalEnd = p => (p && ((p.slugs || [])[0] || {}).s) || (p && p.portalToken) || '';
+const portalUrl = p => (typeof PORTAL_BASE === 'string' && p && p.portalToken ? PORTAL_BASE + '/p/' + portalEnd(p) : '');
+const slugName = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
+const slugFor = p => { const c = contactOf(p) || {}; return slugName(c.partnerName ? first(c.name) + ' and ' + first(c.partnerName) : c.name || p.name) || 'client'; };
+const slugCode = () => { const n = crypto.getRandomValues(new Uint32Array(6)); return Array.from(n, v => 'abcdefghjkmnpqrstuvwxyz23456789'[v % 31]).join(''); };
+function setPortalName(p, name, coded) { const n = slugName(name); if (!n) { p.slugs = []; return ''; } const bare = !!p.portalPw && !coded, s = bare ? n : n + '-' + slugCode(); p.slugs = [bare ? { s } : { s, c: 1 }].concat((p.slugs || []).filter(y => y.s !== s)).slice(0, 6); return s; }
 
 /* ---------- leads + stages ---------- */
 function upsertContact(d) {
@@ -611,6 +622,7 @@ function createLead(d, opt = {}) {
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
+  if (p.portalToken) setPortalName(p, slugFor(p));
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
   if (opt.pipe) pipeStart(p, opt.pipe);   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
   // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
@@ -1447,7 +1459,7 @@ function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
   // Anything still waiting to fill in (a button added in the Send window, a signature) fills in here, so a button always leaves with a real address.
-  if (/\{\{/.test(m.body + m.subject)) { const x = Object.assign({}, m.link ? { 'portal.link': m.link } : {}, docFields(m.file, m.link || (typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''))); m = Object.assign({}, m, { body: fill(m.body, p, x), subject: fill(m.subject, p, x) }); }
+  if (/\{\{/.test(m.body + m.subject)) { const x = Object.assign({}, m.link ? { 'portal.link': m.link } : {}, docFields(m.file, m.link || portalUrl(p))); m = Object.assign({}, m, { body: fill(m.body, p, x), subject: fill(m.subject, p, x) }); }
   const msg = { id: uid('m'), projectId: p.id, dir: 'out', to: m.to || c.email, subject: m.subject, body: mailBtns(m.body), ts: opt.ts || nowISO(), auto: !!opt.auto, status: opt.hold || (opt.ask && mode !== 'log' && autoLevel() === 'ask') ? 'queued' : mode === 'live' ? 'sending' : gmail ? (opt.auto ? 'queued' : 'sending') : 'logged', read: true };
   if (opt.auto && !opt.quiet && !opt.ts) (autoLog(p, `${msg.status === 'queued' ? 'Got an email ready:' : msg.status === 'logged' ? 'Wrote, but could not send because your email is not connected:' : 'Emailed'} "${m.subject}"`, opt.why || 'An automatic email', 'send') || {}).mid = msg.id;
   S.messages.push(msg);
@@ -1859,13 +1871,17 @@ const igKey = v => String(v || '').trim().toLowerCase().replace(/^https?:\/\/(ww
    message copies it forward so trimming old messages never loses it. With none set: linked to a client is "Moved to pipeline",
    answered is "In conversation", otherwise "New message". */
 const IG_STAGES = [['new', 'New message'], ['talk', 'In conversation'], ['follow', 'Follow up'], ['qual', 'Qualified'], ['moved', 'Moved to pipeline'], ['no', 'Not a fit']];
+/* The studio's own columns: settings.igCols = [{ id, name, off }], in their order. The six above keep their ids, because "moved" and "follow" mean something;
+   they can be renamed and hidden, never removed. A chat in a column that was removed goes back to where it would stand by itself (see igState). */
+function igCols() { const own = Array.isArray(S.settings.igCols) ? S.settings.igCols.filter(x => x && x.id) : [], l = own.map(x => ({ id: x.id, name: x.name || (IG_STAGES.find(s => s[0] === x.id) || [])[1] || 'Column', off: !!x.off && x.id !== 'new', own: !IG_STAGES.some(s => s[0] === x.id) })); IG_STAGES.forEach(s => { if (!l.some(x => x.id === s[0])) l.push({ id: s[0], name: s[1], off: false, own: false }); }); return l; }
+const igHas = id => IG_STAGES.some(s => s[0] === id) || (S.settings.igCols || []).some(x => x.id === id);
 function igState(sub) {
   const ts = (S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
-  const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && IG_STAGES.some(s => s[0] === best.igStage);
+  const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && igHas(best.igStage);
   return { stage: set ? best.igStage : linked ? 'moved' : ts.some(t => t.dir === 'out') ? 'talk' : 'new', follow: set ? best.igFollow || '' : '', last, linked, set: !!set, n: ts.length };
 }
 function setIgStage(sub, stage, follow) {
-  const st = igState(sub); if (!st.last || !IG_STAGES.some(s => s[0] === stage)) return false;
+  const st = igState(sub); if (!st.last || !igHas(stage)) return false;
   st.last.igStage = stage; st.last.igFollow = /^\d{4}-\d{2}-\d{2}$/.test(follow || '') ? follow : ''; st.last.igAt = nowISO(); return true;
 }
 const igCarry = (t, st, stage) => { if (st.set || stage) { t.igStage = stage || st.stage; t.igFollow = stage ? '' : st.follow; t.igAt = nowISO(); } return t; };
@@ -1898,6 +1914,7 @@ function tick(force) {
   let changed = false; const td = today();
   if (ensureStages()) changed = true;
   if (ensureTypes()) changed = true;
+  if (S.projects.some(p => p.status === 'active' && p.portalToken && !p.slugs)) { S.projects.forEach(p => { if (p.status === 'active' && p.portalToken && !p.slugs) setPortalName(p, slugFor(p), true); }); changed = true; }   // everyone's link gets their names; the plain one keeps working
   if (!(S.settings.mails || {}).v) { mailCfg(); changed = true; }
   if (apptsEnded()) changed = true;
   if (groupCalls()) changed = true;
@@ -3452,7 +3469,7 @@ function apiLead(d) {
   const svc = str(d.services, 40).toLowerCase(), services = /both|\+/.test(svc) ? 'both' : /video|film/.test(svc) ? 'video' : 'photo';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(str(d.wedding_date, 10)) ? str(d.wedding_date, 10) : '';
   const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
-  return { id: p.id, name: p.name, portal_url: PORTAL_BASE + '/p/' + p.portalToken };
+  return { id: p.id, name: p.name, portal_url: portalUrl(p) };
 }
 
 /* Payment lookups used by the card checkout. Amounts always come from here, never from the visitor. */
@@ -3568,7 +3585,7 @@ function setExternal(list) { const av = S.settings.availability; if (JSON.string
 function enrich(events) {
   return events.map(e => { const p = proj(e.projectId), c = p ? contactOf(p) : null, m = p ? projMoney(p) : null;
     return { event: e.type, occurred_at: e.at, studio: S.settings.studio.name, currency: S.settings.currency || 'USD', data: e.data || {},
-      project: p ? { id: p.id, name: p.name, stage: stage(p.stage).name, wedding_date: p.eventDate, venue: p.venue, services: p.services, source: p.source, tracking: p.tracking || {}, ...(e.type === 'action.meta' ? { web: p.web || {}, created: p.created } : {}), value: m.total, paid: m.paid, balance: m.balance, portal_url: PORTAL_BASE + '/p/' + p.portalToken } : null,
+      project: p ? { id: p.id, name: p.name, stage: stage(p.stage).name, wedding_date: p.eventDate, venue: p.venue, services: p.services, source: p.source, tracking: p.tracking || {}, ...(e.type === 'action.meta' ? { web: p.web || {}, created: p.created } : {}), value: m.total, paid: m.paid, balance: m.balance, portal_url: portalUrl(p) } : null,
       contact: c ? { name: c.name, partner_name: c.partnerName, email: c.email, phone: c.phone } : null }; });
 }
 function ensureTokens(mk) { ensureSubTokens(mk); S.projects.forEach(p => { if (!p.portalToken) p.portalToken = mk(); if (p.vendorOn && !p.vendorToken) p.vendorToken = mk(); }); S.forms.forEach(f => { if (f.kind === 'lead' && !f.token) f.token = mk(); }); }
@@ -3708,7 +3725,7 @@ const TX_STOP = /^(stop|stopall|unsubscribe|cancel|end|quit|help|info|start|unst
 // What is true about one client, in plain lines. Only this project: never another client, a note to self, or a cost.
 function clientFacts(p) {
   const c = contactOf(p), k = pkg(p.packageId), up = S.appts.filter(a => a.projectId === p.id && a.status !== 'cancelled' && a.start >= remindLimit(0)).sort((a, z) => a.start.localeCompare(z.start)).slice(0, 5), inv = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft'), pays = inv.flatMap(i => (i.schedule || []).map(y => ({ label: y.label, amount: money(y.amount), due: y.due ? fmtLong(y.due) : 'no date', paid: !!y.paidAt, paid_on: y.paidAt ? fmtD(ymd(new Date(y.paidAt))) : '', overdue: !y.paidAt && !!y.due && y.due < today() }))), tot = inv.reduce((n, i) => { const v = invTotals(i); n.total += v.total; n.paid += v.paid; n.balance += v.balance; return n; }, { total: 0, paid: 0, balance: 0 }), deliv = (p.deliverables || []).filter(d => d.due || d.done).slice(0, 8).map(d => ({ what: d.name, due: d.due ? fmtLong(d.due) : '', delivered: !!d.done, link: d.done && /^https:/.test(d.link || '') ? d.link : '' }));
-  return { client: c.name, partner: c.partnerName || '', event: { type: p.type || '', date: p.eventDate ? fmtLong(p.eventDate) : 'not set', place: p.venue || 'not set' }, booked: !!p.bookedAt, package: k ? { name: k.name, includes: pkgLines(k).map(incPlain) } : null, appointments: up.map(a => ({ what: a.title, when: fmtLong(a.start.slice(0, 10)) + ' at ' + hm12(hm(a.start.slice(11))), where: a.location || '' })), payments: pays, total: inv.length ? money(tot.total) : '', paid_so_far: inv.length ? money(tot.paid) : '', balance: inv.length ? money(tot.balance) : '', deliveries: deliv, timeline: (p.timeline || []).slice(0, 25).map(r => ({ time: r.time, what: r.title })), private_page: PORTAL_BASE && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : '' };
+  return { client: c.name, partner: c.partnerName || '', event: { type: p.type || '', date: p.eventDate ? fmtLong(p.eventDate) : 'not set', place: p.venue || 'not set' }, booked: !!p.bookedAt, package: k ? { name: k.name, includes: pkgLines(k).map(incPlain) } : null, appointments: up.map(a => ({ what: a.title, when: fmtLong(a.start.slice(0, 10)) + ' at ' + hm12(hm(a.start.slice(11))), where: a.location || '' })), payments: pays, total: inv.length ? money(tot.total) : '', paid_so_far: inv.length ? money(tot.paid) : '', balance: inv.length ? money(tot.balance) : '', deliveries: deliv, timeline: (p.timeline || []).slice(0, 25).map(r => ({ time: r.time, what: r.title })), private_page: PORTAL_BASE && p.portalToken ? portalUrl(p) : '' };
 }
 const textsWith = (p, num) => (S.texts || []).filter(t => t.ch !== 'ig' && t.projectId === p.id && phoneKey(t.from || t.to) === phoneKey(num) && t.status !== 'failed');
 const inHours = c => { if (!c.from || !c.to || c.from === c.to) return true; const n = new Date(), m = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); return c.from < c.to ? m >= c.from && m < c.to : m >= c.from || m < c.to; };
@@ -3960,7 +3977,7 @@ const isEmailish = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v || ''));
    Two ways to work: the designed site (pages made of sections), or free code (files Claude writes: any HTML, CSS, JavaScript). */
 const SITE_KINDS = ['hero', 'band', 'work', 'stories', 'films', 'reel', 'points', 'steps', 'stats', 'press', 'about', 'packs', 'reviews', 'faq', 'text', 'photo', 'cta', 'contact', 'free'];
 const SITE_LOOK_IDS = ['atelier', 'reel', 'sunday', 'summit', 'afterparty', 'editorial', 'cinema', 'airy', 'wild', 'mono', 'ivory', 'noir', 'sand', 'sea', 'pop', 'dusk', 'vow', 'grove', 'folio', 'golden', 'mm35', 'manor', 'matinee', 'signal', 'nocturne', 'super8', 'cutroom', 'velvet', 'coastline', 'pair', 'almanac', 'citrus', 'hotel', 'canyon', 'north', 'encore'];
-const SITE_GUIDE = 'A designed site is { look, pages }. A page is { slug ("" is the home page), title, in_menu, blocks }. A block is { type, layout, ...fields }. site_get shows the fields each block uses today; keep that shape. Types: ' + SITE_KINDS.join(', ') + '. Common fields: kick, title, intro, text, button, headline, sub, note, items (a list of small objects, shaped like the ones already there). Films and reels take YouTube or Vimeo links only. Set "off": true on a block to hide it. Layouts depend on the look; keep the layout a block already has unless asked. Looks: ' + SITE_LOOK_IDS.join(', ') + '. Photos can only be added by the owner in Elevate (click a photo on the Website page); a block you save keeps the photos it had. Never invent reviews, numbers or press names: ask the owner for real ones. A "free" block is a canvas where every piece is placed by hand: { type: "free", h, mh (height on computers, on a 1200-wide canvas, and on phones, 390 wide), bg, els: [...] }. A piece is { id (short, unique), t: text|img|btn|box|video|gal|form|menu|icon, d: {x,y,w,h} for computers, m: {x,y,w,h} for phones, z, text, role (h1, h2, h3 or empty), fs and mfs (text size on each), f (a Google Font name), wt, al (left, center, right), lh, ls, c (a #hex color, or @ink, @bg, @accent to follow the site\'s colors), link (a page slug, #section-id, https, mailto or tel), r (rounded corners), rot, o (0 to 100) }. Keep the src and photos values of pieces that already have them. Lay out both d and m. For anything the designed site cannot do, write free code with site_code_write and switch with site_set_mode.';
+const SITE_GUIDE = 'A designed site is { look, pages }. A page is { slug ("" is the home page), title, in_menu, blocks }. A block is { type, layout, ...fields }. site_get shows the fields each block uses today; keep that shape. Types: ' + SITE_KINDS.join(', ') + '. Common fields: kick, title, intro, text, button, headline, sub, note, items (a list of small objects, shaped like the ones already there). Films and reels take YouTube or Vimeo links only. Set "off": true on a block to hide it. Layouts depend on the look; keep the layout a block already has unless asked. Looks: ' + SITE_LOOK_IDS.join(', ') + '. Photos can only be added by the owner in Elevate (click a photo on the Website page); a block you save keeps the photos it had. Never invent reviews, numbers or press names: ask the owner for real ones. A "free" block is a canvas where every piece is placed by hand: { type: "free", h, mh (height on computers, on a 1200-wide canvas, and on phones, 390 wide), bg, tuck (true keeps the section hidden until a button whose link is #its-id is pressed), els: [...] }. A piece is { id (short, unique), t: text|img|btn|box|video|gal|form|menu|icon, d: {x,y,w,h} for computers, m: {x,y,w,h} for phones, z, text, role (h1, h2, h3 or empty), fs and mfs (text size on each), f (a Google Font name), wt, al (left, center, right), lh, ls, c (a #hex color, or @ink, @bg, @accent to follow the site\'s colors), link (a page slug, #section-id, https, mailto or tel), r (rounded corners), rot, o (0 to 100) }. Keep the src and photos values of pieces that already have them. Lay out both d and m. For anything the designed site cannot do, write free code with site_code_write and switch with site_set_mode.';
 const siteDraft = box => { let s = box.siteDraft; if (!s) s = box.siteDraft = JSON.parse(JSON.stringify(box.site || {})); if (!Array.isArray(s.pages) || !s.pages.length) return null; return s; };
 const siteClean = (v, depth) => { if (v == null || typeof v === 'boolean' || typeof v === 'number') return v; if (typeof v === 'string') return v.slice(0, 4000); if (depth > 4) return undefined; if (Array.isArray(v)) return v.slice(0, 200).map(x => siteClean(x, depth + 1)).filter(x => x !== undefined); if (typeof v === 'object') { const o = {}; Object.keys(v).slice(0, 60).forEach(k => { if (/^[a-zA-Z][\w]{0,30}$/.test(k)) { const c = siteClean(v[k], depth + 1); if (c !== undefined) o[k] = c; } }); return o; } return undefined; };
 const SITE_FILE = /^[a-z0-9][a-z0-9._-]{0,60}\.(html|css|js|json|txt|svg|xml|webmanifest)$/, SITE_PIC = ['image', 'image2', 'images', 'photos'];

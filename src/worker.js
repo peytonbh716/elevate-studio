@@ -1868,6 +1868,18 @@ app.delete('/api/files/:id', auth, staff, sameSite, wrap(async (req, res) => {
 }));
 
 /* ---------- pages a client or website visitor uses, no login ---------- */
+/* A client's readable link (/p/ava-and-ryan-k7x2m9). The address is turned into their real key before anything else sees it, so every check, password and
+   limit works the same. An ending without a code (c) only opens while the page has a password. D1 looks through the projects itself; nothing is loaded here. */
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+async function portalBySlug(slug) {
+  if (!SLUG.test(slug) || slug.length > 64) return ''; const like = `%"s":"${slug}"%`;
+  const rows = await q(`select json_extract(p.value, '$.portalToken') as t from docs d, json_each(d.body) p, json_each(p.value, '$.slugs') s where (d.key='projects' or d.key like 'projects#%') and d.body like $1 and json_extract(s.value, '$.s')=$2 and json_extract(p.value, '$.status')='active' and (json_extract(s.value, '$.c')=1 or coalesce(json_extract(p.value, '$.portalPw'), '')<>'') limit 2`, [like, slug]);
+  return rows.length === 1 ? String(rows[0].t || '') : '';   // two businesses on one install with the same names: neither opens, rather than the wrong one
+}
+async function slugRequest(request) {
+  const u = new URL(request.url), m = /^\/api\/public\/portal\/([a-z0-9-]{1,64})(\/.*)?$/.exec(u.pathname); if (!m) return request;
+  const t = await portalBySlug(m[1]); if (!t) return request; u.pathname = '/api/public/portal/' + encodeURIComponent(t) + (m[2] || ''); return new Request(u, request);
+}
 const studioOfToken = t => String(t || '').split('.')[0];
 const tokenOk = t => /^s[a-f0-9]{14}\.[A-Za-z0-9_-]{20,}$/.test(String(t || ''));
 /* A client's page can have a password (project.portalPw, set by the studio). Every address of that page asks here first. Typing it once leaves a
@@ -2683,7 +2695,7 @@ export default {
     const path = new URL(request.url).pathname, soon = request.method === 'GET' && (/^\/(app|login|healthz|embed\.js|api\/state)$/.test(path) || /^\/(f|q|book|api\/public\/form|api\/public\/book)\//.test(path));
     if (soon) { const up = init().catch(e => console.error('startup', e)); if (ctx && ctx.waitUntil) ctx.waitUntil(up); return als.run({ ctx }, () => app.handle(request, env)); }
     try { await init(); } catch (e) { console.error('startup', e); return new Response(JSON.stringify({ error: 'The database is not ready yet. Check that a D1 database is bound as DB.' }), { status: 500, headers: { 'content-type': 'application/json' } }); }
-    return als.run({ ctx }, () => app.handle(request, env));
+    return als.run({ ctx }, async () => app.handle(path.startsWith('/api/public/portal/') ? await slugRequest(request) : request, env));
   },
   async scheduled(event, env, ctx) {
     VARS = env;
