@@ -17,6 +17,8 @@
   var cookie = function (n) { try { var m = new RegExp('(?:^|; )' + n + '=([^;]+)').exec(document.cookie); return m ? decodeURIComponent(m[1]).slice(0, 520) : ''; } catch (e) { return ''; } };
   var webNow = function () { return navigator.globalPrivacyControl ? { gpc: 1 } : { fbp: cookie('_fbp'), fbc: cookie('_fbc'), click: found.fbclid || saved.fbclid || '', clk: clickAt, url: location.href.split('#')[0].slice(0, 500) }; }, webSaid = '';
   var tellWeb = function (frame, any) { var w = webNow(), j = JSON.stringify(w); if (j === webSaid) return; webSaid = j; try { frame.contentWindow.postMessage({ crmWeb: w }, any ? '*' : base); } catch (e) { /* the frame is gone */ } };
+  // A step got shorter and its top is now above the window: bring it back.
+  var toTop = function (el) { setTimeout(function () { var r = el.getBoundingClientRect(); if (r.top < 0) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 70), behavior: 'auto' }); }, 60); };
   var token = s.getAttribute('data-form'), studio = s.getAttribute('data-booking'); if (!token && !studio) return;
   var q = new URLSearchParams(); q.set('embed', '1');
   Object.keys(saved).forEach(function (k) { if (KEEP.test(k)) q.set(k, String(saved[k]).slice(0, 500)); });
@@ -45,6 +47,7 @@
     window.addEventListener('message', function (e) {
       if (e.source !== b.contentWindow || !e.data) return; var d = e.data; tellWeb(b);
       if (typeof d.crmBookHeight === 'number') b.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
+      if (d.crmBookStep) toTop(b);
       if (d.crmBooked) { try { window.dispatchEvent(new CustomEvent('crmbooking:booked', { detail: { type: type } })); } catch (x) { /* older browsers */ } }
       if (typeof d.crmBookRedirect === 'string' && /^https?:\/\//i.test(d.crmBookRedirect)) location.href = d.crmBookRedirect;
     });
@@ -59,22 +62,28 @@
   /* A calendar step. The form asks for it; this script draws the calendar next to the form, because a calendar cannot run
      inside the form's locked box. Which calendar comes from the CRM, never from the form's own page. */
   var cal = null, calBox = null, calKind = '', calCfg = null;
+  /* The calendar is fetched while they are still answering, out of sight, so it is there the moment the form is sent. Not for Calendly, which counts every visit. */
+  var asked = false, early = null, earlyAt = 0, calUrl = function (bk, who) { var h = new URLSearchParams(); if (who && who.name) h.set('name', who.name); if (who && who.email) h.set('email', who.email); var e = new URLSearchParams(q.toString()); e.set('embed', '1'); return base + '/book/' + encodeURIComponent(bk.slug) + (bk.type ? '/' + encodeURIComponent(bk.type) : '') + '?' + e.toString() + '#' + h.toString(); };
+  var fetchEarly = function () { if (early || calBox || !calCfg || calCfg.with !== 'elevate' || !calCfg.slug || false) return; if (calCfg.show === 'over' || full) { early = true; return showCal(calCfg, { back: calCfg.when === 'gate' }, true); } early = document.createElement('iframe'); early.src = calUrl(calCfg, null); early.title = 'Pick a time'; early.setAttribute('aria-hidden', 'true'); early.tabIndex = -1; early.setAttribute('allowtransparency', 'true'); early.style.cssText = 'position:absolute;left:-10000px;top:0;width:' + Math.max(280, Math.round(f.getBoundingClientRect().width || 360)) + 'px;height:700px;border:0;visibility:hidden'; var hold = document.createElement('div'); hold.style.cssText = 'width:100%'; hold.appendChild(early); early.hold = hold; f.parentNode.insertBefore(hold, f.nextSibling); earlyAt = 700; };
   var answer = function (ok) { if (calBox) { calBox.remove(); calBox = null; cal = null; } f.style.display = 'block'; try { f.contentWindow.postMessage({ crmFormBooked: !!ok }, '*'); } catch (x) { /* the form is gone */ } };
-  var showCal = function (bk, who) {
+  var barOf = null;   // the bar of that window, which takes the calendar's own colors
+  var kept = null;   // the window over the page, built ahead of time and still hidden
+  var tellWho = function (who) { var go = function () { try { cal.contentWindow.postMessage({ crmBookWho: { name: who.name || '', email: who.email || '' } }, base); } catch (z) { /* it closed */ } }; go(); cal.addEventListener('load', go); setTimeout(go, 1500); };
+  var showCal = function (bk, who, hide) {
+    if (kept && !hide) { calBox = kept.box; cal = kept.cal; calKind = 'elevate'; kept.show(); kept = null; early = null; return tellWho(who); }
     var u = '';
     if (bk.with === 'calendly' && /^https:\/\/calendly\.com\/[\w\-.\/?=&%]{1,200}$/.test(bk.url || '')) {
       var c = new URL(bk.url); c.searchParams.set('embed_domain', location.hostname || 'localhost'); c.searchParams.set('embed_type', 'Inline'); c.searchParams.set('hide_gdpr_banner', '1');
       if (who.name) c.searchParams.set('name', who.name); if (who.email) c.searchParams.set('email', who.email); u = c.toString(); calKind = 'calendly';
     } else if (bk.with === 'elevate' && bk.slug) {
-      var h = new URLSearchParams(); if (who.name) h.set('name', who.name); if (who.email) h.set('email', who.email);
-      u = base + '/book/' + encodeURIComponent(bk.slug) + (bk.type ? '/' + encodeURIComponent(bk.type) : '') + '?' + (function () { var e = new URLSearchParams(q.toString()); e.set('embed', '1'); return e.toString(); })() + '#' + h.toString(); calKind = 'elevate';
+      u = calUrl(bk, who); calKind = 'elevate';
     }
     if (!u) return answer(true);   // no calendar to show: carry on without one
     /* Two ways to show it: in place of the form, or in a window over it. The form's own page always uses the window, over the form's own background,
        so it never looks like another page. Closing the window without a time leaves a button to open it again. */
     var over = full || bk.show === 'over', btnCss = 'font:600 14px system-ui,sans-serif;padding:9px 14px;border:1px solid #c9cedb;border-radius:999px;background:#fff;color:#111;cursor:pointer';
     calBox = document.createElement('div'); calBox.className = 'crm-form-calendar' + (over ? ' over' : '');
-    cal = document.createElement('iframe'); cal.src = u; cal.title = 'Pick a time';
+    var ready = !over && calKind === 'elevate' && early && early.hold ? early : null; cal = ready || document.createElement('iframe'); if (!ready) cal.src = u; cal.title = 'Pick a time';
     if (over) {
       calBox.setAttribute('role', 'dialog'); calBox.setAttribute('aria-modal', 'true'); calBox.setAttribute('aria-label', 'Pick a time');
       calBox.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(10,12,20,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:max(12px,3vh) 12px;box-sizing:border-box';
@@ -82,18 +91,26 @@
       var bar = document.createElement('div'); bar.style.cssText = 'flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px 12px 20px;font:600 16px system-ui,sans-serif;color:#111;border-bottom:1px solid #e6e8ef'; var ti = document.createElement('span'); ti.textContent = 'Last step: pick a time'; bar.appendChild(ti);
       var x = document.createElement('button'); x.type = 'button'; x.textContent = who.back ? 'Back to the questions' : 'Close'; x.style.cssText = btnCss;
       var shut = function () { document.removeEventListener('keydown', esc); if (who.back) return answer(false); if (calBox) { calBox.remove(); calBox = null; cal = null; } }, esc = function (k) { if (k.key === 'Escape' && calBox) shut(); };
-      x.addEventListener('click', shut); document.addEventListener('keydown', esc); bar.appendChild(x); card.appendChild(bar);
-      cal.style.cssText = 'flex:1;width:100%;min-height:0;border:0;display:block;background:' + (calKind === 'calendly' ? '#fff' : 'transparent'); card.appendChild(cal); calBox.appendChild(card); document.body.appendChild(calBox); try { x.focus({ preventScroll: true }); } catch (z) { /* older browsers */ }
+      x.addEventListener('click', shut); document.addEventListener('keydown', esc); bar.appendChild(x); card.appendChild(bar); barOf = { bar: bar, x: x, card: card };
+      cal.style.cssText = 'flex:1;width:100%;min-height:0;border:0;display:block;background:' + (calKind === 'calendly' ? '#fff' : 'transparent'); card.appendChild(cal); calBox.appendChild(card); document.body.appendChild(calBox);
+      if (hide) { kept = { box: calBox, cal: cal, show: function () { this.box.style.visibility = 'visible'; this.box.style.pointerEvents = ''; document.addEventListener('keydown', esc); try { x.focus({ preventScroll: true }); } catch (z) { /* older browsers */ } } }; document.removeEventListener('keydown', esc); calBox.style.visibility = 'hidden'; calBox.style.pointerEvents = 'none'; early = { contentWindow: cal.contentWindow }; calBox = null; cal = null; return; }
+      try { x.focus({ preventScroll: true }); } catch (z) { /* older browsers */ }
       return;
     }
     calBox.style.cssText = 'width:100%';
-    if (who.back) { var bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Back to the questions'; bb.style.cssText = 'display:block;margin:0 0 8px;' + btnCss; bb.addEventListener('click', function () { answer(false); }); calBox.appendChild(bb); }
-    cal.style.cssText = 'width:100%;border:0;display:block;min-height:700px;height:' + (calKind === 'calendly' ? '1000px' : '700px') + ';background:transparent';
-    calBox.appendChild(cal); f.parentNode.insertBefore(calBox, f.nextSibling); f.style.display = 'none';
+    var bb = null; if (who.back) { bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Back to the questions'; bb.style.cssText = 'display:block;margin:0 0 8px;' + btnCss; bb.addEventListener('click', function () { answer(false); }); if (!ready) calBox.appendChild(bb); }
+    cal.style.cssText = 'width:100%;border:0;display:block;' + (calKind === 'calendly' ? 'min-height:700px;' : '') + 'height:' + (calKind === 'calendly' ? '1000px' : '560px') + ';background:transparent';
+    if (ready) {   // already loaded: it is shown where it stands (moving a frame would load it again) and told who this is
+      calBox = early.hold; calBox.className = 'crm-form-calendar'; early = null; cal.removeAttribute('aria-hidden'); cal.removeAttribute('tabindex'); cal.style.position = 'static'; cal.style.visibility = 'visible'; cal.style.height = earlyAt + 'px'; if (bb) calBox.insertBefore(bb, cal);
+      tellWho(who);
+    } else { calBox.appendChild(cal); f.parentNode.insertBefore(calBox, f.nextSibling); }
+    f.style.display = 'none';
     // The questions may have been long: bring the top of the calendar into view, where the form was.
     try { var r = calBox.getBoundingClientRect(); if (r.top < 0 || r.top > window.innerHeight * 0.6) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 90), behavior: 'smooth' }); } catch (z) { /* older browsers */ }
   };
   window.addEventListener('message', function (e) {
+    if (e.origin === base && e.data && e.data.crmBookLook && barOf && (e.source === (cal || early || {}).contentWindow)) { var lk = e.data.crmBookLook, hx = /^#[0-9a-f]{6}$/i; if (hx.test(lk.bg) && hx.test(lk.text)) { barOf.card.style.background = lk.bg; barOf.bar.style.color = lk.text; barOf.bar.style.borderBottomColor = 'rgba(128,128,128,.35)'; barOf.x.style.background = 'transparent'; barOf.x.style.color = lk.text; barOf.x.style.borderColor = lk.text; } }
+    if (early && e.source === early.contentWindow && e.origin === base && e.data) { tellWeb(early); if (typeof e.data.crmBookHeight === 'number') earlyAt = Math.min(6000, Math.max(300, e.data.crmBookHeight)); return; }
     if (!cal || e.source !== cal.contentWindow || !e.data) return; var d = e.data; if (calKind === 'elevate' && e.origin === base) { webSaid = ''; tellWeb(cal); }
     if (calKind === 'calendly') {
       if (e.origin !== 'https://calendly.com') return;
@@ -102,6 +119,7 @@
     } else {
       if (e.origin !== base) return;
       if (!calBox.classList.contains('over') && typeof d.crmBookHeight === 'number') cal.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
+      if (d.crmBookStep && !calBox.classList.contains('over')) toTop(calBox);
       if (d.crmBooked) setTimeout(function () { answer(true); }, 900);
     }
   });
@@ -120,6 +138,7 @@
     if (typeof d.crmFormHeight === 'number' && !full) f.style.height = Math.min(6000, Math.max(200, d.crmFormHeight)) + 'px';
     // A long question answered on a phone leaves the next, shorter one above the screen: bring its top back.
     if (d.crmFormStep && !full) setTimeout(function () { var r = f.getBoundingClientRect(); if (r.top < 0) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 90), behavior: window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 120);
+    if ((d.crmFormStep || d.crmFormTouch) && !asked && !calBox) { asked = true; fetch(base + '/api/public/form/' + encodeURIComponent(token)).then(function (r) { return r.json(); }).then(function (j) { if (!calCfg) calCfg = (j.form && j.form.booking) || {}; if (calCfg.when !== 'middle') fetchEarly(); }).catch(function () { asked = false; }); }
     if (d.crmFormHello) { try { f.contentWindow.postMessage({ crmFormHost: 1 }, '*'); } catch (x) { /* the form is gone */ } }
     if (d.crmFormCalendar && !cal) {
       var who = { name: String(d.crmFormCalendar.name || '').slice(0, 120), email: String(d.crmFormCalendar.email || '').slice(0, 200), back: !!d.crmFormCalendar.back };

@@ -99,15 +99,18 @@
     const KEEP = /^(utm_source|utm_medium|utm_campaign|utm_content|utm_term|fbclid|gclid|msclkid|ttclid)$/;
     qs.forEach((v, k) => { if (KEEP.test(k) && v) BK.track[k] = String(v).slice(0, 500); });
     let WEB = navigator.globalPrivacyControl ? { gpc: 1 } : { url: location.href.split('#')[0].slice(0, 500), clk: qs.get('fbclid') ? Date.now() : 0 };   // what the website around this page knows about the ad click (embed.js)
-    window.addEventListener('message', e => { if (e.source === window.parent && e.data && e.data.crmWeb && typeof e.data.crmWeb === 'object') WEB = e.data.crmWeb; });
+    window.addEventListener('message', e => { if (e.source !== window.parent || !e.data) return; if (e.data.crmWeb && typeof e.data.crmWeb === 'object') WEB = e.data.crmWeb;
+      // A form loads this calendar ahead of time, before it knows who is filling it in, and says so once it is shown.
+      const w = e.data.crmBookWho; if (w && typeof w === 'object') { BK.pre = { name: String(w.name || '').slice(0, 120), email: String(w.email || '').slice(0, 200) }; sized(); if (Date.now() - loadedAt > 45000) fresh(); } });
     if (qs.get('_page')) BK.track.page_url = qs.get('_page').slice(0, 300); if (qs.get('_ref')) BK.track.referrer = qs.get('_ref').slice(0, 300);
     const hs = new URLSearchParams(location.hash.slice(1));   // a form's calendar step passes these after the #, which is never sent to a server
     BK.pre = { name: (qs.get('name') || hs.get('name') || '').slice(0, 120), email: (qs.get('email') || hs.get('email') || '').slice(0, 200) };
     if (EMBED) document.body.classList.add('embed');
-    let mine = null, picking = false;
+    let mine = null, picking = false, loadedAt = Date.now(); const fresh = () => pub('GET', api).then(r => { loadedAt = Date.now(); if (OPS.length || BK.busy || BK.done || BK.form) return; S = r.state; render(); }).catch(() => { });
     const tell = msg => { if (EMBED && window.parent !== window) try { window.parent.postMessage(msg, '*'); } catch (e) { /* not inside a frame */ } };
+    bkMoved = () => tell({ crmBookStep: 1 });
     const sized = () => tell({ crmBookHeight: Math.ceil(document.documentElement.scrollHeight) });
-    const reset = () => { const t = TYPE && S.settings.sessionTypes.find(x => x.slug === TYPE); Object.assign(BK, { type: mine ? mine.typeId : t ? t.id : null, only: !!(t || mine), date: null, month: '', pid: '', move: null, done: null }); };
+    const reset = () => { const t = TYPE && S.settings.sessionTypes.find(x => x.slug === TYPE); Object.assign(BK, { type: mine ? mine.typeId : t ? t.id : null, only: !!(t || mine), date: null, month: '', pid: '', move: null, done: null, pick: null, form: false }); };
     const mineBody = () => {
       const w = whenSay(mine.start, bkTz(), mine.location), when = w.main + (w.alt ? ` (${w.alt} for ${S.settings.studio.name})` : '');
       if (mine.status !== 'confirmed') return `<h1>This booking was cancelled</h1><p class="muted" style="margin:8px 0 14px">${esc(mine.title)}, ${esc(when)}.</p><a class="btn primary" href="/book/${encodeURIComponent(KEY)}">Book a new time</a>`;
@@ -117,10 +120,11 @@
     render = () => {
       document.title = 'Book with ' + S.settings.studio.name;
       const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">${(S.settings.email || {}).on ? 'A confirmation is on its way to your email.' : 'Add it to your calendar now, so you have it.'}</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
+      const chosen = bookLook(bkTypeNow()); if (chosen.bg || chosen.card) tell({ crmBookLook: { bg: chosen.bg || chosen.card, text: chosen.text || bkInk(chosen.bg || chosen.card) } }); if (!EMBED) document.body.style.background = chosen.bg || '';
       content().innerHTML = bookFrame((S.settings.studio || {}).book || {}, { embed: EMBED, plain: !(S.missing || BK.done || mine), body: S.missing || BK.done || mine ? body : bookingBody(), head: head(), foot: foot() }, document.body); sized();
     };
     openBooking = () => { if (!OPS.length) render(); };   // while a booking is on its way to the server, wait for the answer before showing it
-    ACT['bk.pick'] = () => { picking = true; Object.assign(BK, { type: mine.typeId, only: true, move: mine.id, date: null, month: '', done: null }); render(); };
+    ACT['bk.pick'] = () => { picking = true; Object.assign(BK, { type: mine.typeId, only: true, move: mine.id, date: null, month: '', done: null, pick: null, form: false }); render(); };
     ACT['bk.keep'] = () => { picking = false; BK.move = null; render(); };
     ACT['bk.cancelAsk'] = () => openModal('Cancel this booking?', `<p>Your time will be given up. You can book a new one any time.</p><div class="modal-foot"><button class="btn" data-act="modal.close">Keep my booking</button><button class="btn danger" data-act="bk.cancel">Cancel my booking</button></div>`, { noFocus: true });
     ACT['bk.cancel'] = async () => { closeModal(); try { const r = await pub('POST', url, { change: CHANGE, action: 'cancel' }); S = r.state; mine = S.mine || mine; if (r.error) toast(r.error, 'bad'); else toast('Your booking is cancelled'); } catch (e) { toast(e.message, 'bad'); } render(); };
@@ -128,15 +132,15 @@
     moveAppt = (a, date, slot) => { const t = S.settings.sessionTypes.find(x => x.id === a.typeId); OPS.push({ change: CHANGE, action: 'move', date, slot, tz: bkTz() }); return Object.assign(a, { start: `${date}T${hmStr(slot)}`, end: `${date}T${hmStr(slot + (t ? t.duration : 30))}` }); };
     commit = async () => {
       const op = OPS.pop(); OPS.length = 0; if (!op) return render(); if (BK.busy) return;   // a second tap while the first is on its way does nothing
-      const done = BK.done; BK.done = null; BK.busy = true; closeModal();
+      const done = BK.done; BK.done = null; BK.busy = true; closeModal(); { const b = document.querySelector('.bk-send'); if (b) { b.disabled = true; b.textContent = 'One moment…'; } }
       try {
         const r = await pub('POST', url, op); S = r.state; if (S.mine) mine = S.mine;
-        if (r.error) { toast(r.error, 'bad'); BK.slot = null; if (BK.date && op.date === BK.date) { const t = S.settings.sessionTypes.find(x => x.id === BK.type); if (!t || !slotsFor(t, BK.date, BK.move).length) BK.date = null; } }
+        if (r.error) { toast(r.error, 'bad'); const t = S.settings.sessionTypes.find(x => x.id === BK.type), l = t && BK.date ? bkOpen(t).get(BK.date) : null; if (!l || !l.some(x => x.ds === op.date && x.m === op.slot)) { BK.pick = null; BK.form = false; } else BK.form = true; if (!l) BK.date = null; }
         else { clearBad(); BK.cal = r.cal || ''; BK.done = done; picking = false; BK.move = null; tell({ crmBooked: true }); const go = done && done.type && /^https?:\/\//i.test(done.type.redirect || '') ? done.type.redirect : ''; if (go) { BK.busy = false; render(); return setTimeout(() => { if (EMBED) tell({ crmBookRedirect: go }); else location.href = go; }, 900); } }
       } catch (e) { toast(e.message, 'bad'); }
       BK.busy = false; render();
     };
     window.addEventListener('resize', sized);
-    pub('GET', api).then(r => { S = r.state; mine = S.mine || null; reset(); render(); }).catch(fail);
+    pub('GET', api).then(r => { S = r.state; loadedAt = Date.now(); mine = S.mine || null; reset(); render(); }).catch(fail);
   }
 })();
