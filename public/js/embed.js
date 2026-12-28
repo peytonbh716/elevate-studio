@@ -18,7 +18,9 @@
   var webNow = function () { return navigator.globalPrivacyControl ? { gpc: 1 } : { fbp: cookie('_fbp'), fbc: cookie('_fbc'), click: found.fbclid || saved.fbclid || '', clk: clickAt, url: location.href.split('#')[0].slice(0, 500) }; }, webSaid = '';
   var tellWeb = function (frame, any) { var w = webNow(), j = JSON.stringify(w); if (j === webSaid) return; webSaid = j; try { frame.contentWindow.postMessage({ crmWeb: w }, any ? '*' : base); } catch (e) { /* the frame is gone */ } };
   // A step got shorter and its top is now above the window: bring it back.
-  var toTop = function (el) { setTimeout(function () { var r = el.getBoundingClientRect(); if (r.top < 0) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 70), behavior: 'auto' }); }, 60); };
+  // The times of a day opened under the calendar: bring them up a little when they start low on the screen, so the day stays in sight above them.
+  var toTimes = function (el, at) { setTimeout(function () { var h = window.innerHeight, y = el.getBoundingClientRect().top + at, calm = false; try { calm = matchMedia('(prefers-reduced-motion:reduce)').matches; } catch (x) { /* older browsers */ } if (y > h * 0.62) window.scrollBy({ top: Math.round(y - h * 0.42), behavior: calm ? 'auto' : 'smooth' }); }, 60); };
+  var toTop = function (el) { var go = function () { var r = el.getBoundingClientRect(); if (r.top < 0) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 70), behavior: 'auto' }); }; go(); setTimeout(go, 60); };   // at once, before a shorter step shows what is below it
   var token = s.getAttribute('data-form'), studio = s.getAttribute('data-booking'); if (!token && !studio) return;
   var q = new URLSearchParams(); q.set('embed', '1');
   Object.keys(saved).forEach(function (k) { if (KEEP.test(k)) q.set(k, String(saved[k]).slice(0, 500)); });
@@ -47,7 +49,7 @@
     window.addEventListener('message', function (e) {
       if (e.source !== b.contentWindow || !e.data) return; var d = e.data; tellWeb(b);
       if (typeof d.crmBookHeight === 'number') b.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
-      if (d.crmBookStep) toTop(b);
+      if (d.crmBookStep) toTop(b); if (typeof d.crmBookAt === 'number') toTimes(b, d.crmBookAt);
       if (d.crmBooked) { try { window.dispatchEvent(new CustomEvent('crmbooking:booked', { detail: { type: type } })); } catch (x) { /* older browsers */ } }
       if (typeof d.crmBookRedirect === 'string' && /^https?:\/\//i.test(d.crmBookRedirect)) location.href = d.crmBookRedirect;
     });
@@ -119,7 +121,7 @@
     } else {
       if (e.origin !== base) return;
       if (!calBox.classList.contains('over') && typeof d.crmBookHeight === 'number') cal.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
-      if (d.crmBookStep && !calBox.classList.contains('over')) toTop(calBox);
+      if (d.crmBookStep && !calBox.classList.contains('over')) toTop(calBox); if (typeof d.crmBookAt === 'number' && !calBox.classList.contains('over')) toTimes(cal, d.crmBookAt);
       if (d.crmBooked) setTimeout(function () { answer(true); }, 900);
     }
   });

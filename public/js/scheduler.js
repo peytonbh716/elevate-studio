@@ -179,8 +179,8 @@ function bookFrame(L0, o, box) {
   if (o.embed && L.ebg === 'clear') box.dataset.bkclear = '1'; else delete box.dataset.bkclear; box.dataset.bkcal = L.cal || 'circle'; box.dataset.bksize = L.size || 'm';
   return st ? `<div class="bkp bkp-${st}"><div class="bkp-pic"><img src="${esc(L.photo)}" alt=""><div class="bkp-over">${head}${o.plain ? hi : ''}</div></div><div class="bkp-main"><div class="doc book-doc">${main}</div>${o.foot}</div></div>` : `${head}<div class="doc book-doc">${main}</div>${o.foot}`; }
 /* ---------- the booking screen ----------
-   One thing at a time: a day, then a time on that day, then their details. On a phone each one takes the place of the one before; with room, the times
-   open beside the calendar. The width it is given decides, not the size of the window, so it is the same on a website, in the portal and in the preview. */
+   One thing at a time: a day, then a time on that day, then their details. The calendar stays where it is and the times open under it on a phone, beside
+   it with room (bkPatch changes only that part, so nothing flashes). The width it is given decides, not the size of the window, so it is the same on a website, in the portal and in the preview. */
 let KEYSLUG = '';   // the public booking page sets this to the studio's name in the address
 const BK = { type: null, date: null, month: '', pid: '', only: false, move: null, done: null, pick: null, tz: '', pre: {}, track: {} };
 // Where the person looking at this page is. A studio member booking for a client uses the studio's own time.
@@ -245,7 +245,7 @@ function bookingBody() {
     <form data-form="bk.confirm" class="bk-form${L.qCols === '1' ? ' one' : ''}"><input type="hidden" name="slot" value="${pick.m}">${BK.move ? '' : `<label class="field"><span>Your name <em aria-hidden="true">*</em></span><input name="name" autocomplete="name" required maxlength="120" value="${esc(who ? who.name : BK.pre.name || '')}"></label><label class="field"><span>Email <em aria-hidden="true">*</em></span><input type="email" name="email" autocomplete="email" required maxlength="200" value="${esc(who ? who.email : BK.pre.email || '')}"></label>${(t.questions || []).map((q, i) => bkField(t, q, i)).join('')}${t.noNotes ? '' : `<label class="field full"><span>${esc(t.notesLabel || 'Anything we should know?')}</span><textarea name="notes" rows="2" maxlength="2000">${esc((BK.kept || {}).notes || '')}</textarea></label>`}`}
     <div class="full"><button class="btn primary bk-send">${esc(BK.move ? 'Move my booking' : L.btn || 'Confirm booking')}</button></div></form></div>`;
   return `<div class="bkx${BK.date ? ' has-day' : ''}">${what}<div class="bk-pick"><div class="bk-days"><h4>${esc(BK.move ? 'Pick a new day' : L.pick || 'Pick a day')}</h4>${bkCalendar(t, open, L)}${bkZoneLine(t, L)}</div>
-    ${BK.date ? `<div class="bk-times"><div class="bk-dayhead"><button type="button" class="bk-nav bk-backday" data-act="bk.back" data-to="day" aria-label="Pick another day">‹</button><h4>${esc(day)}</h4></div><div class="slots${L.times === 'list' ? ' list' : ''}" data-ph="${L.phTimes || '2'}">${slots.map(x => { const left = typeCap(t) > 1 ? slotLeft(t, x.ds, x.m) : 0; return `<button type="button" class="slot" data-act="bk.time" data-ds="${x.ds}" data-m="${x.m}"><b>${esc(bkClock(x.at, L))}</b>${left ? `<small>${left} left</small>` : ''}</button>`; }).join('') || '<p class="muted">That day just filled up. Pick another.</p>'}</div><p class="bk-tz2 small muted">${L.noTz ? '' : esc(bkZoneName(bkZone(t) || studioTz() || 'UTC'))}</p></div>` : ''}</div></div>`;
+    ${BK.date ? `<div class="bk-times"><div class="bk-dayhead"><h4>${esc(day)}</h4></div><div class="slots${L.times === 'list' ? ' list' : ''}" data-ph="${L.phTimes || '2'}">${slots.map(x => { const left = typeCap(t) > 1 ? slotLeft(t, x.ds, x.m) : 0; return `<button type="button" class="slot" data-act="bk.time" data-ds="${x.ds}" data-m="${x.m}"><b>${esc(bkClock(x.at, L))}</b>${left ? `<small>${left} left</small>` : ''}</button>`; }).join('') || '<p class="muted">That day just filled up. Pick another.</p>'}</div></div>` : ''}</div></div>`;
 }
 function bookedBody() {
   const d = BK.done, t = d.type, day = d.start.slice(0, 10), m = hm(d.start.slice(11)), L = bookLook(t), h = !L.noHost && BK.hostName ? BK.hostName : '';
@@ -258,12 +258,36 @@ ACT['sched.public'] = d => { Object.assign(BK, { type: d.type || null, date: nul
 ACT['bk.type'] = d => { Object.assign(BK, { type: d.id || null, date: null, month: '', pick: null, form: false }); openBooking(); };
 // What they typed stays when they look at another day, and when the time they wanted has just gone.
 const bkKeep = v => { if (!v) { const f = document.querySelector('form[data-form="bk.confirm"]'); if (!f) return; v = formVals(f); } Object.keys(v).forEach(k => { if (/\[\]$/.test(k)) { v[k.slice(0, -2)] = [].concat(v[k]); delete v[k]; } }); BK.kept = Object.assign({}, BK.kept, v); delete BK.kept.slot; if (v.name != null) BK.pre = Object.assign({}, BK.pre, { name: v.name, email: v.email }); return v; };
-const bkShow = sel => { openBooking(); if (BK.still) return; setTimeout(() => { const x = document.querySelector('.bkx ' + sel); if (x && x.focus) try { x.focus({ preventScroll: true }); } catch (e) { /* nothing to focus */ } if (typeof bkMoved === 'function') bkMoved(); }, 0); };
-let bkMoved = null;   // the public page sets this: tells the website around it that another step is showing
-ACT['bk.month'] = d => { bkKeep(); BK.month = d.m; BK.date = null; BK.pick = null; BK.form = false; openBooking(); };
-ACT['bk.date'] = d => { bkKeep(); BK.date = d.d; BK.month = d.d.slice(0, 7); BK.pick = null; BK.form = false; bkShow('.slot'); };
+/* Another day, month or step: only the part that changes is changed. The calendar is not drawn again for a tap on a day; the times slide in where they
+   belong. A studio's own window and the public page both use it. False when there is nothing on screen to change, so the caller draws it all. */
+let bkMoved = null, bkKeys = false, bkDid = false;   // bkMoved: the public page sets it. With a number, the times opened that far down; without, another step is showing. bkKeys: the last thing used was the keyboard. bkDid: the last tap was drawn by bkPatch (the owner's preview asks, so it does not draw it again)
+document.addEventListener('keydown', () => { bkKeys = true; }, true); document.addEventListener('pointerdown', () => { bkKeys = false; }, true);
+const bkCalm = () => { try { return matchMedia('(prefers-reduced-motion:reduce)').matches; } catch (e) { return false; } };
+function bkPatch() {
+  if (BK.still || BK.done || BK.busy) return null; const root = [...document.querySelectorAll('.bkx')].filter(x => !x.closest('#spv-in')).pop(); if (!root) return null;
+  const box = document.createElement('div'); box.innerHTML = bookingBody(); const next = box.firstElementChild; if (!next) return null; if (root.closest('#modal-root') && typeof applyWords === 'function') applyWords(box);
+  const p0 = root.querySelector('.bk-pick'), p1 = next.querySelector('.bk-pick'); if (!p0 || !p1) { next.classList.add('bk-in'); root.replaceWith(next); bkDid = true; return next; }
+  const c0 = p0.querySelector('.bk-cal'), c1 = p1.querySelector('.bk-cal'), t0 = p0.querySelector('.bk-times'), t1 = p1.querySelector('.bk-times'), days = c => [...c.querySelectorAll('[data-act="bk.date"]')], same = days(c0).map(x => x.dataset.d).join() === days(c1).map(x => x.dataset.d).join() && c0.querySelector('b').textContent === c1.querySelector('b').textContent;
+  if (same) days(c0).forEach(x => { const on = x.dataset.d === BK.date; x.classList.toggle('sel', on); if (on) x.setAttribute('aria-pressed', 'true'); else x.removeAttribute('aria-pressed'); }); else c0.replaceWith(c1);
+  if (t1) { t1.classList.add(t0 ? 'bk-swap' : 'bk-in'); if (t0) t0.replaceWith(t1); else p0.appendChild(t1); } else if (t0) t0.remove();
+  root.className = next.className; bkDid = true; return root;
+}
+// What scrolls: the window it is in, or the page. Nothing, when a website has given it all the height it needs.
+const bkRoll = el => { for (let x = el.parentElement; x && x !== document.body; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(x).overflowY)) return x; const d = document.scrollingElement; return d && d.scrollHeight > window.innerHeight + 4 ? d : null; };
+const bkShow = (sel, day) => {
+  const at = bkPatch(); if (!at) openBooking(); if (BK.still) return;
+  setTimeout(() => {
+    const root = at && at.isConnected ? at : [...document.querySelectorAll('.bkx')].filter(x => !x.closest('#spv-in')).pop(); if (!root) return; const x = root.querySelector(sel), how = { behavior: bkCalm() ? 'auto' : 'smooth' };
+    if (x && x.focus && (!day || bkKeys)) try { x.focus({ preventScroll: true }); } catch (e) { /* nothing to focus */ }   // a tap on a day leaves the first time alone: lit up, it looks chosen
+    if (day) { const t = root.querySelector('.bk-times'); if (!t) return; if (typeof bkMoved === 'function') bkMoved(Math.round(t.getBoundingClientRect().top + window.pageYOffset)); setTimeout(() => { const c = t.isConnected && bkRoll(t); if (!c) return; const y = t.getBoundingClientRect().top, h = window.innerHeight; if (y > h * 0.62) c.scrollBy(Object.assign({ top: Math.round(y - h * 0.42) }, how)); }, 140); }
+    else { if (typeof bkMoved === 'function') bkMoved(); const c = bkRoll(root), y = root.getBoundingClientRect().top; if (c && y < 0) c.scrollBy({ top: Math.round(y - 16) }); }
+  }, 0);
+};
+const bkDraw = () => { if (bkPatch()) { if (typeof bkMoved === 'function') bkMoved(-1); } else openBooking(); };
+ACT['bk.month'] = d => { bkKeep(); BK.month = d.m; BK.date = null; BK.pick = null; BK.form = false; bkDraw(); };
+ACT['bk.date'] = d => { bkKeep(); if (BK.date === d.d && !BK.form && !BK.still && document.querySelector('.bk-times')) return; BK.date = d.d; BK.month = d.d.slice(0, 7); BK.pick = null; BK.form = false; bkShow('.slot', true); };
 ACT['bk.time'] = d => { BK.pick = { ds: d.ds, m: Number(d.m) }; BK.form = true; bkShow(BK.pre.name && BK.pre.email ? '.bk-send' : '.bk-form input:not([type=hidden])'); };
-ACT['bk.back'] = d => { bkKeep(); BK.form = false; BK.pick = null; if (d.to === 'day') BK.date = null; bkShow(d.to === 'day' ? '.bk-cal-grid button.on' : '.slot'); };
+ACT['bk.back'] = d => { bkKeep(); BK.form = false; BK.pick = null; if (d.to === 'day') BK.date = null; bkShow(d.to === 'day' ? '.bk-cal-grid button.on' : '.slot', d.to !== 'day'); };
 FORM['bk.confirm'] = v0 => {
   const t = S.settings.sessionTypes.find(x => x.id === BK.type); if (!t || BK.busy) return; if (!BK.pick) return toast('Pick a time first.', 'bad'); const v = bkKeep(v0), { ds, m } = BK.pick, miss = BK.move ? -1 : (t.questions || []).findIndex((q, i) => bkQ(t, i).req && !String([].concat(v['q' + i] || '').join('')).trim());
   if (miss >= 0) return toast('Please answer: ' + t.questions[miss], 'bad');
