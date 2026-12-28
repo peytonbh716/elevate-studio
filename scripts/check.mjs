@@ -19,7 +19,7 @@ try {
   try { await fetch(B + '/healthz'); console.error(`Something is already running on port ${PORT}. Close it and run the check again.`); stop(1); } catch (e) { /* good: the port is free */ }
   for (let i = 0; i < 90; i++) { try { if ((await fetch(B + '/healthz')).ok) break; } catch (e) { /* still starting */ } await new Promise(r => setTimeout(r, 1000)); if (i === 89) ok(false, 'the CRM starts'); }
   const hz = (await req('GET', '/healthz')).json; ok(hz.ok === true && /^\d+\.\d+\.\d+$/.test(hz.version || ''), `the CRM starts (version ${hz.version})`);
-  for (const p of ['/login', '/js/core.js', '/css/app.css']) ok((await req('GET', p)).status === 200, `page loads: ${p}`);
+  for (const p of ['/login', '/js/core.js', '/js/sitematch.js', '/css/app.css']) ok((await req('GET', p)).status === 200, `page loads: ${p}`);
   ok((await req('GET', '/api/signup-open')).json.first === true, 'a new install offers "Create your studio"');
   const su = await req('POST', '/api/signup', { studio: 'Check Studio', name: 'Check Owner', email: 'owner@check.test', password: 'a-long-check-password', tz: 'America/Chicago' });
   ok(su.status === 200, 'creating the studio works'); cookie = (su.headers.get('set-cookie') || '').split(';')[0];
@@ -122,6 +122,8 @@ try {
     ok(z.paid(36240) === 'paid', 'money that arrives after the end is still recorded'); const old = world((d, p) => { held(d, p); delete d.proposals[0].endsAt; delete d.proposals[0].untilT; }); now += 9 * day; ok(old.pay('i1').amount === 362.4, 'a signed proposal from before end times keeps working'); }
   { const js = await fetch(B + '/js/portal.js').then(r => r.text()), ids = [...js.slice(js.indexOf('const TUTORIALS = ['), js.indexOf('const TUT_PAGE')).matchAll(/^  \['([a-z]+)', '/gm)].map(m => m[1]), gone = [];
     for (const id of ids.slice(0, 17)) if ((await fetch(B + '/help-video/' + id + '.mp4', { headers: { Range: 'bytes=0-9' } })).status !== 206) gone.push(id); ok(ids.includes('domain') && !gone.includes('domain'), 'the domain tutorial has its video'); }
+  { const { brandFrom } = await import('../src/brand.js'), f = css => { const b = brandFrom('<link href="https://fonts.googleapis.com/css?family=Caveat|Karla"><style>' + css + '</style>', '', 'https://x.test'); return b.headFont + '/' + b.bodyFont; };
+    ok(f(".d .st-d-title{font-size:45px;font-family:'Coconat';}.d .st-d-paragraph{font-family:'Work Sans';}") === 'Coconat/Work Sans' && f(':root{--heading-font-font-family:Lora;--body-font-font-family:Poppins}') === 'Lora/Poppins' && f('body{font-family:Inter,serif}h1{font-family:"Lora"}') === 'Lora/Inter', 'a website is read for the fonts it really uses, not the first one it loads'); }
   { const w = await fetch(B + '/embed.js').then(r => r.text()); ok(/tellWeb\(f, true\)/.test(w) && /any \? '\*' : base/.test(w), "a form on another website can be told about the ad click"); }
   { const a = (await req('GET', '/api/vers')).json, st2 = (await req('GET', '/api/state')).json, b = (await req('GET', '/api/vers')).json;
     ok(a && a.vers && a.vers.projects === st2.docs.projects.ver && a.vers.settings === st2.docs.settings.ver && JSON.stringify(a.vers) === JSON.stringify(b.vers), 'opening the app only reads: nothing on the server changes'); }
