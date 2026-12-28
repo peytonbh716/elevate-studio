@@ -232,7 +232,7 @@ function orderSettle(o, ref, ship) {
   if (o.coupon) { const cp = (st.coupons || []).find(x => x.id === o.coupon); if (cp) cp.uses = (Number(cp.uses) || 0) + 1; }
   if (o.gift) { const gf = (st.gifts || []).find(x => x.id === o.gift); if (gf) gf.balance = Math.max(0, centsOf(gf.balance) - o.discount) / 100; }
   addTask({ title: `New order from ${o.name || o.email}: ${money(o.total / 100)}`, projectId: p ? p.id : '', due: today(), auto: true, notes: o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}`).join('\n') });
-  if (p) { log(p, 'payment', `Gallery order paid: ${money(o.total / 100)} by ${o.name || o.email}`); sendEmail(p, { to: o.email, subject: `Your order from ${S.settings.studio.name}`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nThank you. Here is your order:\n\n${o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}: ${money(l.cents * l.qty / 100)}`).join('\n')}${o.discount ? `\nDiscount (${o.code}): -${money(o.discount / 100)}` : ''}\nTotal: ${money(o.total / 100)}\n\nSee it, and download anything digital, here:\n${o.url}` }, { auto: true }); }
+  if (p) { log(p, 'payment', `Gallery order paid: ${money(o.total / 100)} by ${o.name || o.email}`); if (mailOn('order')) sendEmail(p, { to: o.email, subject: `Your order from ${S.settings.studio.name}`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nThank you. Here is your order:\n\n${o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}: ${money(l.cents * l.qty / 100)}`).join('\n')}${o.discount ? `\nDiscount (${o.code}): -${money(o.discount / 100)}` : ''}\nTotal: ${money(o.total / 100)}\n\nSee it, and download anything digital, here:\n${o.url}` }, { auto: true }); }
 }
 // d.items is the list of this gallery's photos (id to file name), read from the database by the server just before this runs.
 function orderCreate(d) {
@@ -268,7 +268,7 @@ function orderView(d) { const o = orderByToken(d.galleryId, d.token); return o ?
 // What a paid order lets its buyer download: 'all', a list of photo ids, or nothing.
 function orderAllows(d) { const o = orderByToken(d.galleryId, d.token); if (!o || (o.status !== 'paid' && o.status !== 'fulfilled')) return null; if (o.lines.some(l => l.kind === 'digital-all')) return 'all'; const ids = o.lines.filter(l => l.kind === 'digital' && l.itemId).map(l => l.itemId); return ids.length ? ids : null; }
 // A reminder to someone who left things in their cart, through the normal email queue.
-function cartNudge(d) { if (autoPaused()) return false; const st = S.settings.store || {}, p = proj(d.projectId); if (!st.on || st.nudge === false || !p) return false; sendEmail(p, { to: str(d.email, 254), subject: `Your cart from ${str(d.gallery, 120)}`, body: `Hi,\n\nYou left ${Number(d.n) === 1 ? 'something' : Number(d.n) + ' things'} in your cart from ${str(d.gallery, 120)}. It is still there when you are ready:\n\n${str(d.url, 400)}\n\n${S.settings.studio.name}` }, { auto: true }); return true; }
+function cartNudge(d) { if (autoPaused()) return false; const st = S.settings.store || {}, p = proj(d.projectId); if (!st.on || !mailOn('cart') || !p) return false; sendEmail(p, { to: str(d.email, 254), subject: `Your cart from ${str(d.gallery, 120)}`, body: `Hi,\n\nYou left ${Number(d.n) === 1 ? 'something' : Number(d.n) + ' things'} in your cart from ${str(d.gallery, 120)}. It is still there when you are ready:\n\n${str(d.url, 400)}\n\n${S.settings.studio.name}` }, { auto: true }); return true; }
 // A client sent in a favorite list from a gallery: noted on the project and added as a task, so it is not missed.
 function gallerySelection(d) {
   const p = proj(d.projectId); if (!p) return false; const text = `${str(d.who, 120)} sent "${str(d.list, 40)}" from the gallery ${str(d.gallery, 120)}: ${Number(d.count) || 0} photo${Number(d.count) === 1 ? '' : 's'}.`;
@@ -581,7 +581,8 @@ function autopayResult(d, outcome, why) {
   log(p, 'payment', `Autopay could not charge ${money(part.amount)} for ${part.label}: ${str(why, 120) || 'card declined'}`);
   emit('payment.failed', p, { invoice: inv.number, payment: part.label, amount: part.amount, reason: str(why, 120) });
   const tpl = S.emailTpls.find(t => t.key === 'autopayfail'), x = { 'payment.amount': money(part.amount), 'payment.label': part.label, 'payment.due': fmtD(part.due) };
-  if (tpl && part.apFails === 1) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'Their automatic payment did not go through' });
+  if (part.apFails === 1 && !mailOn('failed')) addTask({ title: `${money(part.amount)} did not go through for ${coupleName(contactOf(p)) || p.name}`, projectId: p.id, due: today(), auto: true, notes: `${part.label}: ${str(why, 120) || 'card declined'}. Elevate tries again tomorrow. They were not emailed.` });
+  if (tpl && part.apFails === 1 && mailOn('failed')) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'Their automatic payment did not go through' });
   if (part.apFails >= 3) { p.autopay.on = false; log(p, 'payment', 'Autopay turned off after three failed attempts'); }
 }
 

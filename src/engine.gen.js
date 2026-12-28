@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.13.0";
+export const VERSION = "3.14.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -887,7 +887,7 @@ function rebuildSchedule(inv) {
 const planGap = inv => r2(invTotals(inv).total - inv.schedule.reduce((n, x) => n + x.amount, 0));
 function planFit(inv) { let gap = planGap(inv); const open = inv.schedule.filter(x => !x.paidAt); if (!gap) return; if (!open.length) { if (gap > 0) inv.schedule.push({ id: uid('pp'), label: 'Balance', amount: gap, due: today(), paidAt: null, method: '' }); return; } for (let i = open.length - 1; i >= 0 && gap; i--) { const x = open[i], to = Math.max(0, r2(x.amount + gap)); gap = r2(gap - (to - x.amount)); x.amount = to; } }
 function sendInvoice(inv, opt = {}) {
-  const p = proj(inv.projectId); inv.status = 'sent'; inv.sentAt = opt.ts || nowISO();
+  const p = proj(inv.projectId); inv.status = 'sent'; inv.sentAt = opt.ts || nowISO(); delete inv.quiet; inv.schedule.forEach(x => { delete x.hush; });
   log(p, 'invoice', `Invoice ${inv.number} ${opt.word || 'sent'} (${money(invTotals(inv).total)})`, opt.ts);
 }
 /* ---------- tips ----------
@@ -909,23 +909,63 @@ function tipNow(p, inv, part) {
   const lately = x => !!x && !!x.paidAt && Date.now() - new Date(x.paidAt).getTime() < 14 * 864e5 && !x.undated;
   return (has('every') && paid.some(lately)) || (has('booking') && paid.length === 1 && lately(paid[0])) || (has('last') && !!all.length && !due.length && paid.some(lately));
 }
+/* ---------- emails Elevate can send a client by itself ----------
+   Nobody is emailed unless the studio sends it by hand, a workflow they switched on sends it, or one of these is switched on (Workflows, "Emails Elevate
+   can send for you"). settings.mails holds the switches; payment reminders keep theirs in settings.reminders.on. mailStart runs once per studio. */
+const AUTO_MAILS = [
+  ['receipt', 'Payment receipt', 'When a payment comes in, by card or recorded by you.', 'receipt'],
+  ['remind', 'Payment reminders', 'Before a payment is due, and when it is late.', 'reminder'],
+  ['failed', 'Automatic payment did not go through', 'When the card a client saved is declined. You get a task either way.', 'autopayfail'],
+  ['booking', 'Booking confirmation', 'When someone books or moves a time. It has the call link and a link to change it.', 'appt'],
+  ['bookRemind', 'Booking reminder', 'Before a call or session.', 'apptRemind'],
+  ['order', 'Gallery order confirmation', 'When someone buys from a gallery. It has the link to their downloads.', ''],
+  ['cart', 'Gallery cart reminder', 'One email, a day after someone leaves things in their cart.', '']
+];
+// Booking is open once the owner has saved their hours. Whoever books then needs the confirmation: it has the link to the call.
+const bookOpen = () => (S.settings.availability || {}).hoursSet !== false;
+function mailStart() {
+  const st = S.settings, r = st.reminders || (st.reminders = { on: false, before: 3, after: 1 }), booked = bookOpen();
+  // An account from before this: what a client needs to reach their call or their downloads stays on where it is in use. Emails about money start off,
+  // except reminders whose days the owner chose themselves (reminders.from).
+  if (!r.from) r.on = false;
+  return { receipt: false, failed: false, booking: booked, bookRemind: booked, order: !!(st.store || {}).on, cart: false, v: 2, was: S.projects.length ? 1 : 0 };
+}
+function mailCfg() {
+  const c = S.settings.mails || (S.settings.mails = mailStart());
+  if (!c.v) { c.v = 2; if (bookOpen()) c.booking = c.bookRemind = true; }   // the first hour of 3.14.0 left these off for an open booking page nobody had used yet
+  return c;
+}
+const mailHrs = () => { const h = (S.settings.availability || {}).remindHrs; return Number(h == null ? 24 : h) || 0; };
+function mailOn(k) { const c = mailCfg(); return k === 'remind' ? !!(S.settings.reminders || {}).on : k === 'bookRemind' ? !!c.bookRemind && mailHrs() > 0 : k === 'cart' ? !!c.cart && (S.settings.store || {}).nudge !== false : !!c[k]; }
+function mailSet(k, on) {
+  const c = mailCfg(); if (k === 'remind') { const r = S.settings.reminders; r.on = !!on; if (on) { r.from = today(); if (!Array.isArray(r.late)) r.late = [r.after || 1]; } return; }   // switched on today: nothing from before today goes out in a burst
+  c[k] = !!on; if (k === 'bookRemind' && on && !mailHrs()) S.settings.availability.remindHrs = 24; if (k === 'cart' && on && S.settings.store) S.settings.store.nudge = true;
+}
+// The receipt for one payment, or for one amount that covered several.
+function receiptMail(p, amount, label, note) { const tpl = S.emailTpls.find(t => t.key === 'receipt') || { subject: 'Receipt for {{payment.amount}}', body: 'Hi {{client.firstName}},\n\nThank you. I received {{payment.amount}} for {{payment.label}}.\n\nYou can see everything here: {{portal.link}}\n\n{{studio.owner}}' }, x = { 'payment.amount': money(amount) + (note || ''), 'payment.label': label }; return { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }; }
+// A payment written down starts workflows once. Marked unpaid and recorded again, it does not start them a second time.
+const payFlows = p => S.workflows.filter(w => w.active && (w.trigger.type === 'payment_received' || (w.trigger.type === 'stage_entered' && !p.bookedAt && stageHit(w.trigger.stageId, pipeStageFor(p, 'booked'), p.stage))));
+/* opt.receipt: true or false says it for this payment; left out, the switch decides. opt.flows false: starts no workflow and tells no other app.
+   opt.hand: written down by the studio. An invoice that was still a draft is then marked quiet: it counts as open, but no reminder goes out
+   for it until it is really sent. opt.total and opt.labels: the whole amount when one payment covers several. */
 function payPart(inv, partId, opt = {}) {
   const part = inv.schedule.find(x => x.id === partId); if (!part || part.paidAt) return;
   const p = proj(inv.projectId);
   part.paidAt = opt.ts || nowISO(); part.method = opt.method || 'Card (test mode)'; part.ref = opt.ref || '';
   // Someone other than the client can pay (see "other people paying"). Whoever started this payment is kept with it.
   if (opt.paidBy || part.payBy) part.paidBy = String(opt.paidBy || part.payBy).slice(0, 120); delete part.payBy;
-  if (inv.status === 'draft') inv.status = 'sent';
+  delete part.hush; if (inv.status === 'draft') { inv.status = 'sent'; if (opt.hand) inv.quiet = true; }
   log(p, 'payment', `Payment received: ${money(part.amount)} for ${part.label} (${part.method})${part.paidBy ? ', paid by ' + part.paidBy : ''}`, opt.ts);
   if (!opt.silent) {
-    const tpl = S.emailTpls.find(t => t.key === 'receipt');
-    const x = { 'payment.amount': money(part.amount) + feeSay(part), 'payment.label': part.label };
-    if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'A payment came in' });
-    emit('payment.received', p, { invoice: inv.number, payment: part.label, amount: part.amount, method: part.method, reference: part.ref, balance: invTotals(inv).balance });
-    advance(p, 'booked'); trigger('payment_received', p, { first: S.invoices.filter(i => i.projectId === p.id).flatMap(i => i.schedule || []).filter(x => x.paidAt).length === 1 });
+    const flows = opt.flows !== false && !part.flowed, sum = opt.total || part.amount, label = opt.labels || part.label, pay = { amount: money(sum) + (opt.total ? '' : feeSay(part)), label };
+    if (opt.receipt == null ? mailOn('receipt') : opt.receipt) { const m = receiptMail(p, sum, label, opt.total ? '' : feeSay(part)); sendEmail(p, m, { auto: true, why: opt.hand ? 'You asked for a receipt when you recorded a payment' : 'A payment came in, and receipts are switched on' }); }
+    if (flows) emit('payment.received', p, { invoice: inv.number, payment: part.label, amount: part.amount, method: part.method, reference: part.ref, balance: invTotals(inv).balance });
+    // Booked by a payment that should start nothing: they still move to the booked stage, quietly.
+    const was = p.noAuto; if (!flows) p.noAuto = true; try { advance(p, 'booked'); } finally { if (was === undefined) delete p.noAuto; else p.noAuto = was; }
+    if (flows) { part.flowed = nowISO(); trigger('payment_received', p, { pay, first: S.invoices.filter(i => i.projectId === p.id).flatMap(i => i.schedule || []).filter(x => x.paidAt).length === 1 }); }
   }
 }
-function unpayPart(inv, partId) { const part = inv.schedule.find(x => x.id === partId); if (!part) return; log(proj(inv.projectId), 'payment', `Payment of ${money(part.amount)} marked unpaid`); delete part.refunds; part.paidAt = null; part.method = ''; }
+function unpayPart(inv, partId) { const part = inv.schedule.find(x => x.id === partId); if (!part) return; log(proj(inv.projectId), 'payment', `Payment of ${money(part.amount)} marked unpaid`); delete part.refunds; part.paidAt = null; part.method = ''; if (part.due && part.due <= today()) part.hush = true; }   // hush: put back by hand on an old date, so no late email goes out until it gets a new date or the invoice is sent again
 
 /* ---------- designed documents (public/js/docdesign.js) ----------
    What a design is drawn from: the words that fill themselves in, the packages on offer, and where its buttons lead. `doc` is a proposal or a
@@ -1668,7 +1708,7 @@ function trigger(type, p, ctx = {}) {
   if (p && p.noAuto) return;   // an imported project stays quiet until the studio turns automation on for it
   S.workflows.filter(w => w.active && w.trigger.type === type && bookHit(w.trigger, type, ctx) && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)
     && (type !== 'tag_added' || !String(w.trigger.tag || '').trim() || String(w.trigger.tag).trim().toLowerCase() === String(ctx.tag || '').trim().toLowerCase())
-    && (type !== 'form_submitted' || (w.trigger.formId ? w.trigger.formId === ctx.formId : !ctx.lead))).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId }));
+    && (type !== 'form_submitted' || (w.trigger.formId ? w.trigger.formId === ctx.formId : !ctx.lead))).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId, pay: ctx.pay }));
 }
 /* A workflow that starts on a standard stage also starts when a lead enters a stage of its own pipeline that means the same thing
    (once, not again when it moves between two stages of that meaning). */
@@ -1691,6 +1731,7 @@ function timeTriggers(td) {
 function startRun(w, p, opt = {}) {
   if (!opt.force && S.runs.some(r => r.wfId === w.id && r.projectId === p.id && (!w.again || r.status === 'active'))) return null;   // once per client, unless the workflow is set to run again
   const run = { id: uid('r'), wfId: w.id, name: w.name, onLost: w.trigger.type === 'marked_lost', stopWhenBooked: !!w.stopWhenBooked, stopOnReply: !!w.stopOnReply, why: (TRIGGERS[w.trigger.type] || '').toLowerCase(), stopOnLeave: !!w.stopOnLeave, stageId: opt.stageId || (w.trigger.type === 'stage_entered' && w.trigger.stageId) || (w.stopOnLeave ? p.stage : ''), projectId: p.id, startedAt: opt.ts || nowISO(), status: 'active', steps: w.steps.map(s => Object.assign(clone(s), { status: 'pending', dueAt: null, doneAt: null })) };
+  if (opt.pay) run.pay = opt.pay;
   if (opt.apptId) { run.apptId = opt.apptId; if (w.trigger.type === 'appointment_ended') run.afterCall = true; }
   S.runs.push(run); log(p, 'workflow', `Workflow started: ${w.name}`, opt.ts); if (!opt.ts) autoLog(p, `Started the workflow "${w.name}"`, TRIGGERS[w.trigger.type] || 'Started by hand'); return run;
 }
@@ -1707,7 +1748,9 @@ function stepDue(step, run, p) {
 }
 // The booking a run is about: the one that started it, or the client's next one.
 const runAppt = (run, p) => (run.apptId ? S.appts.find(a => a.id === run.apptId && a.status !== 'cancelled') : S.appts.filter(a => a.projectId === p.id && a.status !== 'cancelled' && a.start >= remindLimit(0)).sort((a, b) => a.start.localeCompare(b.start))[0]) || null;
-const runFill = (text, p, run, extra) => fill(text, p, Object.assign(run && run.apptId ? apptMap(S.appts.find(a => a.id === run.apptId) || null) : {}, extra || {}));
+// {{payment.amount}} and {{payment.label}}: the payment that started this workflow, else the last one that came in.
+const runPay = (p, run) => { if (run && run.pay) return run.pay; const l = S.invoices.filter(i => i.projectId === p.id).flatMap(i => i.schedule || []).filter(x => x.paidAt).sort((a, b) => a.paidAt.localeCompare(b.paidAt)).pop(); return l ? { amount: money(l.amount), label: l.label } : null; };
+const runFill = (text, p, run, extra) => fill(text, p, Object.assign(/\{\{\s*payment\.(amount|label)/.test(String(text)) ? (y => (y ? { 'payment.amount': y.amount, 'payment.label': y.label } : {}))(runPay(p, run)) : {}, run && run.apptId ? apptMap(S.appts.find(a => a.id === run.apptId) || null) : {}, extra || {}));
 // Why a step has no time yet, in words, for the list of what is running.
 const dueWhy = s => { const a = (s.delay || {}).anchor || ''; return s.type === 'until' ? 'Waiting until ' + untilText(s) : /_appt$/.test(a) ? 'Waiting for a call or session to be booked' : /_field$/.test(a) ? 'Waiting for a date: ' + wfDateName(s.delay.field) : /_event$/.test(a) ? 'Waiting on the event date' : 'Waiting'; };
 function delayText(d) {
@@ -1855,6 +1898,7 @@ function tick(force) {
   let changed = false; const td = today();
   if (ensureStages()) changed = true;
   if (ensureTypes()) changed = true;
+  if (!(S.settings.mails || {}).v) { mailCfg(); changed = true; }
   if (apptsEnded()) changed = true;
   if (groupCalls()) changed = true;
   const off = autoPaused();   // "Pause everything": what starts now is kept, and nothing goes out (see heldItems in auto.js)
@@ -1911,11 +1955,11 @@ function tick(force) {
   if (repliesDue()) changed = true;
   if (propsEnded()) changed = true;
   if (!off && lateFees(td)) changed = true;   // before the reminders, so the next one says the right amount
-  const rem = S.settings.reminders;
+  mailCfg(); const rem = S.settings.reminders;
   if (!off) for (const inv of S.invoices) {
-    if (inv.status === 'draft' || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active') continue;
+    if (inv.status === 'draft' || inv.quiet || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active') continue;
     for (const part of inv.schedule) {
-      if (part.paidAt || !part.due) continue;
+      if (part.paidAt || !part.due || part.hush) continue;
       const dd = dayDiff(part.due, td);
       /* Autopay is a test-mode demo only. On the hosted server it never runs, because it would record a payment no card made. */
       if (inv.autopay && dd <= 0 && typeof PORTAL_BASE !== 'string') { payPart(inv, part.id, { method: 'Autopay (test mode)' }); changed = true; continue; }
@@ -2021,6 +2065,7 @@ const apptChangeLink = a => (typeof PORTAL_BASE === 'string' && typeof STUDIO_SL
 // A small calendar file for one booking. Apple, Google and Outlook all open it, and each shows it in the person's own time.
 const apptCalLink = a => (apptChangeLink(a) ? `${PORTAL_BASE}/book/${STUDIO_SLUG}/calendar/${a.token}` : '');
 function apptEmail(p, a, key) {
+  if (!mailOn(key === 'apptRemind' ? 'bookRemind' : 'booking')) return;
   const tpl = S.emailTpls.find(t => t.key === key) || (key === 'apptRemind' ? { subject: 'Reminder: {{appt.name}}', body: 'Hi {{client.firstName}},\n\nA quick reminder that your {{appt.name}} is {{appt.when}}.\nWhere: {{appt.where}}\n\n{{studio.owner}}' } : null); if (!tpl) return;
   const link = apptChangeLink(a), cal = key === 'appt' && link ? apptCalLink(a) : '', x = { 'appt.name': a.title, 'appt.when': apptSay(a), 'appt.where': a.location || 'Details to follow', 'appt.change': link || 'Reply to this email' };
   sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) + (cal ? `\n\nAdd it to your calendar: ${cal}` : '') + (link && !/appt\.change/.test(tpl.body) ? `\n\nChange or cancel this booking: ${link}` : '') }, { auto: true, why: key === 'apptRemind' ? 'Their booking is coming up' : 'They booked or moved a time' });
@@ -2083,7 +2128,7 @@ function moveAppt(a, dateStr, mins, opt = {}) {
 }
 /* One reminder email before each call or session. Settings: Scheduler, "Remind clients". */
 function apptReminders() {
-  const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0; if (!hrs) return false;
+  const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0; if (!hrs || !mailOn('bookRemind')) return false;
   const now = remindLimit(0), lim = remindLimit(hrs); let changed = false;
   S.appts.forEach(a => {
     if (a.status !== 'confirmed' || a.reminded || a.start <= now || a.start > lim) return;
@@ -2219,7 +2264,7 @@ const STUDIO_REF = () => (typeof STUDIO_ID === 'string' ? STUDIO_ID : '');
 
 /* ---------- how much it may do ---------- */
 const AUTO_LEVELS = [
-  ['ask', 'Ask me first', 'Everything written for a client waits for your OK. Receipts, booking confirmations and reminders about a booking still go out.'],
+  ['ask', 'Ask me first', 'Everything written for a client waits for your OK. Receipts and emails about a booking still go out by themselves if you switched them on.'],
   ['routine', 'Do the routine things', 'Each workflow step does what you set on it. Proposals and first replies wait for your OK.'],
   ['all', 'Do it all', 'Nothing waits, not even steps marked "Ask me first". Proposals and first replies go out by themselves.']
 ];
@@ -2351,13 +2396,13 @@ function runHeld(run, p, now) {
 function heldItems() {
   const out = [], now = nowISO(), td = today(), who = p => coupleName(contactOf(p)) || p.name, live = p => p && p.status === 'active' && !p.noAuto;
   S.runs.forEach(run => { if (run.status !== 'active') return; const p = proj(run.projectId); if (!p || (p.status !== 'active' && !run.onLost)) return; runHeld(run, p, now).forEach(([s, due]) => { if (!STEP_CLIENT[s.type] || stepAsks(s, p)) return; out.push({ k: 'step', id: 'step:' + run.id + ':' + s.id, group: 'Workflows', who: who(p), what: stepText(s).replace(/^Send email: /, 'Email: '), when: due }); }); });
-  const rem = S.settings.reminders || {};
+  mailCfg(); const rem = S.settings.reminders || {};
   S.invoices.forEach(inv => { if (inv.status === 'draft') return; const p = proj(inv.projectId); if (!live(p)) return;
     if (inv.recur && inv.recur.next && inv.recur.next <= td) out.push({ k: 'recur', id: 'recur:' + inv.id, group: 'Repeating invoices', who: who(p), what: `Send the next invoice for ${inv.recur.title || inv.title || inv.number}, ${money(recurTotal(inv))}`, when: inv.recur.next });
     inv.schedule.forEach(x => { if (x.paidAt || !x.due) return; const dd = dayDiff(x.due, td), auto = p.autopay && p.autopay.on;
       if (auto && x.due <= td && !x.apSkip && (x.apFails || 0) < 3) return out.push({ k: 'charge', id: 'charge:' + inv.id + ':' + x.id, group: 'Automatic card payments', who: who(p), what: `Charge ${money(x.amount)} for ${x.label}`, when: x.due });
-      if (!rem.on || (auto && dd >= 0)) return; const kind = dd < 0 && lateStep(x, td) >= 0 ? 'late' : dd >= 0 && dd <= rem.before ? 'soon' : ''; if (kind && !(kind === 'soon' && (x.rem || {}).soon)) out.push({ k: 'remind', id: 'remind:' + inv.id + ':' + x.id + ':' + kind, group: 'Payment reminders', who: who(p), what: `${kind === 'late' ? 'Overdue' : 'Coming up'}: ${money(x.amount)} for ${x.label}`, when: x.due }); }); });
-  { const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0, a0 = remindLimit(0), a1 = remindLimit(hrs); if (hrs) S.appts.forEach(a => { const p = a.projectId && proj(a.projectId); if (a.status !== 'confirmed' || a.reminded || a.start <= a0 || a.start > a1 || !live(p)) return; out.push({ k: 'appt', id: 'appt:' + a.id, group: 'Booking reminders', who: who(p), what: `Remind them about ${a.title}`, when: a.start }); }); }
+      if (!rem.on || inv.quiet || x.hush || (auto && dd >= 0)) return; const kind = dd < 0 && lateStep(x, td) >= 0 ? 'late' : dd >= 0 && dd <= rem.before ? 'soon' : ''; if (kind && !(kind === 'soon' && (x.rem || {}).soon)) out.push({ k: 'remind', id: 'remind:' + inv.id + ':' + x.id + ':' + kind, group: 'Payment reminders', who: who(p), what: `${kind === 'late' ? 'Overdue' : 'Coming up'}: ${money(x.amount)} for ${x.label}`, when: x.due }); }); });
+  { const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0, a0 = remindLimit(0), a1 = remindLimit(hrs); if (hrs && mailOn('bookRemind')) S.appts.forEach(a => { const p = a.projectId && proj(a.projectId); if (a.status !== 'confirmed' || a.reminded || a.start <= a0 || a.start > a1 || !live(p)) return; out.push({ k: 'appt', id: 'appt:' + a.id, group: 'Booking reminders', who: who(p), what: `Remind them about ${a.title}`, when: a.start }); }); }
   if (autoLevel() === 'all' && replyCfg().on) S.projects.forEach(p => { if (p.replyDue && live(p) && !p.firstResponseAt) out.push({ k: 'reply', id: 'reply:' + p.id, group: 'First replies', who: who(p), what: 'Reply to them', when: p.replyDue }); });   // on the other levels these wait for an OK anyway
   (S.campaigns || []).forEach(c => {
     if (c.kind === 'seq') { if (!c.on) return; const n = (S.subscribers || []).filter(s => s.status === 'on' && s.seq && s.seq[c.id] && !s.seq[c.id].done && s.seq[c.id].due <= now).length; if (n) out.push({ k: 'seq', id: 'seq:' + c.id, group: 'Email sequences', who: c.name, what: `${n} ${n === 1 ? 'email' : 'emails'} due`, when: now }); return; }
@@ -2650,7 +2695,7 @@ function baseState() {
     deliverables: [{ name: 'Sneak peeks', days: 2, svc: 'photo' }, { name: 'Full gallery', days: 42, svc: 'photo' }, { name: 'Teaser film', days: 14, svc: 'video' }, { name: 'Highlight film', days: 60, svc: 'video' }, { name: 'Thank-you gift and review request', days: 50, svc: 'any' }],
     availability: { days, minNoticeHrs: 12, maxDays: 45, blockEventDays: true, remindHrs: 24, hoursSet: false },   // no booking link gives out times until the owner saves their own hours
     sessionTypes: [{ id: 'st1', slug: 'discovery-call', kind: 'one', name: 'Discovery call', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about what you need and whether we are a fit.' }, { id: 'st2', slug: 'planning-call', kind: 'one', name: 'Planning call', duration: 45, buffer: 15, location: 'Video call', desc: 'We confirm the plan and the timing together.' }, { id: 'st3', slug: 'engagement-session', kind: 'one', projType: 'Engagement', name: 'Engagement session', duration: 90, buffer: 60, location: 'On location', desc: 'Golden-hour session at a spot that means something to you.' }],
-    email: { mode: 'log' }, reminders: { on: true, before: 3, after: 1, late: [1, 7, 14], call: true }, payments: { link: '' },
+    email: { mode: 'log' }, reminders: { on: false, before: 3, after: 1, late: [1, 7, 14], call: true }, payments: { link: '' },
     team: [{ id: 'tm1', name: 'You', role: 'Owner', email: '' }]
   };
   s.packages = [
@@ -3116,7 +3161,7 @@ function orderSettle(o, ref, ship) {
   if (o.coupon) { const cp = (st.coupons || []).find(x => x.id === o.coupon); if (cp) cp.uses = (Number(cp.uses) || 0) + 1; }
   if (o.gift) { const gf = (st.gifts || []).find(x => x.id === o.gift); if (gf) gf.balance = Math.max(0, centsOf(gf.balance) - o.discount) / 100; }
   addTask({ title: `New order from ${o.name || o.email}: ${money(o.total / 100)}`, projectId: p ? p.id : '', due: today(), auto: true, notes: o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}`).join('\n') });
-  if (p) { log(p, 'payment', `Gallery order paid: ${money(o.total / 100)} by ${o.name || o.email}`); sendEmail(p, { to: o.email, subject: `Your order from ${S.settings.studio.name}`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nThank you. Here is your order:\n\n${o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}: ${money(l.cents * l.qty / 100)}`).join('\n')}${o.discount ? `\nDiscount (${o.code}): -${money(o.discount / 100)}` : ''}\nTotal: ${money(o.total / 100)}\n\nSee it, and download anything digital, here:\n${o.url}` }, { auto: true }); }
+  if (p) { log(p, 'payment', `Gallery order paid: ${money(o.total / 100)} by ${o.name || o.email}`); if (mailOn('order')) sendEmail(p, { to: o.email, subject: `Your order from ${S.settings.studio.name}`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nThank you. Here is your order:\n\n${o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}: ${money(l.cents * l.qty / 100)}`).join('\n')}${o.discount ? `\nDiscount (${o.code}): -${money(o.discount / 100)}` : ''}\nTotal: ${money(o.total / 100)}\n\nSee it, and download anything digital, here:\n${o.url}` }, { auto: true }); }
 }
 // d.items is the list of this gallery's photos (id to file name), read from the database by the server just before this runs.
 function orderCreate(d) {
@@ -3152,7 +3197,7 @@ function orderView(d) { const o = orderByToken(d.galleryId, d.token); return o ?
 // What a paid order lets its buyer download: 'all', a list of photo ids, or nothing.
 function orderAllows(d) { const o = orderByToken(d.galleryId, d.token); if (!o || (o.status !== 'paid' && o.status !== 'fulfilled')) return null; if (o.lines.some(l => l.kind === 'digital-all')) return 'all'; const ids = o.lines.filter(l => l.kind === 'digital' && l.itemId).map(l => l.itemId); return ids.length ? ids : null; }
 // A reminder to someone who left things in their cart, through the normal email queue.
-function cartNudge(d) { if (autoPaused()) return false; const st = S.settings.store || {}, p = proj(d.projectId); if (!st.on || st.nudge === false || !p) return false; sendEmail(p, { to: str(d.email, 254), subject: `Your cart from ${str(d.gallery, 120)}`, body: `Hi,\n\nYou left ${Number(d.n) === 1 ? 'something' : Number(d.n) + ' things'} in your cart from ${str(d.gallery, 120)}. It is still there when you are ready:\n\n${str(d.url, 400)}\n\n${S.settings.studio.name}` }, { auto: true }); return true; }
+function cartNudge(d) { if (autoPaused()) return false; const st = S.settings.store || {}, p = proj(d.projectId); if (!st.on || !mailOn('cart') || !p) return false; sendEmail(p, { to: str(d.email, 254), subject: `Your cart from ${str(d.gallery, 120)}`, body: `Hi,\n\nYou left ${Number(d.n) === 1 ? 'something' : Number(d.n) + ' things'} in your cart from ${str(d.gallery, 120)}. It is still there when you are ready:\n\n${str(d.url, 400)}\n\n${S.settings.studio.name}` }, { auto: true }); return true; }
 // A client sent in a favorite list from a gallery: noted on the project and added as a task, so it is not missed.
 function gallerySelection(d) {
   const p = proj(d.projectId); if (!p) return false; const text = `${str(d.who, 120)} sent "${str(d.list, 40)}" from the gallery ${str(d.gallery, 120)}: ${Number(d.count) || 0} photo${Number(d.count) === 1 ? '' : 's'}.`;
@@ -3465,7 +3510,8 @@ function autopayResult(d, outcome, why) {
   log(p, 'payment', `Autopay could not charge ${money(part.amount)} for ${part.label}: ${str(why, 120) || 'card declined'}`);
   emit('payment.failed', p, { invoice: inv.number, payment: part.label, amount: part.amount, reason: str(why, 120) });
   const tpl = S.emailTpls.find(t => t.key === 'autopayfail'), x = { 'payment.amount': money(part.amount), 'payment.label': part.label, 'payment.due': fmtD(part.due) };
-  if (tpl && part.apFails === 1) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'Their automatic payment did not go through' });
+  if (part.apFails === 1 && !mailOn('failed')) addTask({ title: `${money(part.amount)} did not go through for ${coupleName(contactOf(p)) || p.name}`, projectId: p.id, due: today(), auto: true, notes: `${part.label}: ${str(why, 120) || 'card declined'}. Elevate tries again tomorrow. They were not emailed.` });
+  if (tpl && part.apFails === 1 && mailOn('failed')) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'Their automatic payment did not go through' });
   if (part.apFails >= 3) { p.autopay.on = false; log(p, 'payment', 'Autopay turned off after three failed attempts'); }
 }
 
