@@ -228,7 +228,6 @@ const apptCtx = a => ({ apptId: a.id, typeId: a.typeId || '', title: a.title || 
 function cancelAppt(a, opt = {}) {
   a.status = 'cancelled'; const p = a.projectId && proj(a.projectId); if (!p) return;
   log(p, 'appt', `${a.title} cancelled${opt.by === 'client' ? ' by the client' : ''}`); emit('appointment.cancelled', p, { session: a.title, start: a.start, by: opt.by || 'studio', host: a.hostId || '' }, apptCtx(a));
-  if (p.status === 'active' && (p.stage === 'consult' || stage(p.stage).role === 'call')) setStage(p, 'noshow', { auto: true, why: MOVE_WHY.noshow });
 }
 function advance(p, id, opt) { const to = pipeStageFor(p, id); if (stageIdx(to) > stageIdx(p.stage)) setStage(p, to, Object.assign({ auto: true, why: MOVE_WHY[id] }, opt)); }
 function markLost(p, reason) { const was = p.status; p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); if (was !== 'lost') trigger('marked_lost', p); }
@@ -1153,7 +1152,7 @@ function dropMail(id) { const t = S.emailTpls.find(x => x.id === id); if (!t || 
 
 /* ---------- workflows ---------- */
 const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
-const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_sent: 'A contract is sent', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', appointment_ended: 'A call or session ends', form_submitted: 'A form is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', recording_ready: 'A new recording is ready', group_call: 'A group call is starting', manual: 'Started by hand' };
+const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_sent: 'A contract is sent', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', appointment_ended: 'A call or session ends', form_submitted: 'A form is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', appointment_noshow: 'Someone is marked as a no-show', appointment_showed: 'Someone is marked as showed up', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', recording_ready: 'A new recording is ready', group_call: 'A group call is starting', manual: 'Started by hand' };
 const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', send: 'Send a link, file or document', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
 const STEP_MORE = { quote: 'Create a proposal', if: 'If / else', wait: 'Wait', until: 'Wait until something happens', note: 'Add a note', untag: 'Remove a tag', list: 'Add to the email list', start: 'Start another workflow', stop: 'End this workflow' };
@@ -1250,7 +1249,7 @@ function untilMet(s, p, run) {
 }
 const untilText = s => { const f = s.until === 'form' || !s.until ? S.forms.find(x => x.id === s.formId) : null, t = s.until === 'call' && s.typeId ? S.settings.sessionTypes.find(x => x.id === s.typeId) : null; return (WF_UNTIL[s.until || 'form'] || '').toLowerCase().replace('a form', f ? '"' + f.name + '"' : 'any form').replace('a call or session', t ? '"' + t.name + '"' : 'a call or session') + (Number(s.max) > 0 ? `, or ${s.max} ${Number(s.max) === 1 ? 'day passes' : 'days pass'}` : ''); };
 // A workflow about bookings can name one booking type. With none named, "is booked" means sales calls, as it always has.
-function bookHit(tr, type, ctx) { if (!/^appointment_/.test(type)) return true; if (!tr.typeId) return !(type === 'appointment_booked' && ctx.plain); return apptIs({ typeId: ctx.typeId, title: ctx.title }, tr.typeId); }
+function bookHit(tr, type, ctx) { if (!/^appointment_/.test(type)) return true; if (tr.typeId === '@other') return !ctx.typeId && !((S.settings || {}).sessionTypes || []).some(t => typeNamed(t, ctx.title)); if (!tr.typeId) return !(type === 'appointment_booked' && ctx.plain); return apptIs({ typeId: ctx.typeId, title: ctx.title }, tr.typeId); }
 // Calls and sessions that finished in the last day start their workflows once. One that was cancelled, or already marked as missed, starts nothing.
 function apptsEnded() {
   const now = remindLimit(0), from = remindLimit(-24); let changed = false;
@@ -1258,11 +1257,21 @@ function apptsEnded() {
   return changed;
 }
 function trigger(type, p, ctx = {}) {
-  if (p && p.noAuto) return;   // an imported project stays quiet until the studio turns automation on for it
-  S.workflows.filter(w => w.active && w.trigger.type === type && bookHit(w.trigger, type, ctx) && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)
+  // An imported project stays quiet until the studio turns automation on for it. Workflows that only move the stage send nothing, so a missed or cancelled call still moves its card.
+  S.workflows.filter(w => w.active && (!(p && p.noAuto) || callMover(w)) && (!callMover(w) || w.steps.some(s => stageFits(s, p))) && w.trigger.type === type && bookHit(w.trigger, type, ctx) && (type !== 'stage_entered' || stageHit(w.trigger.stageId, ctx.stageId, ctx.from)) && (type !== 'payment_received' || !w.trigger.firstOnly || ctx.first)
     && (type !== 'tag_added' || !String(w.trigger.tag || '').trim() || String(w.trigger.tag).trim().toLowerCase() === String(ctx.tag || '').trim().toLowerCase())
-    && (type !== 'form_submitted' || (w.trigger.formId ? w.trigger.formId === ctx.formId : !ctx.lead))).forEach(w => startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId, pay: ctx.pay }));
+    && (type !== 'form_submitted' || (w.trigger.formId ? w.trigger.formId === ctx.formId : !ctx.lead))).forEach(w => { const run = startRun(w, p, { stageId: type === 'stage_entered' ? ctx.stageId : '', apptId: ctx.apptId, pay: ctx.pay }); if (run && callMover(w) && !autoPaused()) { run.steps.forEach(s => { execStep(run, s, p, nowISO()); s.status = 'done'; s.doneAt = nowISO(); }); run.status = 'done'; } });
 }
+/* What a cancelled, moved, missed or kept call does to the pipeline is a workflow too. Its stage step says where somebody has to be standing for it to
+   move them (step.only): '@call' a "call booked" stage, '@missed' a no-show, cancelled or reschedule stage, '@calls' either, or one stage by its id.
+   A workflow that is nothing but such steps, with no waiting, is done on the spot, and does not start at all for someone it would not move. */
+const STAGE_ONLY = { '@call': 'a call booked stage', '@missed': 'a no-show, canceled or reschedule stage', '@calls': 'a call booked, no-show, canceled or reschedule stage' };
+function stageFits(s, p) {
+  if (!s.only) return true; const r = stage(p.stage).role, call = p.stage === 'consult' || r === 'call', miss = p.stage === 'noshow' || ['noshow', 'cancelled', 'resched'].includes(r);
+  return p.status === 'active' && (s.only === '@call' ? call : s.only === '@missed' ? miss : s.only === '@calls' ? call || miss : p.stage === s.only);
+}
+const callMover = w => /^appointment_(cancelled|rescheduled|noshow|showed)$/.test((w.trigger || {}).type) && w.steps.length > 0 && w.steps.every(s => s.type === 'stage' && s.only && !s.in && !Number((s.delay || {}).n));
+const handOnly = p => (S.settings.pipelines || []).some(x => x.id === p.pipe && x.auto === false);
 /* A workflow that starts on a standard stage also starts when a lead enters a stage of its own pipeline that means the same thing
    (once, not again when it moves between two stages of that meaning). */
 function stageHit(want, got, from) {
@@ -1317,7 +1326,7 @@ function stepText(s) {
   if (s.type === 'quote') { const n = (s.packageIds || []).map(id => (pkg(id) || {}).name).filter(Boolean); return 'Create a proposal: ' + (n.length ? n.join(', ') : 'the packages that fit'); }
   if (s.type === 'task') return 'Create task: ' + (s.title || 'Untitled');
   if (s.type === 'form') { const f = S.forms.find(x => x.id === s.formId); return 'Send questionnaire: ' + (f ? f.name : 'form missing'); }
-  if (s.type === 'stage') return 'Move to ' + stage(s.stageId).name;
+  if (s.type === 'stage') return 'Move to ' + stage(s.stageId).name + (s.only ? `, only from ${STAGE_ONLY[s.only] || stage(s.only).name}` : '');
   if (s.type === 'tag') return 'Tag contact: ' + (s.title || '');
   if (s.type === 'app') return (s.appName || 'Another app') + ': ' + (s.toolName || 'no action chosen yet');
   if (s.type === 'meta') return 'Send to Meta: ' + (s.metaCustom != null ? metaName(s.metaCustom) || 'custom event' : s.metaEvent || 'Lead');
@@ -1370,6 +1379,8 @@ function execStep(run, s, p, ts) {
   // Claude cannot be woken up from here. The job waits in a list Claude reads when the owner asks it to (or on a schedule set in Claude).
   else if (s.type === 'claude') { const t = addTask({ title: fill(s.title, p), projectId: p.id, due: today(), auto: true }); t.forClaude = true; }
   else if (s.type === 'form') sendForm(p, s.formId, { ts });
+  else if (s.type === 'stage' && s.fwd) stageForward(p, s.stageId);
+  else if (s.type === 'stage' && s.only) { if (stageFits(s, p) && !(s.keep && handOnly(p))) setStage(p, s.stageId, { auto: true, step: true }); }
   else if (s.type === 'stage') setStage(p, s.stageId, { auto: true, step: true });
   else if (s.type === 'tag') { const c = contactOf(p); c.tags = c.tags || []; if (s.title && !c.tags.includes(s.title)) { c.tags.push(s.title); trigger('tag_added', p, { tag: s.title }); } }
   else if (s.type === 'untag') { const c = contactOf(p); if (c.tags) c.tags = c.tags.filter(x => x !== s.title); }
@@ -1465,6 +1476,7 @@ function tick(force) {
   if (ensureTypes()) changed = true;
   if (S.projects.some(p => p.status === 'active' && p.portalToken && !p.slugs)) { S.projects.forEach(p => { if (p.status === 'active' && p.portalToken && !p.slugs) setPortalName(p, slugFor(p), true); }); changed = true; }   // everyone's link gets their names; the plain one keeps working
   if (!(S.settings.mails || {}).v) { mailCfg(); changed = true; }
+  if (schedFlows()) changed = true;
   if (apptsEnded()) changed = true;
   if (groupCalls()) changed = true;
   const off = autoPaused();   // "Pause everything": what starts now is kept, and nothing goes out (see heldItems in auto.js)
@@ -1564,6 +1576,21 @@ const hostById = id => hostList().find(h => h.id === id) || null;
 const hostName = id => { const h = hostById(id || HOST_ME); return h ? h.name : ''; };
 const hostsOf = type => { if (!type || (type.kind && type.kind !== 'one')) return [HOST_ME]; const ok = (type.hosts || []).filter(id => hostById(id)); return ok.length ? ok : [HOST_ME]; };
 const hostWins = (hid, dow) => { const av = S.settings.availability, h = hid === HOST_ME ? null : hostById(hid); return ((h && h.own && h.days ? h.days : av.days)[dow]) || []; };
+/* Date-specific hours (over): a date with its own windows, or none at all for a day off. They stand in for the weekly hours on that date.
+   A host who follows the studio's hours follows its dates too, unless they have one of their own for that day.
+   A host with their own hours may keep them in their own time zone (tz); everything else here is the studio's clock, so they are moved across, date by date,
+   which keeps them right when clocks change in only one of the two places. */
+const overOf = (o, ds) => (o && o.over && Array.isArray(o.over[ds]) ? o.over[ds] : null);
+const hostOwn = hid => { const h = hid === HOST_ME ? null : hostById(hid); return h && h.own && h.days ? h : null; };
+const hostTz = hid => { const h = hostOwn(hid), st = studioTz(); return h && zoneOk(h.tz) && st && h.tz !== st ? h.tz : ''; };
+const hostRaw = (hid, ds) => { const av = S.settings.availability, h = hid === HOST_ME ? null : hostById(hid), own = hostOwn(hid); return overOf(h, ds) || (own ? null : overOf(av, ds)) || hostWins(hid, pd(ds).getDay()); };
+function hostDay(hid, ds) {
+  const tz = hostTz(hid); if (!tz) return hostRaw(hid, ds); const st = studioTz(), out = [];
+  for (const d of [addDays(ds, -1), ds, addDays(ds, 1)]) hostRaw(hid, d).forEach(w => { const a = zMove(`${d}T${w.start}`, tz, st), b = zMove(`${d}T${w.end}`, tz, st); if (a.slice(0, 10) > ds || b.slice(0, 10) < ds) return; const s = a.slice(0, 10) < ds ? '00:00' : a.slice(11), e = b.slice(0, 10) > ds ? '24:00' : b.slice(11); if (s < e) out.push({ start: s, end: e }); });
+  return out.sort((x, y) => x.start.localeCompare(y.start));
+}
+// The studio's own date and clock, also on the phone of someone booking from another country.
+const studioNow = () => { const z = studioTz(); return z ? zAt(Date.now(), z) : remindLimit(0); };
 const hostExt = hid => ((hid === HOST_ME ? S.settings.availability : hostById(hid) || {}).gcalBusy || []).concat((hid === HOST_ME ? (S.settings.availability.external || []).concat((S.settings.availability.own || []).filter(e => e.busy !== false)) : (hostById(hid) || {}).external) || []);   // your own calendar entries marked busy count like busy times from a connected calendar
 const apptHost = a => a.hostId || HOST_ME;
 /* Open start times (minutes after midnight) for one event type on one day.
@@ -1583,11 +1610,24 @@ function slotsFor(type, dateStr, skipId, hostId) {
 const typeNotice = t => (t && t.minNoticeHrs !== '' && t.minNoticeHrs != null && !isNaN(Number(t.minNoticeHrs)) ? Math.max(0, Number(t.minNoticeHrs)) : Number(S.settings.availability.minNoticeHrs) || 0);
 // How far ahead, in calendar days. With "weekdays only" (daysBy: 'week') the number counts Monday to Friday after today, so on a Friday "2" reaches Tuesday.
 const weekdaysAhead = (n, from) => { let d = 0, left = Math.min(730, Math.max(1, Math.round(n))); while (left > 0) { d++; const w = pd(addDays(from || today(), d)).getDay(); if (w && w !== 6) left--; } return d; };
-const typeMaxDays = t => { const o = t && Number(t.maxDays) > 0 ? t : S.settings.availability, n = Number(o.maxDays) || 30; return o.daysBy === 'week' ? weekdaysAhead(n) : n; };
+const typeMaxDays = t => { const o = t && (Number(t.maxDays) > 0 || ['range', 'any'].includes(t.daysBy)) ? t : S.settings.availability, n = Number(o.maxDays) || 30; if (o.daysBy === 'range') return /^\d{4}-\d\d-\d\d$/.test(o.until || '') ? Math.max(-1, Math.min(730, dayDiff(o.until, studioNow().slice(0, 10)))) : 365; if (o.daysBy === 'any') return 365; return o.daysBy === 'week' ? weekdaysAhead(n, studioNow().slice(0, 10)) : n; };
+// Free time kept before and after a booking, in milliseconds. bufPre and bufPost: two different lengths; otherwise one length, on one side or both.
+const typeBuf = t => { if (t.bufPre != null && t.bufPost != null && t.bufPre !== '' && t.bufPost !== '') return [Number(t.bufPre) * 6e4 || 0, Number(t.bufPost) * 6e4 || 0]; const b = (Number(t.buffer) || 0) * 6e4; return [t.bufferSide === 'after' ? 0 : b, t.bufferSide === 'before' ? 0 : b]; };
 /* How the public booking page looks: a ready-made layout, a photo, a line and a color. No code, on purpose (see CLAUDE.md). */
 const BOOK_LOOKS = [['', 'Plain'], ['cover', 'Photo on top'], ['side', 'Photo beside it'], ['full', 'Photo behind it']];
-function bookLook() { const x = S.settings.book || {}, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : ''); return { style: BOOK_LOOKS.some(l => l[0] === x.style) ? x.style : '', photo: /^\/api\/public\/asset\/[\w.-]+$/.test(x.photo || '') ? x.photo : '', title: String(x.title || '').slice(0, 80), line: String(x.line || '').slice(0, 300), color: hex(x.color), ink: hex(x.ink) }; }
-const typeWins = (t, hid, dow) => (t && t.ownHours && t.days ? t.days[dow] || [] : hostWins(hid, dow));
+/* Everything here is optional; nothing chosen means the studio's own theme. The same look is used on the studio's booking page, inside a website (embed), in the
+   client portal and in the preview. type: an event type with a look of its own (type.look, switched on with look.on) is laid over the main one. */
+const BOOK_SETS = { rad: ['', 'square', 'round'], cal: ['', 'square', 'soft'], times: ['', 'list'], clock: ['', '24'], week: ['', '1'], size: ['', 'l'], phTimes: ['', '1', '3'], qCols: ['', '1'], ebg: ['', 'clear'] };
+const BOOK_COLORS = ['color', 'btnText', 'bg', 'card', 'text', 'muted', 'line2', 'ink'], BOOK_OFF = ['noHost', 'noWhere', 'noDesc', 'noTz', 'noTitle', 'noHead', 'phNoTitle', 'phNoDesc', 'emNoTitle'], BOOK_ON = ['emHead'], BOOK_WORDS = { title: 80, line: 300, btn: 40, pick: 60, next: 40, done: 80 };
+function bookLook(type) {
+  const own = type && type.look && type.look.on ? type.look : null, x = Object.assign({}, S.settings.book || (S.settings.studio || {}).book || {}, own ? Object.fromEntries(Object.entries(own).filter(([k, v]) => v !== '' && v != null)) : {}), hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
+  const out = { style: BOOK_LOOKS.some(l => l[0] === x.style) ? x.style : '', photo: /^\/api\/public\/asset\/[\w.-]+$/.test(x.photo || '') ? x.photo : '', font: /^[A-Za-z0-9 ]{2,40}$/.test(x.font || '') ? x.font : '' };
+  BOOK_COLORS.forEach(k => { out[k] = hex(x[k]); }); Object.keys(BOOK_SETS).forEach(k => { out[k] = BOOK_SETS[k].includes(String(x[k] || '')) ? String(x[k] || '') : ''; }); BOOK_OFF.concat(BOOK_ON).forEach(k => { if (x[k]) out[k] = true; });
+  Object.keys(BOOK_WORDS).forEach(k => { out[k] = String(x[k] || '').slice(0, BOOK_WORDS[k]); }); if (type && type.btn) out.btn = String(type.btn).slice(0, 40); return out;
+}
+/* The open hours of an event type on one date. An event with its own hours keeps them whatever the host's week looks like, but a day the host has taken off
+   closes it all the same. */
+const typeWins = (t, hid, ds) => { if (!(t && t.ownHours && t.days)) return hostDay(hid, ds); const o = overOf(t, ds); if (o) return o; if (!hostRaw(hid, ds).length && (overOf(hid === HOST_ME ? S.settings.availability : hostById(hid), ds) || (!hostOwn(hid) && overOf(S.settings.availability, ds)))) return []; return t.days[pd(ds).getDay()] || []; };
 // A booking that is not a sales call (a coaching call with a client, say) stays out of show rates, close rates and the pipeline.
 // Held online? Then the host's own meeting link stands in for "Video call". A session on location or a phone call keeps its place.
 /* Paid outside Elevate. A Wise Quick Pay link takes the amount, the currency and a reference in its address; the amount always comes from the invoice. */
@@ -1602,18 +1642,20 @@ let saidPaid = (inv, partId, by) => {
 const onlineType = t => { const l = String((t && t.location) || ''); return !l.trim() || (/video|zoom|meet|online|virtual|web|call|teams|skype|facetime/i.test(l) && !/phone/i.test(l)); };
 const salesAppt = a => !!a && !a.plain;
 function slotsHost(type, dateStr, skipId, hid) {
-  const av = S.settings.availability, off = dayDiff(dateStr, today()), mini = type.kind === 'mini', dur = Number(type.duration) || 30;
-  if (off < 0 || (!mini && off > typeMaxDays(type))) return [];
-  const wins = mini ? (type.dates || []).filter(d => d.date === dateStr && d.start < d.end) : typeWins(type, hid, pd(dateStr).getDay()); if (!wins.length) return [];
+  const av = S.settings.availability, now = studioNow(), off = dayDiff(dateStr, now.slice(0, 10)), mini = type.kind === 'mini', dur = Number(type.duration) || 30;
+  if (off < 0 || (!mini && off > typeMaxDays(type)) || (!mini && type.daysBy === 'range' && type.from && dateStr < type.from)) return [];
+  const wins = mini ? (type.dates || []).filter(d => d.date === dateStr && d.start < d.end) : typeWins(type, hid, dateStr); if (!wins.length) return [];
   if (!mini && type.kind !== 'group' && Number(type.maxPerDay) > 0 && S.appts.filter(a => a.status !== 'cancelled' && a.id !== skipId && a.typeId === type.id && a.start.slice(0, 10) === dateStr).length >= Number(type.maxPerDay)) return [];
+  if (!mini && Number(type.maxPerWeek) > 0) { const m = addDays(dateStr, -((pd(dateStr).getDay() + 6) % 7)), z = addDays(m, 6); if (S.appts.filter(a => a.status !== 'cancelled' && a.id !== skipId && a.typeId === type.id && a.start.slice(0, 10) >= m && a.start.slice(0, 10) <= z).length >= Number(type.maxPerWeek)) return []; }
+  { const lim = Number((hid === HOST_ME ? av : hostById(hid) || {}).maxPerDay) || 0; if (!mini && lim > 0 && S.appts.filter(a => a.status !== 'cancelled' && a.id !== skipId && apptHost(a) === hid && a.start.slice(0, 10) === dateStr).length >= lim) return []; }   // the most one person takes in a day, all event types together
   if (!mini && hid === HOST_ME && av.blockEventDays && (S.projects.some(p => p.status === 'active' && p.bookedAt && p.eventDate === dateStr) || (S.busyDays || []).includes(dateStr))) return [];
-  const minT = Date.now() + typeNotice(type) * 36e5, buf = (Number(type.buffer) || 0) * 6e4, bufB = !mini && type.bufferSide === 'after' ? 0 : buf, bufA = !mini && type.bufferSide === 'before' ? 0 : buf, cap = typeCap(type), step = mini ? dur + (Number(type.buffer) || 0) : (Number(type.step) || 30);
+  const minL = studioTz() ? zAt(Date.now() + typeNotice(type) * 36e5, studioTz()) : remindLimit(typeNotice(type)), bz = mini ? [(Number(type.buffer) || 0) * 6e4, (Number(type.buffer) || 0) * 6e4] : typeBuf(type), bufB = bz[0], bufA = bz[1], cap = typeCap(type), step = mini ? dur + (Number(type.buffer) || 0) : (Number(type.step) || 30);
   const ext = hostExt(hid).filter(e => e.start.slice(0, 10) <= dateStr && e.end.slice(0, 10) >= dateStr);
   const day = S.appts.filter(a => a.status !== 'cancelled' && a.id !== skipId && apptHost(a) === hid && a.start.slice(0, 10) === dateStr), out = [];
   for (const w of wins) {
     for (let t = hm(w.start); t + dur <= hm(w.end); t += step) {
       const start = `${dateStr}T${hmStr(t)}`, s = new Date(start).getTime(), e = s + dur * 6e4;
-      if (s < minT) continue;
+      if (start < minL) continue;
       const same = a => cap > 1 && a.typeId === type.id && a.start === start;   // others already in this same group time
       if (day.filter(same).length >= cap) continue;
       if (day.filter(a => !same(a)).concat(ext).some(a => s < new Date(a.end).getTime() + bufB && new Date(a.start).getTime() - bufA < e)) continue;   // bufB: free time before this one; bufA: free time after it
@@ -1632,26 +1674,76 @@ const slotLeft = (type, dateStr, mins) => typeCap(type) - S.appts.filter(a => a.
 const apptChangeLink = a => (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' && a.token ? PORTAL_BASE + '/book/' + STUDIO_SLUG + '/change/' + a.token : '');
 // A small calendar file for one booking. Apple, Google and Outlook all open it, and each shows it in the person's own time.
 const apptCalLink = a => (apptChangeLink(a) ? `${PORTAL_BASE}/book/${STUDIO_SLUG}/calendar/${a.token}` : '');
+/* One event type can go its own way (its Notifications section): mail 'on' or 'off' for the confirmation, remind a number of hours or 0 for none.
+   Without a choice of its own it follows the main setting. */
+const apptType = a => ((S.settings.sessionTypes || []).find(t => t.id === a.typeId) || {});
+const apptHrs = a => { const r = apptType(a).remind; return r === '' || r == null ? (mailOn('bookRemind') ? mailHrs() : 0) : Number(r) || 0; };
+const apptConfirms = a => { const m = apptType(a).mail; return m === 'on' ? true : m === 'off' ? false : mailOn('booking'); };
 function apptEmail(p, a, key) {
-  if (!mailOn(key === 'apptRemind' ? 'bookRemind' : 'booking')) return;
+  if (key === 'apptRemind' ? !apptHrs(a) : !apptConfirms(a)) return;
   const tpl = S.emailTpls.find(t => t.key === key) || (key === 'apptRemind' ? { subject: 'Reminder: {{appt.name}}', body: 'Hi {{client.firstName}},\n\nA quick reminder that your {{appt.name}} is {{appt.when}}.\nWhere: {{appt.where}}\n\n{{studio.owner}}' } : null); if (!tpl) return;
   const link = apptChangeLink(a), cal = key === 'appt' && link ? apptCalLink(a) : '', x = { 'appt.name': a.title, 'appt.when': apptSay(a), 'appt.where': a.location || 'Details to follow', 'appt.change': link || 'Reply to this email' };
   sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) + (cal ? `\n\nAdd it to your calendar: ${cal}` : '') + (link && !/appt\.change/.test(tpl.body) ? `\n\nChange or cancel this booking: ${link}` : '') }, { auto: true, why: key === 'apptRemind' ? 'Their booking is coming up' : 'They booked or moved a time' });
 }
 const remindLimit = hrs => { const d = new Date(Date.now() + hrs * 36e5); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+/* What a booking does to the pipeline is decided by workflows that start on "A call or session is booked", never by the event type.
+   Two things those workflows can do that no other can: add somebody new (trigger.add: 'lead', or 'type:' and a kind of project), and a stage step that only
+   ever moves people forward (step.fwd), which is how the event types used to do it by themselves. schedFlows() turns what each event type did before 3.19
+   into such a workflow, once. A workflow the owner already made for that event type is used instead of making a second one. */
+function schedFlows() {
+  if (!S.settings || S.settings.schedFlow || !Array.isArray(S.workflows)) return false; S.settings.schedFlow = 1;
+  (S.settings.sessionTypes || []).forEach(t => {
+    const add = t.noLead ? '' : t.projType ? 'type:' + t.projType : 'lead', move = !t.plain; if (!add && !move) return;
+    const mine = S.workflows.filter(w => w.active && w.trigger && w.trigger.type === 'appointment_booked' && w.trigger.typeId === t.id), w = mine.find(x => x.steps.some(s => s.type === 'stage')) || (move ? null : mine[0]);
+    if (w) { if (add) w.trigger.add = add; return; }
+    S.workflows.push({ id: uid('wf'), name: `${t.name} booked`, active: true, own: true, again: true, from: 'sched', trigger: Object.assign({ type: 'appointment_booked', typeId: t.id }, add ? { add } : {}), steps: move ? [{ id: uid('ws'), type: 'stage', stageId: 'consult', fwd: true, delay: { n: 0, unit: 'minutes', anchor: 'after_prev' } }] : [] });
+  });
+  // The same for a call that is cancelled, moved, missed or kept. A workflow the owner already has for one of these is left to do it.
+  const step = (stageId, only, keep) => Object.assign({ id: uid('ws'), type: 'stage', stageId, only, delay: { n: 0, unit: 'minutes', anchor: 'after_prev' } }, keep ? { keep: true } : {}), sts = S.settings.stages || [];
+  [['appointment_cancelled', 'Call canceled: move to No-show or canceled', [step('noshow', '@call', true)]],
+    ['appointment_noshow', 'No-show: move to No-show or canceled', [step('noshow', '@call')]],
+    ['appointment_rescheduled', 'Call moved to a new time: back to Call booked', [step('consult', '@missed', true)]],
+    ['appointment_showed', 'Showed up: move past the call', (sts.some(s => s.id === 'showed' || s.role === 'taken') ? [step('showed', '@calls')] : []).concat(step('consult', 'noshow'))]].forEach(([type, name, steps]) => {
+    if (S.workflows.some(w => w.active && w.trigger && w.trigger.type === type && !w.trigger.typeId && w.steps.some(s => s.type === 'stage'))) return;
+    S.workflows.push({ id: uid('wf'), name, active: true, own: true, again: true, from: 'sched', trigger: { type }, steps });
+  });
+  return true;
+}
+/* The first booking that arrives from another calendar and matches none of the event types makes the workflow that handles those, once. */
+function otherFlow() {
+  if (S.settings.schedOther) return; S.settings.schedOther = 1; if (S.workflows.some(w => (w.trigger || {}).typeId === '@other')) return;
+  const has = S.workflows.some(w => w.active && w.trigger && w.trigger.type === 'appointment_booked' && !w.trigger.typeId && w.steps.some(s => s.type === 'stage'));
+  S.workflows.push({ id: uid('wf'), name: 'Booked in another calendar', active: true, own: true, again: true, from: 'sched', trigger: { type: 'appointment_booked', typeId: '@other', add: 'lead' }, steps: has ? [] : [{ id: uid('ws'), type: 'stage', stageId: 'consult', fwd: true, delay: { n: 0, unit: 'minutes', anchor: 'after_prev' } }] });
+}
+const bookFlows = ctx => S.workflows.filter(w => w.active && w.trigger && w.trigger.type === 'appointment_booked' && bookHit(w.trigger, 'appointment_booked', ctx));
+// Is this a booking for the sales pipeline? Yes when the event counts as a sales call, or when one of its workflows puts people on a "call booked" stage.
+const bookSales = ctx => !ctx.plain || bookFlows(ctx).some(w => w.steps.some(s => s.type === 'stage' && (s.stageId === 'consult' || stage(s.stageId).role === 'call')));
+// Who is this? By what they typed when booking: their email, then their phone number, then their full name when the one person who has it has no email on file.
+function whoBooked(who, plain) {
+  let p = who.email ? leadForBooking(who.email, plain) : null; if (p) return p;
+  const pick = cs => { const ids = new Set(cs.map(c => c.id)), l = S.projects.filter(x => ids.has(x.contactId)).sort(newestFirst), on = l.filter(x => x.status === 'active'); return (plain ? on.find(x => !leadOpen(x)) : on.find(x => leadOpen(x))) || on[0] || l[0] || null; };
+  const nm = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' '), n = nm(who.name);
+  // Two people can share a phone. Then the name decides, and with no name that fits nobody is guessed at.
+  if (who.phone) { const cs = phoneWho(who.phone), named = cs.filter(c => nm(c.name) === n); p = pick(cs.length > 1 ? named : cs); if (p) return p; }
+  if (!/\s/.test(n)) return null; const same = S.contacts.filter(c => String(c.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === n);
+  if (same.length !== 1 || same[0].email) return null; p = pick(same); if (p && who.email) same[0].email = who.email; return p;
+}
+// Used by a stage step with "only move forward": a missed or cancelled call goes back to "call booked", an open lead moves on to it, anyone further along stays.
+function stageForward(p, id) { if (handOnly(p)) return; const to = pipeStageFor(p, id), o = { auto: true, step: true }; if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, to, o); else if (stage(p.stage).kind === 'lead' && stageIdx(to) > stageIdx(p.stage)) setStage(p, to, o); }
 function bookAppt(type, dateStr, mins, who, opt = {}) {
+  schedFlows(); const ctx0 = { typeId: type.id, title: type.name, plain: !!type.plain };
+  if (!who.phone) { const i = (type.qs || []).findIndex((q, k) => q && q.type === 'phone' && String((who.answers || [])[k] || '').trim()); if (i >= 0) who = Object.assign({}, who, { phone: String(who.answers[i]).trim().slice(0, 40) }); }
   let p = who.projectId ? proj(who.projectId) : null;
-  // Someone you already know is never made into a new lead: the booking goes on the lead they have. For an event that is not a
-  // sales call, or one that adds no leads, that is any lead of theirs, the newest first; otherwise the one that is still open.
-  if (!p && who.email) p = leadForBooking(who.email, !!(type.plain || type.noLead));
-  if (p && !type.plain && leadOpen(p)) wakeLead(p, 'they booked a call');
-  if (!p && who.name && !type.noLead) {
-    const pt = type.projType || '';   // a session type (engagement, boudoir, mini session) starts its own kind of project, dated the day of the session
+  // Someone you already know is never made into a new lead: the booking goes on the lead they have, the one that is still open for a sales call.
+  const sales = bookSales(ctx0); if (!p) p = whoBooked(who, !sales);
+  if (p && sales && leadOpen(p)) wakeLead(p, 'they booked a call');
+  const adder = !p && who.name ? bookFlows(ctx0).find(w => w.trigger.add) : null; if (adder) {
+    const pt = /^type:/.test(adder.trigger.add) ? adder.trigger.add.slice(5) : '';   // a session type (engagement, boudoir, mini session) starts its own kind of project, dated the day of the session
     p = createLead(Object.assign({ name: who.name, email: who.email, phone: who.phone || '', source: 'Booking page', notes: who.notes || '' }, pt ? { type: pt, projectName: `${who.name} ${pt}`, eventDate: dateStr, estValue: Number(type.price) || 0 } : {}), { via: 'Booking page' });
     if (who.tracking && Object.keys(who.tracking).length) p.tracking = who.tracking;
   }
   if (p && who.web) webKeep(p, who.web);
-  const answers = (type.questions || []).map((q, i) => ({ q, a: String((who.answers || [])[i] || '').slice(0, 1000) })).filter(x => x.a);
+  const answers = (type.questions || []).slice(0, 12).map((q, i) => ({ q, a: String((who.answers || [])[i] || '').slice(0, 1000) })).filter(x => x.a);
   const a = { id: uid('a'), typeId: type.id, title: type.name, projectId: p ? p.id : '', name: who.name || (p ? contactOf(p).name : ''), email: who.email || '', start: `${dateStr}T${hmStr(mins)}`, end: `${dateStr}T${hmStr(mins + (Number(type.duration) || 30))}`, status: 'confirmed', notes: who.notes || '', location: type.location || '', answers, token: typeof mkToken === 'function' ? mkToken() : '', created: nowISO() };
   if (zoneOk(who.tz)) a.tz = who.tz;   // where the person was when they booked: their emails say their own time
   if (type.plain) a.plain = true;
@@ -1665,14 +1757,12 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
   else if (hid === HOST_ME && /^https:\/\//i.test((S.settings.availability || {}).link || '')) a.location = S.settings.availability.link;
   if (opt.zoomNote) a.zoomNote = String(opt.zoomNote).slice(0, 160);
   if (Number(type.price) > 0) a.price = Number(type.price);
-  if (a.start <= remindLimit(Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0)) a.reminded = true;   // booked inside the reminder window: the confirmation is the reminder
+  if (a.start <= remindLimit(apptHrs(a) || mailHrs())) a.reminded = true;   // booked inside the reminder window: the confirmation is the reminder
   S.appts.push(a);
   if (p && !opt.silent) {
     log(p, 'appt', `${type.name} booked for ${fmtD(dateStr)} at ${hm12(mins)}${a.host ? ' with ' + a.host : ''}` + (answers.length ? '. ' + answers.map(x => `${x.q}: ${x.a}`).join(' · ') : ''));
     apptEmail(p, a, 'appt');
     emit('appointment.booked', p, { session: type.name, start: a.start, end: a.end, location: a.location, answers, host: a.hostId || '' });
-    // Booking again after a no-show, a cancelled call or a follow-up puts them back on "call booked", in the standard pipeline or one of your own.
-    if (type.plain) { /* not a sales call: the lead stays where it is */ } else if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, 'consult', { auto: true, why: MOVE_WHY.consult }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');
     if (a.price && type.invoice) {   // a paid session: one invoice for the full price, due now
       const inv = newInvoice(p, { title: type.name, items: [{ desc: `${type.name}, ${fmtLong(dateStr)} at ${hm12(mins)}`, qty: 1, price: a.price }] });
       inv.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(inv).total, due: today(), paidAt: null, method: '' }]; a.invoiceId = inv.id;
@@ -1687,19 +1777,17 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
 function moveAppt(a, dateStr, mins, opt = {}) {
   const type = S.settings.sessionTypes.find(t => t.id === a.typeId), dur = type ? Number(type.duration) || 30 : Math.round((new Date(a.end) - new Date(a.start)) / 6e4), p = a.projectId && proj(a.projectId);
   a.start = `${dateStr}T${hmStr(mins)}`; a.end = `${dateStr}T${hmStr(mins + dur)}`; a.status = 'confirmed'; delete a.outcome;
-  a.reminded = a.start <= remindLimit(Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0);
+  a.reminded = a.start <= remindLimit(apptHrs(a) || mailHrs());
   if (!p) return a;
   log(p, 'appt', `${a.title} moved to ${fmtD(dateStr)} at ${hm12(mins)}${opt.by === 'client' ? ' by the client' : ''}`); apptEmail(p, a, 'appt');
   emit('appointment.rescheduled', p, { session: a.title, start: a.start, end: a.end, by: opt.by || 'studio', host: a.hostId || '', location: a.location }, apptCtx(a));
-  if (p.status === 'active' && (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched'].includes(stage(p.stage).role))) setStage(p, 'consult', { auto: true, why: MOVE_WHY.consult });
   return a;
 }
 /* One reminder email before each call or session. Settings: Scheduler, "Remind clients". */
 function apptReminders() {
-  const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0; if (!hrs || !mailOn('bookRemind')) return false;
-  const now = remindLimit(0), lim = remindLimit(hrs); let changed = false;
+  const now = remindLimit(0), lims = {}, lim = h => lims[h] || (lims[h] = remindLimit(h)); let changed = false;
   S.appts.forEach(a => {
-    if (a.status !== 'confirmed' || a.reminded || a.start <= now || a.start > lim) return;
+    if (a.status !== 'confirmed' || a.reminded || a.start <= now) return; const hrs = apptHrs(a); if (!hrs || a.start > lim(hrs)) return;
     a.reminded = true; changed = true; const p = a.projectId && proj(a.projectId); if (p && p.status === 'active' && !p.noAuto) apptEmail(p, a, 'apptRemind');
   });
   return changed;
@@ -1712,15 +1800,15 @@ function externalBooking(d) {
   const had = d.key && S.appts.find(x => x.extKey === d.key); if (had) return { id: had.id, projectId: had.projectId, existing: true };   // the same booking sent twice is one booking
   const end = isoLocal(d.end) || isoLocal(new Date(new Date(d.start).getTime() + 30 * 6e4).toISOString()), email = String(d.email || '').trim(), name = String(d.name || '').trim() || email;
   // Which event type this is, by its name. A call for clients (coaching, say) never makes a lead, moves a stage or counts as a sales call.
-  const type = (S.settings.sessionTypes || []).find(t => typeNamed(t, d.title)) || null, plain = !!(type && type.plain);
-  let p = email ? leadForBooking(email, plain) : null; if (p && !plain && leadOpen(p)) wakeLead(p, 'they booked a call');
-  if (!p && name && !(type && type.noLead)) { if (!S.settings.sources.includes(src)) S.settings.sources.push(src); p = createLead({ name, email, source: src }, { via: src }); if (d.tracking && Object.keys(d.tracking).length) p.tracking = d.tracking; }
+  schedFlows(); const type = (S.settings.sessionTypes || []).find(t => typeNamed(t, d.title)) || null, plain = !!(type && type.plain); if (!type) otherFlow();
+  const ctx = { typeId: type ? type.id : '', title: d.title || 'Call', plain }, adder = bookFlows(ctx).find(w => w.trigger.add) || null, sales = bookSales(ctx);
+  let p = whoBooked({ email, name, phone: d.phone || '' }, !sales); if (p && sales && leadOpen(p)) wakeLead(p, 'they booked a call');
+  if (!p && name && adder) { const pt = adder && /^type:/.test(adder.trigger.add) ? adder.trigger.add.slice(5) : ''; if (!S.settings.sources.includes(src)) S.settings.sources.push(src); p = createLead(Object.assign({ name, email, source: src }, pt ? { type: pt } : {}), { via: src }); if (d.tracking && Object.keys(d.tracking).length) p.tracking = d.tracking; }
   const a = { id: uid('a'), typeId: '', title: d.title || 'Call', projectId: p ? p.id : '', name, email, start, end, status: 'confirmed', notes: '', location: d.location || '', answers: (d.answers || []).slice(0, 8), token: '', created: nowISO(), ext: src, extKey: d.key || '', links: { cancel: d.cancelUrl || '', move: d.rescheduleUrl || '' }, reminded: true };   // the other tool sends its own confirmation and reminders
   if (plain) a.plain = true; if (d.host) a.hostEmail = String(d.host).trim().toLowerCase().slice(0, 200); if (d.hostName) a.host = String(d.hostName).slice(0, 80);
   S.appts.push(a);
   if (p) {
     log(p, 'appt', `${a.title} booked through ${src} for ${fmtD(start.slice(0, 10))} at ${hm12(hm(start.slice(11)))}`); emit('appointment.booked', p, { session: a.title, start, end, location: a.location, via: src });
-    if (plain) { /* not a sales call: the lead stays where it is */ } else if (p.stage === 'noshow' || ['noshow', 'cancelled', 'resched', 'followup'].includes(stage(p.stage).role)) setStage(p, 'consult', { auto: true, why: MOVE_WHY.consult }); else if (stage(p.stage).kind === 'lead') advance(p, 'consult');   // booking again puts them back on "call booked"
     trigger('appointment_booked', p, apptCtx(a));
   }
   return { id: a.id, projectId: a.projectId };

@@ -76,7 +76,7 @@ function statsBlock(link) {
 }
 CHG['stats.period'] = v => { S.settings.meta.period = v; save(); render(); };
 // Saying how a call went also moves the lead, in the standard pipeline or one of your own (by what each stage means).
-ACT['appt.outcome'] = d => { const a = S.appts.find(x => x.id === d.id); if (!a) return; a.outcome = d.v; const p = a.projectId && proj(a.projectId); if (p && p.status === 'active') { const r = stage(p.stage).role; if (d.v === 'noshow' && (p.stage === 'consult' || r === 'call')) setStage(p, 'noshow'); if (d.v === 'showed') { if (r === 'call' || r === 'noshow' || r === 'resched') setStage(p, 'showed'); else if (p.stage === 'noshow') setStage(p, 'consult'); } a.outcome = d.v; log(p, 'call', `${a.title}: ${d.v === 'showed' ? 'they showed up' : 'no-show'}`); } toast(d.v === 'showed' ? 'Marked as showed up' : 'Marked as a no-show'); commit(); };
+ACT['appt.outcome'] = d => { const a = S.appts.find(x => x.id === d.id); if (!a) return; const was = a.outcome; a.outcome = d.v; const p = a.projectId && proj(a.projectId); if (p && p.status === 'active') { if (was !== d.v) trigger(d.v === 'showed' ? 'appointment_showed' : 'appointment_noshow', p, apptCtx(a)); a.outcome = d.v; log(p, 'call', `${a.title}: ${d.v === 'showed' ? 'they showed up' : 'no-show'}`); } toast(d.v === 'showed' ? 'Marked as showed up' : 'Marked as a no-show'); commit(); };
 function attention() {
   const td = today(), out = [];
   activeProjects().filter(p => isNewStage(p) && !p.firstResponseAt).forEach(p => out.push({ tone: (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn', text: `${projLabel(p)} came in ${ago(p.created)} and has no personal reply yet`, to: 'project-' + p.id, tab: wayTab(p), btn: 'Reply' }));

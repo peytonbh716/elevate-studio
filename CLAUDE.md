@@ -1449,3 +1449,15 @@ someone may have the payment page open.
   that lead, never start one; that is why it has a larger limit. `early()` in forms.js runs one save at a time and keeps only the newest answers waiting. `earlyStop()` must run before the finished form is sent.
 - `style.qNums` numbers the questions of a one-at-a-time form. Off when missing, on purpose (Peyton, Dec 28).
 - `form.partAt` (with `early`): the question a form is partly sent from. Nothing is saved before people move on from it, and later answers are added as above. No form says anything about saving (Peyton, Dec 28).
+
+## Scheduler (3.19.0)
+
+- `VIEWS.scheduler` has five tabs (`V.schTab`); the event editor is a page (`ET`, `etPage`), not a window. `etRead()` must be called before anything that draws again.
+- The booking screen (`bookingBody`) lays itself out by its own width (container queries), so the page, an embed, the portal and the preview agree. `spvIn()` runs it with unsaved settings.
+- Look: `S.settings.book`, and `type.look` with `on` for one event. Always read through `bookLook(type)`, which cleans it.
+- Hours: `days` (weekly), `over` (dates; an empty list is a day off), `tz` for a host with their own hours. Always read through `hostDay` / `typeWins`. All stored times are the studio's clock.
+- An event type never touches the pipeline. Workflows on `appointment_booked` do: `trigger.add` adds someone new, `step.fwd` only moves people forward. `schedFlows()` made these once from the old settings (`noLead`, `projType`, `plain`).
+- Cancelled, moved, missed and kept calls are the same: `cancelAppt`, `moveAppt` and `appt.outcome` only start `appointment_cancelled`, `appointment_rescheduled`, `appointment_noshow` and `appointment_showed`. The stage step's `only` says from where it moves people (`STAGE_ONLY`, `stageFits`). A workflow of only such steps (`callMover`) is done on the spot. `otherFlow()` makes the one for bookings from another calendar that match no event type (`typeId: '@other'`).
+- `bookSales(ctx)`: an event that counts as a sales call, or whose workflow moves people to a call booked stage, is matched to the open lead before a client.
+- `plain` now only means "not a sales call in the numbers" and keeps a workflow with no event type named from running.
+- `meta` key `busydays:<studio>` holds event days with the version of `projects` they came from, so the booking page need not read the leads.

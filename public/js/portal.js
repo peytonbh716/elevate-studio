@@ -583,6 +583,14 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.19.0', [
+    ['A new Scheduler', 'Five tabs: Event types, Bookings, Availability, Connections and Look. Each event type opens in sections with a live preview beside it.'],
+    ['Simpler booking on phones', 'People pick a day, then a time, then type their details, one step at a time. It shows who the call is with and lets them change the time zone.'],
+    ['Make booking yours', 'Colors, font, words, shapes and the button text, for every event or for one, on your page and on your website.'],
+    ['Days off and other hours', 'Add dates with different hours for you, for a host or for one event. A host can keep hours in their own time zone.'],
+    ['Booking questions', 'Optional questions can be short or long answers, a phone number, a list or checkboxes, and can be required.'],
+    ['Workflows decide what a booking does', 'Adding someone new and moving their stage is now done by workflows you can see and change, also when a call is canceled, moved, missed or kept. We made them for you, so it works as before until you edit one.'],
+  ]],
   ['3.18.0', [
     ['Partial submit', 'Choose a question in a form (More, Where the leads go). When people press Next on it, what they answered so far goes to your pipeline by itself, and they carry on with the form.'],
     ['Forms on phones', 'Questions with long choices take less room, Back and Next fit on one line, and the button before a calendar just says "Next".'],

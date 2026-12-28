@@ -42,7 +42,7 @@
   var seen = {}, queue = [], timer = 0;
   var send = function (last) { if (!queue.length) return; var body = JSON.stringify({ ev: queue.splice(0) }); try { fetch(url + '/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { }); } catch (e) { /* counting never gets in the way of the form */ } };
   var mark = function (k) { if (seen[k]) return; seen[k] = 1; queue.push(k); clearTimeout(timer); timer = setTimeout(send, 1500); };
-  var touched = function (e) { var el = (e.composedPath && e.composedPath()[0]) || e.target; if (!el || !el.name || String(el.name).indexOf('a_') !== 0) return; var has = el.type === 'checkbox' || el.type === 'radio' ? el.checked : String(el.value || '').trim() !== ''; mark('start'); if (has) mark('q:' + String(el.name).slice(2)); };
+  var touched = function (e) { var el = (e.composedPath && e.composedPath()[0]) || e.target; if (!el || !el.name || String(el.name).indexOf('a_') !== 0) return; var has = el.type === 'checkbox' || el.type === 'radio' ? el.checked : String(el.value || '').trim() !== ''; if (!seen.start) say({ crmFormTouch: 1 }); mark('start'); if (has) mark('q:' + String(el.name).slice(2)); };
   root.addEventListener('input', touched, true); root.addEventListener('change', touched, true);
   window.addEventListener('pagehide', function () { send(true); });
   // The window with the calendar was closed without a time: this opens it again.

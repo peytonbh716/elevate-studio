@@ -300,9 +300,9 @@ function saveDoc(stmts, studioId, k, ver, parts, old) {
 }
 /* Saves several lists together: either every one is saved or none is. If anything else changed one of them first,
    the last statement fails on purpose, the database undoes the whole batch, and the caller starts again from fresh data. */
-async function commitDocs(studioId, changes) {
+async function commitDocs(studioId, changes, extra) {
   if (!changes.length) return;
-  const stmts = []; for (const c of changes) saveDoc(stmts, studioId, c.k, c.ver, c.parts, c.old);
+  const stmts = (extra || []).slice(); for (const c of changes) saveDoc(stmts, studioId, c.k, c.ver, c.parts, c.old);
   for (let i = 0; i < changes.length; i += 40) {
     const set = changes.slice(i, i + 40), args = [studioId, set.length];
     stmts.push(VARS.DB.prepare(`insert into meta(key, val) select 'conflict', null where (select count(*) from docs where studio_id=?1 and (${set.map((c, n) => `(key=?${n * 2 + 3} and ver=?${n * 2 + 4})`).join(' or ')})) <> ?2`).bind(...args.concat(set.flatMap(c => [c.k, (c.ver || 0) + 1]))));
@@ -378,7 +378,10 @@ async function runStudio(studioId, base, fn, incoming, opts) {
     if (j !== before[k]) { changes.push({ k, ver: vers[k] || 0, parts: j.length > PART_MAX && k !== 'settings' ? eng.parts(k, PART_MAX) : [j], old: parts[k] || [] }); vers[k] = (vers[k] || 0) + 1; }
     if (view && view[k] !== undefined) docs[k] = { j: view[k], ver: vers[k] }; else if (incoming && has[k] !== j) docs[k] = { j, ver: vers[k] };
   }
-  await commitDocs(studioId, changes);
+  /* The booking page needs the days that have an event on them and nothing else about the leads. They are written down here with the version of the leads they were
+     read from, so that page can skip the leads, which are by far the biggest list. A version that does not match is ignored and the leads are read. */
+  const lead = changes.find(c => c.k === 'projects'), days = lead || changes.some(c => c.k === 'settings') ? JSON.stringify({ v: vers.projects || 0, d: api.call('eventDays()') }) : '';
+  await commitDocs(studioId, changes, days ? [VARS.DB.prepare('insert into meta(key, val) values(?1,?2) on conflict (key) do update set val = excluded.val').bind('busydays:' + studioId, days)] : null);
   const alerts = cfg.email || cfg.push ? api.call('ownerAlerts()') : [];
   // The owner chooses how alerts reach them: by email, on their devices, or both (Settings, Notifications). With email switched
   // off, only an alert addressed to one teammate (a lead given to them, say) is still emailed, because that is their only copy.
@@ -2540,8 +2543,10 @@ async function studioBySlug(slug) { const [s] = await q('select id, slug, name f
 app.get('/api/public/book/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => {
   // The settings and the calendar are all this page needs. The projects are read too when event days are kept free.
   const slug = String(req.params.slug || '').toLowerCase().slice(0, 60), ty = String(req.query.type || '').slice(0, 60), ch = String(req.query.change || '').slice(0, 200);
-  const see = api => (api.call('!!S.settings.availability.blockEventDays && !S.projects.length') ? { more: true } : { state: api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type: ty, change: ch }) });
-  let v = await peekStudio('slug', slug, baseUrl(req), ['settings', 'appts'], see).catch(() => null); if (v && v.out.more) v = await peekStudio('slug', slug, baseUrl(req), ['settings', 'appts', 'projects'], see).catch(() => null);
+  const slice = (api, kept) => ({ state: api.call('(DAYS_KEPT = a.kept, bookSlice(a.c, a.type, a.change))', { kept, c: pubCfg(api.cfg), type: ty, change: ch }) });
+  const idOf = '(select id from studios where slug=$1)', known = q(`select (select ver from docs where studio_id=${idOf} and key='projects') as ver, (select val from meta where key='busydays:' || ${idOf}) as days`, [slug]).catch(() => []);
+  let v = await peekStudio('slug', slug, baseUrl(req), ['settings', 'appts'], async api => { if (!api.call('!!S.settings.availability.blockEventDays')) return slice(api, null); const r = (await known)[0] || {}; let k = null; try { k = JSON.parse(r.days || 'null'); } catch (e) { k = null; } return k && Array.isArray(k.d) && Number(k.v) === Number(r.ver || 0) ? slice(api, k.d) : { more: true }; }).catch(() => null);
+  if (v && v.out.more) v = await peekStudio('slug', slug, baseUrl(req), ['settings', 'appts', 'projects'], api => slice(api, null)).catch(() => null);
   if (v && v.out.state) return res.json({ state: v.out.state });
   const s = await studioBySlug(req.params.slug), type = String(req.query.type || '').slice(0, 60), change = String(req.query.change || '').slice(0, 200); const r = await withStudio(s.id, baseUrl(req), api => api.call('bookSlice(a.c, a.type, a.change)', { c: pubCfg(api.cfg), type, change })); res.json({ state: r.out }); }));
 app.post('/api/public/book/:slug', limit('book', 10, 6e5), wrap(async (req, res) => {
