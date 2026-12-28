@@ -152,6 +152,7 @@ that way.
 | Tips | `tipCfg`, `tipNow` in `public/js/engine.js` (when), `tipBlock`, `tipAdd` in `public/js/portal.js`, `tipable`, `tipPaid` in `src/ctx-extra.js`, the checkout and `settleSession` in `src/worker.js`. A tip is its own line at checkout and its own record. Automatic payments never include one: keep it that way |
 | Social calendar | `src/social.js` (the posts, the every-minute sending, the address apps fetch files from), `public/js/social.js` (the calendar and the post window). See "Social calendar" below |
 | Instagram messages through Composio | `dmPull`, `/api/dm/check`, `/api/connect/igdm` in `src/worker.js`, `dmSync` in `src/ctx-extra.js`, `dmCheck` and `igRow` in `public/js/extra.js` |
+| Match my website inside the builders | `public/js/sitematch.js` (`mwDress` recolors a design, `mwBox` is the panel); the reader is `src/brand.js` |
 | A client portal made in the builder | templates `DDT` with `kind: 'portal'`, the section panel `ddSec`, one client's own look `pz.*` in `public/js/docdesign.js`; drawn by `docPortal` in `src/docs.js`; filled by `pdzFill` in `public/js/portal.js` |
 | Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4`, sent by `/help-video/:id` in `src/worker.js` |
 | The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
@@ -1386,3 +1387,13 @@ someone may have the payment page open.
   The payer's own link is not covered by it.
 - A login lasts 30 days from the last visit (`keepSession`, at most one write a day). `/login` sends someone already logged in to the app, but not
   when the address has something after `#` (a password reset, a sign-up).
+
+## Match my website in the builders (3.13.0)
+
+- `public/js/sitematch.js`. For designs only (`SBG` set): portals, proposals, contracts, guides, brochures, galleries. Never the website itself.
+- `mwDress(design, old colors, look)` returns a dressed copy. Every fixed color moves onto the eight shared ones, then each word, button and shape is
+  measured against what is behind it on the computer and on the phone layout. A new color field on a piece or a section has to be added there too.
+- Sections that fill themselves in hand their word color down as `--ink`, so a surface on the same section must not name `@ink`. `flow` writes the color itself.
+- Trying a look draws the copy (`mwShow`) and leaves the design alone. Any other redraw, or choosing a piece, ends the try (`mwEnd`). Save asks first.
+- The last look used is `settings.lookMatch`. An Elevate website is read from its drawn page in a hidden frame (`mwReadOwn`), so it is exact. Any other
+  website is a guess. A font that is not a Google font or an uploaded one is named to the owner and never set.
