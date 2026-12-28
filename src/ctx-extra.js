@@ -7,6 +7,9 @@ function projectByToken(token) { return token && S.projects.find(p => p.portalTo
 /* Someone else who pays (a parent, a relative) has a link of their own. It reaches their payment agreement and the project's
    invoices, and nothing else about the couple: no contract, messages, questionnaires, files, timeline or galleries. */
 function payerByToken(token) { const t = str(token, 200); if (t.length < 24) return null; for (const p of S.projects) { if (p.status !== 'active') continue; const py = (p.payers || []).find(x => x.token && x.token === t); if (py) return { p, py }; } return null; }
+// The password on a client's page, if the studio set one. Someone else who pays has a link of their own and is never asked for it.
+const portalPwOf = token => { const p = projectByToken(token); return p ? str(p.portalPw, 60) : ''; };
+const portalFront = () => { const s = publicSettings({}); return { studio: Object.assign({}, s.studio, { portal: { style: (s.studio.portal || {}).style || {} } }), custom: s.custom }; };
 function payerSlice(x, cfg) {
   const { p, py } = x, out = {}; KEYS.forEach(k => out[k] = []);
   out.settings = publicSettings(cfg); out.settings.payerView = py.name; out.settings.payerId = py.id; out.settings.availability = Object.assign({}, out.settings.availability, { portalBook: false });
@@ -36,6 +39,7 @@ function guidePick(a) {
 function docStylesFor(out, docs) { const m = {}; docs.forEach(d => { const x = docDesignOf(d); if (x) m[x.id] = docStyle(x); }); if (Object.keys(m).length) out.settings.docStyles = m; }
 function docPageFor(a) {
   const p = projectByToken(a.t), py = p ? null : payerByToken(a.t), pid = p ? p.id : py ? py.p.id : ''; if (!pid) return null;
+  if (a.kind === 'portal') { const x = p && portalDesign(p); return x ? { site: x.live || x.site, fonts: myFonts(), name: S.settings.studio.name, title: S.settings.studio.name, ctx: docCtx('portal', { projectId: pid, final: true }) } : null; }
   const doc = a.kind === 'proposal' && p ? S.proposals.find(x => x.id === a.id && x.projectId === pid && x.status !== 'draft' && x.status !== 'closed') : a.kind === 'contract' ? S.contracts.find(x => x.id === a.id && x.projectId === pid && x.status !== 'draft' && (p ? !x.payerId : x.payerId === py.py.id || x.otherId === py.py.id)) : null, x = docDesignOf(doc); if (!x) return null;
   return { site: x.live || x.site, fonts: myFonts(), name: S.settings.studio.name, title: doc.title, ctx: docCtx(a.kind, doc) };
 }
@@ -64,7 +68,7 @@ function portalSlice(token, cfg) {
   const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft' && x.status !== 'closed');
   const pk = new Set(proposals.flatMap(x => x.packageIds).concat(p.packageId || [])), ad = new Set(proposals.flatMap(x => x.addonIds));
   const sends = S.formSends.filter(x => x.projectId === pid), fids = new Set(sends.map(x => x.formId));
-  out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p);
+  out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p); { const x = portalDesign(p); if (x) out.settings.studio.portalDz = x.id; }
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
     team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, noLateFee: !!p.noLateFee,

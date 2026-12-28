@@ -986,6 +986,11 @@ async function startSession(req, res, userId) {
   const sid = rid(32); await q("insert into sessions(id, user_id, expires_at) values($1,$2, now() + interval '30 days')", [sha(sid), userId]);
   res.cookie('sid', sid, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 864e5, path: '/' });
 }
+// The 30 days start again when someone opens Elevate, at most once a day, so a person who uses it is never logged out by the calendar.
+async function keepSession(req, res) {
+  const sid = cookies(req).sid; if (!sid) return;
+  try { const r = await q("update sessions set expires_at = now() + interval '30 days' where id=$1 and expires_at > now() and expires_at < now() + interval '29 days' returning id", [sha(sid)]); if (r.length) res.cookie('sid', sid, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 30 * 864e5, path: '/' }); } catch (e) { console.error('session', e.message); }
+}
 const auth = wrap(async (req, res, next) => { req.user = await userOf(req); if (!req.user) throw new HttpError(401, 'Please log in.'); next(); });
 // Roles: owner (everything), manager (the whole app except keys, team and brands), crew (their assigned projects only),
 // and the studio's own roles ("role:<id>", made in Settings, Team): a manager who only gets the parts of the menu the owner ticked.
@@ -1037,7 +1042,7 @@ app.get('/', wrap(async (req, res) => { if (siteFront.fn && await siteFront.fn(r
 // The app's empty page. It holds nobody's data, so it is sent at once; who is asking is checked when it asks for the studio (/api/state),
 // which sends someone who is not signed in to the login page and a crew login to /crew.
 app.get('/app', (req, res) => (cookies(req).sid ? res.sendFile('/app.html') : res.redirect('/login')));
-app.get('/crew', wrap(async (req, res) => ((await userOf(req)) ? res.sendFile('/crew.html') : res.redirect('/login'))));
+app.get('/crew', wrap(async (req, res) => { if (!(await userOf(req))) return res.redirect('/login'); await keepSession(req, res); return res.sendFile('/crew.html'); }));
 // The owner's own calendar, with names. Nobody else gets this, whatever their role.
 app.get('/api/calendar/mine', auth, owner, limit('calmine', 120, 6e5), wrap(async (req, res) => {
   const sid = req.user.studio_id, cfg = await studioCfg(sid), g = cfg.composioKey ? (await withStudio(sid, null, api => api.call('!!S.settings.availability.gcalOn'))).out : false, rows = Object.fromEntries((await q('select key, val from meta where key in ($1,$2)', [calKey(sid, 'ics'), calKey(sid, 'gcal')])).map(r => [r.key.split(':')[2], r.val])), on = { ics: !!cfg.icsIn, gcal: !!g }; let list = [], wait = false;
@@ -1076,7 +1081,7 @@ app.get('/help-video/:id', limit('helpv', 900, 6e4), wrap(async (req, res) => {
   res.sendBytes(all, 'video/mp4');
 }));
 
-app.get('/api/signup-open', wrap(async (req, res) => { const first = await isFirstRun(); res.json({ open: first || VARS.ALLOW_SIGNUPS === 'true', first }); }));
+app.get('/api/signup-open', wrap(async (req, res) => { const first = await isFirstRun(); res.json({ open: first || VARS.ALLOW_SIGNUPS === 'true', first, inn: !first && !!(await userOf(req)) }); }));
 app.post('/api/signup', sameSite, limit('signup', 8, 36e5), wrap(async (req, res) => {
   if (!(await signupsOpen())) throw new HttpError(403, 'Sign-ups are closed on this site.');
   const b = req.body || {}, email = String(b.email || '').trim().toLowerCase(), name = String(b.studio || '').trim().slice(0, 80), owner = String(b.name || '').trim().slice(0, 80), pw = String(b.password || ''), tz = validZone(String(b.tz || '')) ? String(b.tz) : defaultZone();
@@ -1252,7 +1257,8 @@ async function openFast(req) {
   req.user = u; const docs = {}; for (const k of KEYS) if (text[k] !== undefined) docs[k] = { j: text[k], ver: vers[k] || 0 };
   return '{"docs":' + docsJson(limitDocs(docs, null)) + ',"me":' + JSON.stringify(await mePayload(req, await studioCfg(u.studio_id, secretRows), [studio, brands, secretRows, team, hooks, keys, hookLog])) + '}';
 }
-app.get('/api/state', wrap(async (req, res, next) => { const all = await openFast(req).catch(e => { console.error('quick open', e.message); return null; }); if (all) return res.sendRaw(all); await init(); next(); }), auth, staff, wrap(async (req, res) => {
+app.get('/api/state', wrap(async (req, res, next) => { const all = await openFast(req).catch(e => { console.error('quick open', e.message); return null; }); if (all) { await keepSession(req, res); return res.sendRaw(all); } await init(); next(); }), auth, staff, wrap(async (req, res) => {
+  await keepSession(req, res);
   const sid = req.user.studio_id, [docRows, secretRows] = await qAll([['select key, body, ver from docs where studio_id=$1', [sid]], [SECRETS_SQL, [sid]]]);
   const { vers, text } = readDocs(docRows), acc0 = await accessOf(req);
   if (acc0 && acc0.own && text.settings !== undefined && text.projects !== undefined) {   // only their own leads: the lists are cut down on the server before anything is sent
@@ -1864,14 +1870,29 @@ app.delete('/api/files/:id', auth, staff, sameSite, wrap(async (req, res) => {
 /* ---------- pages a client or website visitor uses, no login ---------- */
 const studioOfToken = t => String(t || '').split('.')[0];
 const tokenOk = t => /^s[a-f0-9]{14}\.[A-Za-z0-9_-]{20,}$/.test(String(t || ''));
+/* A client's page can have a password (project.portalPw, set by the studio). Every address of that page asks here first. Typing it once leaves a
+   mark on that device: a cookie only this server can read, made from the link and the password, so a new password asks everyone again. */
+const lockName = t => 'pl_' + sha(t).slice(0, 16), lockKey = (t, pw) => sha('portal|' + t + '|' + pw).slice(0, 48);
+const sameText = (a, b) => { const x = Buffer.from(sha(String(a))), y = Buffer.from(sha(String(b))); return crypto.timingSafeEqual(x, y); };
+function lockCheck(req, token, pw) { if (pw && !sameText(cookies(req)[lockName(token)] || '', lockKey(token, pw))) throw new HttpError(401, 'Enter the password for this page.'); }
+async function portalOpenTo(req, token) { const pw = (await withStudio(studioOfToken(token), baseUrl(req), api => api.call('portalPwOf(a)', token))).out; lockCheck(req, token, pw); }
 async function portal(req, fn) {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
   const base = baseUrl(req);
-  const r = await withStudio(studioOfToken(token), base, api => { const out = fn ? fn(api, token) : null; return { out, slice: api.call('portalSlice(a.t, a.c)', { t: token, c: pubCfg(api.cfg) }) }; }).catch(e => { if (e.status === 404) throw new HttpError(404, 'This link is not valid.'); throw e; });
+  const r = await withStudio(studioOfToken(token), base, api => { lockCheck(req, token, api.call('portalPwOf(a)', token)); const out = fn ? fn(api, token) : null; return { out, slice: api.call('portalSlice(a.t, a.c)', { t: token, c: pubCfg(api.cfg) }) }; }).catch(e => { if (e.status === 404) throw new HttpError(404, 'This link is not valid.'); throw e; });
   if (!r.out.slice) throw new HttpError(404, 'This link is no longer active. Ask the studio for a new one.');
   return r;
 }
-app.get('/api/public/portal/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const r = await portal(req); res.json({ state: r.out.slice }); }));
+app.get('/api/public/portal/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
+  try { const r = await portal(req); res.json({ state: r.out.slice }); }
+  catch (e) { if (e.status !== 401) throw e; const s = (await withStudio(studioOfToken(req.params.token), baseUrl(req), api => api.call('portalFront()'))).out; res.status(401).json({ error: e.message, locked: true, front: s }); }   // the studio's name and colors, and nothing about the client
+}));
+app.post('/api/public/portal/:token/unlock', limit('punlock', 12, 6e5), wrap(async (req, res) => {
+  const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
+  const pw = (await withStudio(studioOfToken(token), baseUrl(req), api => api.call('portalPwOf(a)', token))).out;
+  if (pw && !sameText(String((req.body || {}).password || '').trim().toLowerCase(), pw.toLowerCase())) throw new HttpError(401, 'That password is not right. Check the email from your studio.');
+  if (pw) res.cookie(lockName(token), lockKey(token, pw), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 180 * 864e5, path: '/api/public/portal/' }); res.json({ ok: true });
+}));
 // Files the studio chose to share with this client. The link's own project is the only one it can reach.
 const portalProject = async req => { const r = await portal(req, (api, token) => api.call('(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))', token)); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
 app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); const list = await filesOf(x.studio, x.project, true), mine = x.given.length ? (await filesOf(x.studio, 'guides')).filter(f => x.given.includes(f.id)) : [];   // guides a workflow gave this client
@@ -1895,7 +1916,7 @@ app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (re
   res.json({ state: r.out.slice, error: r.out.out || '' });
 }));
 app.get('/api/public/portal/:token/page/:kind/:id', limit('pget', 240, 6e4), wrap(async (req, res) => {
-  const t = req.params.token; if (!tokenOk(t)) throw new HttpError(404, 'This link is not valid.'); const x = (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPageFor(a)', { t, kind: String(req.params.kind), id: String(req.params.id) }))).out; if (!x) throw new HttpError(404, 'Not found.');
+  const t = req.params.token; if (!tokenOk(t)) throw new HttpError(404, 'This link is not valid.'); await portalOpenTo(req, t); const x = (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPageFor(a)', { t, kind: String(req.params.kind), id: String(req.params.id) }))).out; if (!x) throw new HttpError(404, 'Not found.');
   res.json({ html: siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, baseUrl(req) + '/', { page: String(req.query.p || '').slice(0, 80), base: '#', sub: 'page-', doc: Object.assign(x.ctx, { live: true }), docTitle: x.title }) });
 }));
 // A pricing guide or brochure the studio shares by link. Read only, no login, nothing about any client.
@@ -1914,7 +1935,7 @@ app.post('/api/public/guide/:token', limit('form', 12, 6e5), wrap(async (req, re
 app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
   const b = req.body || {}, provider = ['paypal', 'square'].includes(b.provider) ? b.provider : 'stripe', sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req);
-  if (!cfg[provider]) throw new HttpError(400, 'That way to pay is not set up for this studio yet.');
+  if (!cfg[provider]) throw new HttpError(400, 'That way to pay is not set up for this studio yet.'); await portalOpenTo(req, token);
   const r = await withStudio(sid, base, api => api.call('payable(a.t, a.i, a.p)', { t: token, i: String(b.invoiceId || ''), p: String(b.partId || '') }));
   const pay = r.out; if (!pay) throw new HttpError(400, 'That payment is not available. It may already be paid.'); if (pay.over) throw new HttpError(400, pay.over);
   if (pay.must && cfg.stripe && (provider !== 'stripe' || b.save !== true)) throw new HttpError(400, 'This booking is paid with automatic card payments. Tick the box that says so, then pay by card.');
@@ -1944,7 +1965,7 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
 /* A tip from the client's page, through the studio's own Stripe. Nothing here touches an invoice. */
 app.post('/api/public/portal/:token/tip', limit('pay', 20, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
-  const sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req); if (!cfg.stripe) throw new HttpError(400, 'Tips are not set up for this studio.');
+  const sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req); if (!cfg.stripe) throw new HttpError(400, 'Tips are not set up for this studio.'); await portalOpenTo(req, token);
   const cents = Math.round(Number((req.body || {}).amount) * 100);
   const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c)', { t: token, c: cents }))).out; if (!tip) throw new HttpError(400, 'Enter a tip between $1 and $5,000.');
   const back = `${base}/p/${token}`, params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': tip.currency, 'line_items[0][price_data][unit_amount]': String(tip.amount), 'line_items[0][price_data][product_data][name]': tip.label.slice(0, 240),

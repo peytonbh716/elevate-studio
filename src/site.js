@@ -355,8 +355,8 @@ export const tplSite = id => (TPL[id] ? { template: TPL[id].look, tpl: id, pages
 
 /* A site is pages, and a page is a list of blocks (sections) in the order the owner dragged them into. An older site that
    was saved as fixed fields is read as one page with the blocks it had, so nothing is lost and nothing needs converting. */
-export const BLOCKS = { hero: 'Opening', band: 'Scrolling words', work: 'Photos', stories: 'Featured weddings', films: 'Films', reel: 'One big film', points: 'Reasons', steps: 'How it works', stats: 'Numbers', press: 'Featured in', about: 'About you', packs: 'Collections', reviews: 'Kind words', faq: 'Questions', text: 'Words and a button', photo: 'One wide photo', cta: 'Closing photo and button', contact: 'Contact', free: 'Canvas', photos: 'The client\'s photos', gfilms: 'The client\'s films', dpacks: 'Packages', dterms: 'The agreement' };
-import { docPacks, docTerms, docSay, docClean } from './docs.js';
+export const BLOCKS = { hero: 'Opening', band: 'Scrolling words', work: 'Photos', stories: 'Featured weddings', films: 'Films', reel: 'One big film', points: 'Reasons', steps: 'How it works', stats: 'Numbers', press: 'Featured in', about: 'About you', packs: 'Collections', reviews: 'Kind words', faq: 'Questions', text: 'Words and a button', photo: 'One wide photo', cta: 'Closing photo and button', contact: 'Contact', free: 'Canvas', photos: 'The client\'s photos', gfilms: 'The client\'s films', dpacks: 'Packages', dterms: 'The agreement', psec: 'Live section' };
+import { docPacks, docTerms, docPortal, docSay, docClean } from './docs.js';
 const slugOk = v => /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(v || ''));
 export function pagesOf(s) {
   if (Array.isArray(s.pages) && s.pages.length) return s.pages.filter(p => p && typeof p === 'object').slice(0, 30).map((p, i) => ({ id: cut(p.id, 40) || 'p' + i, slug: i === 0 ? '' : slugOk(p.slug) ? p.slug : 'page-' + i, title: cut(p.title, 60) || (i === 0 ? 'Home' : 'Page ' + (i + 1)), nav: p.nav !== false, seo: p.seo || {}, blocks: (Array.isArray(p.blocks) ? p.blocks : []).filter(b => b && BLOCKS[b.type]).slice(0, 40) }));
@@ -443,7 +443,7 @@ export function siteHtml(d, url, o) {
     const ph = G.photos || [], fl = G.films || []; cx.auto = v => { const f = /^film(\d?)$/.exec(String(v)); if (f) return fl.length ? fl[(Number(f[1] || 1) - 1) % fl.length] : G.cover || ph[0] || null; return v === 'cover' ? G.cover || ph[0] || null : /^\d{1,3}$/.test(String(v)) && ph.length ? ph[(Number(v) - 1) % ph.length] : null; };
   }
   const draw = {
-    dpacks: b => (D ? docPacks(b, D, pv) : ''), dterms: b => (D ? docTerms(b, D, pv) : ''),
+    dpacks: b => (D ? docPacks(b, D, pv) : ''), dterms: b => (D ? docTerms(b, D, pv) : ''), psec: b => (D && D.kind === 'portal' ? docPortal(b, D, pv) : ''),
     photos: b => (G && !(G.live && !G.nP && G.nF && page.blocks.some(x => x.type === 'gfilms' && !x.off)) ? photosHtml(b, G, pv, esc) : ''),   // nothing but films: the films section has them
     gfilms: b => (G && !(G.live && !G.nF) ? filmsHtml(b, G, pv, esc) : ''),
     hero: b => { const head = cut(b.headline, 120) || name, sub = cut(b.sub, 240), pic0 = img(b.image), pl = place || (pv ? SAMPLE_ALL.place : ''), v = HV[b.v] ? b.v : '', bg = film(b.video), cl = clip(b.clip), wantFilm = /^(film|reel|screen|letter|duo|frame|card|window|low)$/.test(b.v || ''), xs = list(b.images).map((x, i) => ({ i, p: img(x) })).filter(x => x.p).slice(0, 3), meta = cut(b.meta, 200).split(',').map(w => w.trim()).filter(Boolean).slice(0, 4), note = cut(b.note, 60); if (pic0 && !firstPic && !b._s.image) firstPic = pic0;
