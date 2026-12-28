@@ -1412,3 +1412,23 @@ someone may have the payment page open.
 - Search: `findAll` in features.js. Settings are read off the drawn pages in `FIND_PAGES`, so a new setting there is found by itself. A new page of settings is added
   to that list. A new tutorial goes in `TUTORIALS`, a group in `TUT_GROUPS` and its everyday words in `TUT_WORDS`.
 - Tutorial voices: Kokoro, half `af_bella` and half `af_heart`, speed about 1.1.
+
+## Names in portal links, the usual way to message, Instagram columns (3.15.0)
+
+- Always build a client's link with `portalUrl(p)`. `portalToken` stays the key and always works; `p.slugs` are readable endings on top of it.
+  `slugRequest` in worker.js turns one into the key before the router runs, so no route has to know about them. The rule that an ending with only names
+  needs a password is checked there (SQL) as well as in the window. Do not loosen it: the page holds contracts, addresses and payments.
+- `msgWay(p)` is email, text or ig, after falling back to email for someone who cannot be reached that way. `wayTab(p)` is the tab to open.
+- Instagram columns: read `igCols()`, never `IG_STAGES`, for anything shown. The ids new, talk, follow, qual, moved and no have meaning and cannot be deleted.
+
+## Clients in the menu, "Edit this page", stages that go away, hidden sections (3.15.0)
+
+- Peyton's rule for all of it: as simple as it can be with every feature kept. No new button where an existing one can do the job.
+- Pipeline (board, calls) is the client acquisition process. Clients is everything about the people: leads ("Everyone"), projects ("Booked"), progress,
+  contacts, documents, portals. `clients` is a NAV section but not a role page: it follows `pipeline` (`roleBlocks`). A project belongs to Clients once `bookedAt` is set.
+- "Edit this page" (end of customize.js, actions `pg.*`; `ep.*` belongs to the edit planner) is the one way to change names in place. `V.editPage` is on for the
+  whole app and also turns on `V.dashEdit`. Names go in `custom.nav`, `custom.tabs`, and `custom.texts['route|Original words']`. A press is caught in the capture phase, so the
+  button under it does not run. Text that is data (client names, greetings) must stay out: `ED_SKIP`, `edTextOk`.
+- A stage never disappears from under people silently. `stgLeave` (standard stages) and `pipe.save` (own pipelines) ask where they go; `stgSnap`/`stgBack` give Undo.
+- A website section with `tuck` is drawn with `data-tuck` and opens from any link to `#its-id` (public/js/site.js). It is always visible in the editor.
+
