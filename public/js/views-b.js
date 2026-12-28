@@ -386,7 +386,7 @@ PT.invoices = (p, c, mm) => {
 // Tips for this one client: as everywhere, or its own answer.
 const tipRow = p => (!tipCfg().on ? '' : `<div class="card" style="margin-top:12px"><label class="field"><span>Tips for this client</span><select data-chg="proj.tipAsk" data-id="${p.id}" id="proj-tip">${opts([['', 'As in my settings' + (tipNow(p) ? ' (showing now)' : '')], ['on', 'Show it now'], ['off', 'Never show it']], p.tipAsk || '')}</select></label></div>`);
 CHG['proj.tipAsk'] = (v, d) => { const p = proj(d.id); if (!p) return; if (v === 'on' || v === 'off') p.tipAsk = v; else delete p.tipAsk; toast('Saved'); commit(); };
-PT.payTotals = (p, c, mm) => `<div class="kpis"><div class="kpi"><span>Billed</span><b>${money(mm.est ? 0 : mm.total)}</b></div><div class="kpi"><span>Paid so far</span><b>${money(mm.paid)}</b></div><div class="kpi"><span>Still owed</span><b>${money(mm.est ? 0 : mm.balance)}</b></div></div>`;
+PT.payTotals = (p, c, mm) => `<div class="row" style="margin:0 0 12px"><button type="button" class="btn" data-act="pay.any" data-id="${p.id}" id="proj-pay">Record a payment</button><span class="small muted">Zelle, Venmo, cash, a check, any amount. Your client sees it on their page.</span></div><div class="kpis"><div class="kpi"><span>Billed</span><b>${money(mm.est ? 0 : mm.total)}</b></div><div class="kpi"><span>Paid so far</span><b>${money(mm.paid)}</b></div><div class="kpi"><span>Still owed</span><b>${money(mm.est ? 0 : mm.balance)}</b></div></div>`;
 PT.payments = (p, c, mm) => PT.invoices(p, c, mm) + PT.payTotals(p, c, mm) + feeRow(p) + tipRow(p);
 
 

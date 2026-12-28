@@ -97,6 +97,8 @@ function myFontsOn() { if (typeof document === 'undefined') return; const css = 
 const clientLook = () => { const st = (S.settings && S.settings.studio) || {}; return st.clientLook || st.look || ''; };
 // The portal's design: the studio's own, with anything set for this one client laid over it.
 function portalCfg(p) {
+  // A page with a design of its own: the steps around it (signing, paying) wear that design's colors and fonts.
+  const dz = p && typeof portalDesign === 'function' ? portalDesign(p) : null; if (dz) { const k = docStyle(dz), b0 = (S.settings.custom || {}).portal || {}; return Object.assign({}, b0, { style: { bg: k.bg, card: k.card, ink: k.ink, accent: k.accent, headFont: k.headFont, bodyFont: k.bodyFont, radius: k.radius } }); }
   const base = (S.settings.custom || {}).portal || (S.settings.studio || {}).portal || {}, o = p && p.portalLook; if (!o) return base; const out = Object.assign({}, base);
   ['cover', 'src', 'kicker', 'title', 'note'].forEach(k => { if (o[k]) out[k] = o[k]; }); const st = {}; Object.keys(o.style || {}).forEach(k => { if (o.style[k] !== '' && o.style[k] != null) st[k] = o.style[k]; }); out.style = Object.assign({}, base.style, st); return out;
 }

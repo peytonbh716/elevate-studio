@@ -11,7 +11,8 @@
     var fg = document.getElementById('auth-forgot'); if (fg) fg.classList.toggle('hide', m === 'signup');   // nothing to have forgotten yet
   }
   document.getElementById('auth-tabs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
-  fetch('/api/signup-open').then(function (r) { return r.json(); }).then(function (j) { if (j.open) { document.getElementById('tab-signup').classList.remove('hide'); if ((j.first || location.hash === '#signup') && mode === 'login') setMode('signup'); } }).catch(function () { });
+  fetch('/api/signup-open').then(function (r) { return r.json(); }).then(function (j) { if (j.inn && mode === 'login' && !location.hash) return location.replace(home);   // already logged in: never ask twice (a phone icon saved from this page opens here)
+    if (j.open) { document.getElementById('tab-signup').classList.remove('hide'); if ((j.first || location.hash === '#signup') && mode === 'login') setMode('signup'); } }).catch(function () { });
   var ticket = '', forgot = document.getElementById('auth-forgot'), box = document.getElementById('reset-box'), eye = document.getElementById('pw-show');
   if (eye) eye.addEventListener('click', function () { var on = form.password.type === 'password'; form.password.type = on ? 'text' : 'password'; eye.textContent = on ? 'Hide password' : 'Show password'; eye.setAttribute('aria-pressed', on ? 'true' : 'false'); });
   /* Forgot your password. Three faces of the same form: "forgot" asks for the email and sends a link, "link" is where that link lands

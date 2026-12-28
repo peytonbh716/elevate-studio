@@ -7,7 +7,7 @@
   async function pub(method, url, body) {
     const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(j.error || 'That did not work. Try again.'), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(j.error || 'That did not work. Try again.'), { status: r.status, data: j });
     return j;
   }
   const fail = e => { content().innerHTML = `<div class="doc">${empty(e.status === 404 ? 'This link is not active' : 'Something went wrong', e.message)}</div>`; };
@@ -20,11 +20,20 @@
 
   // The logo's size and place are the portal's own choice (Customize, Client portal).
   function headCls() { const st = PAGE === 'portal' ? portalCfg().style || {} : {}; return (['lg', 'xl'].includes(st.logoSize) ? ' lg-' + st.logoSize : '') + (st.logoAlign === 'center' ? ' lg-center' : ''); }
+  /* The studio put a password on this page. Only the studio's own name and look are known here until it is typed. */
+  function lockScreen(front) {
+    S = { settings: Object.assign({ custom: {} }, front || { studio: { name: '' } }) }; document.title = S.settings.studio.name || 'Your page'; const pc = portalCfg();
+    content().innerHTML = `<div class="portal pw-page" style="${esc(portalVars(pc))}">${head()}<form class="card" data-form="portal.unlock"><h1>This page is private</h1><p class="muted">Type the password from ${esc(S.settings.studio.name || 'your studio')}. You only do this once on this device.</p><label class="field full"><span>Password</span><input name="password" id="pw-in" required maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="small" id="pw-err" role="alert" style="color:var(--bad)"></p><button class="btn primary block">Open my page</button></form>${foot()}</div>`;
+    const i = document.getElementById('pw-in'); if (i) i.focus();
+  }
+  FORM['portal.unlock'] = async v => { try { await pub('POST', '/api/public/portal/' + encodeURIComponent(KEY) + '/unlock', { password: v.password }); location.reload(); } catch (e) { const x = document.getElementById('pw-err'); if (x) x.textContent = e.message; } };
   /* ---------- portal ---------- */
   if (PAGE === 'portal') {
     const base = '/api/public/portal/' + encodeURIComponent(KEY);
     PORTAL_FILES_BASE = base + '/files';
-    render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || ''; content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}${foot()}</div>`; applyWords(content(), true); afterRender(); };
+    render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || '';
+      const dz = PD.doc ? '' : pdzId(p); document.body.classList.toggle('pdz-on', !!dz); if (dz) { const at = document.getElementById('pdz'); if (at && at.dataset.k === dz) { pdzFill(p); return; } head(); content().innerHTML = pdzView(p) + foot(); return afterRender(); }
+      content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}${foot()}</div>`; applyWords(content(), true); afterRender(); };
     selectProposal = (pr, packageId, addonIds, o) => { OPS.push({ op: 'select', id: pr.id, packageId, addonIds, planId: (o || {}).planId || '' }); };
     acceptProposal = pr => { OPS.push({ op: 'accept', id: pr.id }); };
     signContract = (c, sig, o) => { OPS.push({ op: 'sign', id: c.id, at: sig.at || '', sig, fills: (o || {}).fills || {} }); };
@@ -42,6 +51,7 @@
     // A file for a "File upload" question goes to the studio's own server, onto this client's project.
     pfFile = fs => async (x, fl) => { const r = await fetch(`${base}/upload?send=${encodeURIComponent(fs.id)}&field=${encodeURIComponent(fl.id)}&name=${encodeURIComponent(x.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: x }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That file did not go through. Try again.'); return j; };
     ddLoad = async (kind, id, slug) => (await pub('GET', `${base}/page/${kind}/${encodeURIComponent(id)}${slug ? '?p=' + encodeURIComponent(slug) : ''}`)).html;
+    pdzLoad = async () => (await pub('GET', `${base}/page/portal/home`)).html;
     const openDoc = ACT['portal.doc'];
     // Recording that a document was opened must never redraw the page: the client may already be typing.
     ACT['portal.doc'] = d => { pub('POST', base + '/ops', { ops: [{ op: 'viewed', kind: d.kind, id: d.id }] }).catch(() => { }); openDoc(d); };
@@ -63,7 +73,7 @@
     (async () => {
       try {
         const qs = new URLSearchParams(location.search), back = qs.get('paid') ? { session: qs.get('paid') } : qs.get('pp') && qs.get('token') ? { paypal: qs.get('token') } : qs.get('sq') ? { square: qs.get('sq') } : null;
-        if (back) { try { const r = await pub('POST', base + '/confirm', back); S = r.state; const ok = r.result === 'paid' || r.result === 'already' || r.result === 'tip'; toast(r.result === 'tip' ? 'Tip received. Thank you!' : ok ? 'Payment received. Thank you!' : 'We could not confirm that payment yet. The studio will follow up.', ok ? '' : 'bad'); } catch (e) { toast(e.message, 'bad'); } history.replaceState(null, '', location.pathname); }
+        if (back) { try { const r = await pub('POST', base + '/confirm', back); S = r.state; const ok = r.result === 'paid' || r.result === 'already' || r.result === 'tip'; toast(r.result === 'tip' ? 'Tip received. Thank you!' : ok ? 'Payment received. Thank you!' : 'We could not confirm that payment yet. The studio will follow up.', ok ? '' : 'bad'); } catch (e) { if (e.status !== 401) toast(e.message, 'bad'); } history.replaceState(null, '', location.pathname); }
         if (!S.projects || !S.projects.length) S = (await pub('GET', base)).state;
         // Back from paying for a final proposal: straight to its thank-you page.
         if (back) { const q = S.proposals.find(x => x.final && x.status === 'accepted' && (finalInv(x) || { schedule: [] }).schedule.some(y => y.paidAt)); if (q && finalInv(q).schedule.filter(y => y.paidAt).length === 1) { PD.doc = { kind: 'proposal', id: q.id }; PD.step = 4; } }
@@ -74,7 +84,7 @@
         render();
         // Files the studio shared with this client arrive after the page is up.
         pub('GET', base + '/files').then(r => { if (r.files && r.files.length) { PORTAL_FILES.splice(0, PORTAL_FILES.length, ...r.files); render(); } }).catch(() => { });
-      } catch (e) { fail(e); }
+      } catch (e) { if (e.status === 401 && e.data && e.data.locked) lockScreen(e.data.front); else fail(e); }
     })();
   }
 
