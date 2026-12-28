@@ -126,7 +126,7 @@ that way.
 | A film to review, with comments pinned to the second | `reviewHtml` in `public/js/gallery.js`, the `/note` route in `src/gallery.js` (`gallery_notes.t`) |
 | Home: "Ready for your OK", the short menu, the morning briefing | `okCard` in `public/js/views-a.js`, `okItems` and `briefing` in `public/js/engine.js`, `NAV_CORE` and `simpleOn` in `public/js/customize.js`, `render` in `public/js/ui.js` |
 | The client portal's cover, sections and look (Customize, Client portal) | `CZ.portal` in `public/js/customize.js` (the editor), `portalHome`, `portalCover` and `portalVars` in `public/js/portal.js` (drawing) |
-| Instagram messages through ManyChat | `igRow` and `VIEWS.texts` in `public/js/extra.js`, `sendDm` in `public/js/engine.js`, `inboundDm` in `src/ctx-extra.js`, `deliverDms` and `/api/in/manychat` in `src/worker.js` |
+| Instagram messages through ManyChat | `igRow` in `public/js/extra.js`, the screens in `public/js/chat.js`, `sendDm` in `public/js/engine.js`, `inboundDm` in `src/ctx-extra.js`, `deliverDms` and `/api/in/manychat` in `src/worker.js` |
 | Hosted-only settings (payments, email, team, brands) | `public/js/hosted.js` |
 | Texts, Email list and campaigns, Team hub, the day-of page card, bringing in a contract | `public/js/extra.js` (screens); `src/ctx-extra.js` and `src/worker.js` (rules and sending) |
 | The pages for a new team member, the list sign-up and a vendor | `public/join.html`, `public/subscribe.html`, `public/vendor.html` and their scripts in `public/js/` |
@@ -848,7 +848,7 @@ of the address ManyChat posts to: `/api/in/manychat/<studio>/<secret>`. The owne
 - A reply is saved as "sending" and `deliverDms` hands it to ManyChat (`/fb/sending/sendContent` with `content.type: "instagram"`), claimed
   in the `sent` table first so it never sends twice. Only the reply text and the contact number are sent. Nothing else about a client goes to ManyChat.
 - Instagram only allows a reply within 24 hours of the person's last message. ManyChat's refusal is shown on the message.
-- A message from someone who is not a client yet shows under Texts and Instagram with "Add as a lead" and "Link to a client".
+- A message from someone who is not a client yet shows under Instagram with "Add as a lead" and "Link to a client".
 
 ## Film galleries
 
@@ -1432,3 +1432,20 @@ someone may have the payment page open.
 - A stage never disappears from under people silently. `stgLeave` (standard stages) and `pipe.save` (own pipelines) ask where they go; `stgSnap`/`stgBack` give Undo.
 - A website section with `tuck` is drawn with `data-tuck` and opens from any link to `#its-id` (public/js/site.js). It is always visible in the editor.
 
+## Texts and Instagram screens (3.16.0)
+
+- Both are drawn by `public/js/chat.js` (`chScreen(ig)`). Texts never shows Instagram and the other way round. Instagram has two tabs: DMs and Pipeline (`V.igTab`); the board itself is still in extra.js.
+- `S.igPeople` is one record per person on Instagram: `{ id (their number), projectId, name, user, pic, picAt, fol, fme, pin, gone, hid }`. `gone` holds ids of deleted messages and `hid` the moment a
+  whole chat was deleted; `dmSync` checks both, so a delete stays deleted. Instagram has no way to unsend from another app: every delete must say it is only here.
+- A mark is the person's pipeline column (`igStage` on their newest message). Deleting that message must carry the mark over (`chRemark`).
+- Reading: `dmPage` asks for everything (reactions, stories, replies) and steps down when a field is refused (`dmLvl`). Instagram gives details for a chat's newest 20 messages only.
+  Its picture addresses expire, so `dmKeep` copies photos into `text_media`, a few per request, while the inbox is open. It fetches only from Instagram's own hosts (`dmHost`).
+- Opening an unread chat marks it seen on Instagram. A reply more than a day after their last message goes with Meta's human agent tag and only when a person wrote it (`t.late`, never `auto`).
+- No Instagram logo or wordmark anywhere in it.
+
+## Forms save as they go (3.17.0)
+
+- `form.early`: the first save (email or phone given) makes the lead through `POST /api/public/form/:token`. Every later answer goes to `/more` with the resume key, which can only add to
+  that lead, never start one; that is why it has a larger limit. `early()` in forms.js runs one save at a time and keeps only the newest answers waiting. `earlyStop()` must run before the finished form is sent.
+- `style.qNums` numbers the questions of a one-at-a-time form. Off when missing, on purpose (Peyton, Dec 28).
+- `form.partAt` (with `early`): the question a form is partly sent from. Nothing is saved before people move on from it, and later answers are added as above. No form says anything about saving (Peyton, Dec 28).
