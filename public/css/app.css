@@ -657,7 +657,7 @@ html[data-dashflat] .home-tiles{margin-bottom:0}
   .topbar>.btn.primary span{font-size:30px;line-height:1;font-weight:400}
   .content{padding:6px 14px 120px}
   .rail{padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
-  .nav a{display:flex;font-size:11px;padding:6px 2px 4px;gap:2px} .nav a:nth-child(n+5){display:none} .nav a.nav-more{display:flex}
+  .nav a{display:flex;font-size:11px;padding:6px 2px 4px;gap:2px} .nav a:nth-child(n+6){display:none} .nav a.nav-more{display:flex}
   .nav a svg{width:30px!important;height:30px!important;padding:5px!important}
   .nav .count{top:0;left:calc(50% + 6px);min-width:18px;height:18px;font-size:11px;line-height:18px;padding:0 5px}
   .nav a.on{background:none!important;box-shadow:none!important}
@@ -1840,3 +1840,10 @@ select.inp.sm{padding-right:30px;background-position:right 10px center} #tf-view
 .pay-was{flex-wrap:wrap} .pay-was>.check{flex:1 1 100%}
 html:root .search #search-pop{background:linear-gradient(var(--surface),var(--surface)),var(--bg);max-height:min(72vh,640px);overscroll-behavior:contain} #search-pop .cmd-how{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden} #search-pop .find-g~.cmd>.nowrap{display:none}
 @media (max-width:700px){#mail-note{flex-wrap:wrap} #mail-note>span:first-child{flex:1 1 100%} .wf-row[data-mail]{flex-wrap:wrap} .wf-row[data-mail] .wf-row-main{flex:1 1 calc(100% - 110px)} .wf-row[data-mail] .wf-row-main .small{white-space:normal} .wf-row[data-mail] .btn{margin-left:0}}
+/* 3.15.0: portal link on the client, the usual way to message, own Instagram columns */
+.portal-row{display:flex;gap:8px;align-items:center;min-width:0} .portal-end{flex:1;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ig-name{all:unset;cursor:pointer;min-width:0;border-radius:6px} .ig-name:hover b{text-decoration:underline;text-underline-offset:3px} .ig-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px} .ig-hid{opacity:.72}
+.ig-add{flex:0 0 150px;align-self:flex-start;background:none;border:1px dashed var(--line-2);border-radius:var(--r);padding:14px;font:inherit;color:var(--ink-2);cursor:pointer} .ig-add:hover{border-color:var(--accent);color:var(--ink)}
+.ed-t,.ed-g{outline:2px dashed color-mix(in srgb,var(--accent) 70%,transparent);outline-offset:3px;border-radius:8px;cursor:pointer!important} .ed-t:hover{outline-style:solid} .ed-t *{pointer-events:none} #nav .ed-t,.tabs .ed-t{outline-offset:-3px} .ed-off{opacity:.45;text-decoration:line-through}
+.ed-bar{position:sticky;top:0;z-index:35} .ed-pop{position:fixed;z-index:120;width:290px;max-width:calc(100vw - 16px);background:linear-gradient(var(--surface),var(--surface)),var(--bg);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r);box-shadow:0 18px 50px rgba(0,0,0,.35);padding:14px} .ed-pop form{display:grid;gap:12px} .ed-row{gap:8px;align-items:center}
+@media (max-width:700px){.ed-pop{left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));width:auto} .ed-bar{flex-wrap:wrap} .ed-bar>span{flex:1 1 100%} .nav a{padding-left:0;padding-right:0;min-width:0} .nav a span{overflow:hidden;text-overflow:ellipsis;max-width:100%}}
