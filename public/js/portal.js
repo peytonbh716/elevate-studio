@@ -542,6 +542,10 @@ ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if 
 ACT['help.tour'] = () => welcomeTour(false);
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.13.0', [
+    ['Match my website, in every builder', 'Give a client portal, proposal, contract, guide, brochure or gallery the colors and fonts of your website. Open a design, press Design, then Match my website. Pick your Elevate website or type any address. You see it on the page before anything changes, and one Undo brings back what you had.'],
+    'Match my website reads the real heading and text fonts of Showit, Squarespace and Elementor sites, for forms and proposals too',
+  ]],
   ['3.12.0', [
     ['Design your client portal', 'The same drag-and-drop builder as your website, now for the page your clients see. Start from six finished designs or a blank page. Their next steps, payments, documents and messages fill in by themselves. Open Setup, Customize, Client portal.'],
     ['One client can look different', 'Open a client portal and press "Change how it looks" to give that client a design of their own.'],
