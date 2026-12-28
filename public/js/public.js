@@ -108,8 +108,9 @@
     if (EMBED) document.body.classList.add('embed');
     let mine = null, picking = false, loadedAt = Date.now(); const fresh = () => pub('GET', api).then(r => { loadedAt = Date.now(); if (OPS.length || BK.busy || BK.done || BK.form) return; S = r.state; render(); }).catch(() => { });
     const tell = msg => { if (EMBED && window.parent !== window) try { window.parent.postMessage(msg, '*'); } catch (e) { /* not inside a frame */ } };
-    bkMoved = () => tell({ crmBookStep: 1 });
-    const sized = () => tell({ crmBookHeight: Math.ceil(document.documentElement.scrollHeight) });
+    // How tall what is showing is. The document itself is never shorter than the frame it is in, so asking it would keep the tallest step's height for good.
+    const sized = () => { const c = content(); tell({ crmBookHeight: Math.ceil(c ? c.getBoundingClientRect().bottom + window.pageYOffset : document.documentElement.scrollHeight) + 2 }); };
+    bkMoved = y => { if (y == null) tell({ crmBookStep: 1 }); sized(); if (y >= 0) tell({ crmBookAt: y }); };   // y: how far down the times of a day opened
     const reset = () => { const t = TYPE && S.settings.sessionTypes.find(x => x.slug === TYPE); Object.assign(BK, { type: mine ? mine.typeId : t ? t.id : null, only: !!(t || mine), date: null, month: '', pid: '', move: null, done: null, pick: null, form: false }); };
     const mineBody = () => {
       const w = whenSay(mine.start, bkTz(), mine.location), when = w.main + (w.alt ? ` (${w.alt} for ${S.settings.studio.name})` : '');

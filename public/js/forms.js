@@ -133,7 +133,7 @@ function cfVars(st, embed) {
     `--cf-bw:${st.border ? 1 : 0}px`, `--cf-shadow:${st.shadow ? '0 12px 40px rgba(0,0,0,.14)' : 'none'}`, `--cf-outer:${embed ? 4 : 24}px`,
     `--cf-bbg:${cfColor(st.btnBg)}`, `--cf-btext:${cfColor(st.btnText)}`, `--cf-bradius:${n(st.btnRadius, 10)}px`, `--cf-bwidth:${st.btnWidth === 'full' ? '100%' : 'auto'}`,
     `--cf-bjust:${{ left: 'flex-start', center: 'center', right: 'flex-end' }[st.btnAlign] || 'flex-start'}`, `--cf-bpad:${st.btnSize === 'lg' ? '1em 2em' : st.btnSize === 'sm' ? '.5em 1em' : '.75em 1.5em'}`
-  ].concat(cfTextVars(st)).join(';');
+  ].concat(st.qgap != null && st.qgap !== '' ? [`--cf-qgap:${Math.min(60, n(st.qgap, 8))}px`] : [], cfTextVars(st)).join(';');   // --cf-qgap: only when the studio chose a space between a question and its answers
 }
 
 const CF_CSS = `
@@ -151,7 +151,9 @@ const CF_CSS = `
 .cf-q2 .cf-w1 .cf-opts.cf-oc-3{grid-template-columns:repeat(2,minmax(0,1fr))} .cf-q3 .cf-w1 .cf-opts[class*="cf-oc-"]{grid-template-columns:minmax(0,1fr)}
 @container (max-width:559px){.cf-grid.cf-q3{grid-template-columns:repeat(2,minmax(0,1fr))} .cf-q3 .cf-field.cf-end{align-self:auto}} @container (max-width:430px){.cf-field.cf-w1,.cf-field.cf-w2{grid-column:1/-1}}
 .cf-label{font-family:var(--cf-lfont,inherit);font-weight:var(--cf-lweight,600);font-style:var(--cf-lstyle,normal);text-decoration:var(--cf-ldeco,none);color:var(--cf-label);font-size:var(--cf-lsize,.94em);padding:0}
-.cf-field legend.cf-label{margin-bottom:8px}
+/* The space under a question. Without a choice it is what it always was: 8px over choices, the field's own gap (6px, or 10px on a full page) over a box to type in.
+   :where keeps these as weak as a plain class, so a form's own CSS still wins. */
+.cf-field legend.cf-label{margin-bottom:var(--cf-qgap,8px)} :where(div.cf-field)>.cf-label{margin-bottom:calc(var(--cf-qgap,6px) - 6px)}
 .cf-field.cf-t-hidden{grid-column:auto;font-size:.82em}
 .cf-req{color:var(--cf-accent)}
 .cf-help{color:var(--cf-muted);font-size:.86em}
@@ -208,7 +210,7 @@ select.cf-input{appearance:none;-webkit-appearance:none;padding-right:2.6em;back
 @media (hover:none){.cf-hint{display:none}}
 .cf-open{position:relative} .cf-open:not(.cf-embed){display:flex;flex-direction:column;justify-content:center} .cf-open>.cf-box{width:100%} .cf-open:not(.cf-embed){background:var(--cf-bg)} .cf-open .cf-box{background:none;border:0;box-shadow:none;padding:min(var(--cf-pad),20px) max(16px,min(6cqi,44px));max-width:max(var(--cf-width),720px)} .cf-open .cf-prog{position:absolute;left:0;right:0;top:0;margin:0;border-radius:0}
 .cf-open.cf-embed .cf-box{padding-top:34px;padding-bottom:24px}
-.cf-open .cf-field,.cf-open legend{position:relative} .cf-open .cf-field{gap:10px} .cf-open .cf-st .cf-label{font-size:var(--cf-lsize,clamp(1.35em,4.4cqi,1.8em))} .cf-open .cf-title{font-size:min(var(--cf-tsize,2.3em),13vw)}
+.cf-open .cf-field,.cf-open legend{position:relative} .cf-open .cf-field{gap:10px} :where(.cf-open div.cf-field)>.cf-label{margin-bottom:calc(var(--cf-qgap,10px) - 10px)} .cf-open .cf-st .cf-label{font-size:var(--cf-lsize,clamp(1.35em,4.4cqi,1.8em))} .cf-open .cf-title{font-size:min(var(--cf-tsize,2.3em),13vw)}
 .cf-open :is(div.cf-field,legend)[data-n]::before{content:attr(data-n);position:absolute;right:calc(100% + 12px);top:.42em;font-size:18px;font-weight:600;color:var(--cf-accent);line-height:1.4;font-variant-numeric:tabular-nums} @container (max-width:640px){.cf-open :is(div.cf-field,legend)[data-n]::before{position:static;display:block;margin-bottom:-6px}}
 .cf-open .cf-input{background-color:transparent;border:0;border-bottom:2px solid color-mix(in srgb,var(--cf-text) 28%,transparent);border-radius:0;padding:.4em 0;font-size:var(--cf-asize,1.35em);color:var(--cf-text)} .cf-open .cf-input:focus{outline:0;border-bottom-color:var(--cf-accent)} .cf-open textarea.cf-input{min-height:3.6em} .cf-open select.cf-input{padding-right:2em;background-position:right .3em center} .cf-open select.cf-input option{color:#16181f;background:#fff}
 .cf-open .cf-opts{counter-reset:cfo} .cf-open .cf-o-box:not([class*="cf-oc-"]){align-items:flex-start} .cf-open .cf-o-box:not([class*="cf-oc-"]) .cf-opt{min-width:min(280px,100%);max-width:100%}
