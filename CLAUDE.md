@@ -152,6 +152,7 @@ that way.
 | Tips | `tipCfg`, `tipNow` in `public/js/engine.js` (when), `tipBlock`, `tipAdd` in `public/js/portal.js`, `tipable`, `tipPaid` in `src/ctx-extra.js`, the checkout and `settleSession` in `src/worker.js`. A tip is its own line at checkout and its own record. Automatic payments never include one: keep it that way |
 | Social calendar | `src/social.js` (the posts, the every-minute sending, the address apps fetch files from), `public/js/social.js` (the calendar and the post window). See "Social calendar" below |
 | Instagram messages through Composio | `dmPull`, `/api/dm/check`, `/api/connect/igdm` in `src/worker.js`, `dmSync` in `src/ctx-extra.js`, `dmCheck` and `igRow` in `public/js/extra.js` |
+| A client portal made in the builder | templates `DDT` with `kind: 'portal'`, the section panel `ddSec`, one client's own look `pz.*` in `public/js/docdesign.js`; drawn by `docPortal` in `src/docs.js`; filled by `pdzFill` in `public/js/portal.js` |
 | Tutorials (written steps and videos) | `TUTORIALS` in `public/js/portal.js`; the videos are `public/help/<id>.mp4`, sent by `/help-video/:id` in `src/worker.js` |
 | The "What changed" note after an update | `WHATS_NEW` in `public/js/portal.js`. Add a short entry for each release |
 | A studio's own uploaded fonts | `myFonts`, `myFontsOn` in `public/js/core.js` (the list, and loading them); `czFonts` in `public/js/customize.js` (the Brand tab); `fontUpload` in `public/js/hosted.js`; `FONT_TYPES` and "photos used in proposal pages" in `src/worker.js` (keeping and sending the file); `ownFonts` in `src/site.js` (the website) |
@@ -1371,3 +1372,17 @@ someone may have the payment page open.
 `propEndSet` / `propEndAt`. `propEnded` is the one test: not signed, or signed with the first payment due and unpaid. Then choosing, signing and paying are refused on the server
 (`docProp`, `invShut`, `payable().over`), reminders and late fees stop, and `dateLetGo` frees the date. Money that arrives anyway is always recorded and settles it. A proposal with only
 `until` (before 3.11.0) keeps its old rule: a whole day, and one signature is enough. `expNote` is the client's notice: its own sticky line, never a floating box over the page.
+
+## Client portals in the builder, a password, logins that last (3.12.0)
+
+- A portal design is a `docDesigns` entry with `kind: 'portal'`. `settings.docDefault.portal` is what every client gets, `project.portalDz` is one
+  client's own (`'-'` means the simple page). `portalDesign(p)` decides. With none, the simple page (`portalHome`) shows exactly as before.
+- Its live sections are `psec` blocks (`sec`, and `sec2` beside it). The server only leaves a place (`data-psec`); the client's page puts in what
+  `portalSecs(p)` draws, the same sections the simple page uses. Add a new section in `portalSecs`, `PORTAL_SECS`, `PSEC` and `PSECS`.
+- Next steps are shown even when a design has no place for them. A person who pays for someone else always gets the simple page.
+- The frame stays on the page when data changes: only sections that differ are drawn again, so a half-written message is kept. Keep it that way.
+- `project.portalPw` is the password. Every address under `/api/public/portal/:token` must ask `lockCheck` (inside `portal()`, or `portalOpenTo` where
+  `portal()` is not used), except `/confirm`, which records a payment that was made and then asks. Never send the password to the client's page.
+  The payer's own link is not covered by it.
+- A login lasts 30 days from the last visit (`keepSession`, at most one write a day). `/login` sends someone already logged in to the app, but not
+  when the address has something after `#` (a password reset, a sign-up).
