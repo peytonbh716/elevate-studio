@@ -51,7 +51,7 @@ const RESEND_URL = () => VARS.RESEND_API_URL || 'https://api.resend.com';
 const paypalUrl = sandbox => VARS.PAYPAL_API_URL || (sandbox ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com');
 const squareUrl = sandbox => VARS.SQUARE_API_URL || (sandbox ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com');
 const defaultZone = () => (VARS.TZ && validZone(VARS.TZ) ? VARS.TZ : 'America/New_York');
-const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders', 'autolog'];   // keep the same as KEYS in public/js/core.js
+const KEYS = ['settings', 'contacts', 'projects', 'invoices', 'contracts', 'proposals', 'forms', 'formSends', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows', 'runs', 'tasks', 'messages', 'appts', 'expenses', 'time', 'texts', 'hub', 'subscribers', 'campaigns', 'agreements', 'orders', 'autolog', 'igPeople'];   // keep the same as KEYS in public/js/core.js
 
 /* ---------- database (Cloudflare D1) ---------- */
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -577,14 +577,15 @@ async function deliverDms(api) {
     let r;
     if (api.cfg.igdm) {
       const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, 'igm:' + t.id]); if (!mine) continue;
-      const x = await composioAsk(api.cfg, sid, 'INSTAGRAM_SEND_TEXT_MESSAGE', { recipient_id: t.sub, text: t.body }, 20000); r = x.ok ? { status: 'sent', error: '', mid: dig(x.data, ['message_id', 'mid']) } : { status: 'failed', error: x.lost ? 'Instagram did not answer. Check the chat in the Instagram app before sending again.' : /2534022|24.?hour|window|outside/i.test(x.error) ? 'Instagram only allows a reply within 24 hours of their last message.' : x.error };
+      const tag = t.late ? { use_human_agent_tag: true } : {}, kind = t.media ? (/^image\//.test(t.media.type) ? 'image' : /^audio\//.test(t.media.type) ? 'audio' : 'video') : '';
+      const x = await (t.heart ? composioAsk(api.cfg, sid, 'INSTAGRAM_SEND_STICKER', { recipient_id: t.sub, ...tag }, 20000) : kind === 'image' ? composioAsk(api.cfg, sid, 'INSTAGRAM_SEND_IMAGE', { recipient_id: t.sub, image_url: t.media.url, ...tag }, 25000) : kind ? composioAsk(api.cfg, sid, 'INSTAGRAM_SEND_ATTACHMENT', { recipient_id: t.sub, attachment_type: kind, attachment_url: t.media.url, ...tag }, 25000) : composioAsk(api.cfg, sid, 'INSTAGRAM_SEND_TEXT_MESSAGE', { recipient_id: t.sub, text: t.body, ...(t.re ? { reply_to_message_id: t.re } : {}), ...tag }, 20000)); r = x.ok ? { status: 'sent', error: '', mid: dig(x.data, ['message_id', 'mid']) } : { status: 'failed', error: x.lost ? 'Instagram did not answer. Check the chat in the Instagram app before sending again.' : t.late || /2534022|24.?hour|window|outside/i.test(x.error) ? 'Their last message is more than a day old, and Instagram only takes this reply in its own app.' : x.error };
       await q('update sent set status=$1, error=$2 where studio_id=$3 and id=$4', [r.status, r.error, sid, 'igm:' + t.id]);
     } else if (!api.cfg.manychat) r = { status: 'failed', error: 'Instagram is not connected. Connect it under Setup, Integrations.' };
     else {
       const [mine] = await q("insert into sent(studio_id, id, status) values($1,$2,'claimed') on conflict do nothing returning id", [sid, 'igm:' + t.id]); if (!mine) continue;   // another run has this one
       try {
         // The contact number is written into the request as it is: some are too long to pass through a JavaScript number unchanged.
-        const body = '{"subscriber_id":' + (/^\d{1,25}$/.test(t.sub) ? t.sub : JSON.stringify(t.sub)) + ',"data":' + JSON.stringify({ version: 'v2', content: { type: 'instagram', messages: [{ type: 'text', text: t.body }] } }) + '}';
+        const body = '{"subscriber_id":' + (/^\d{1,25}$/.test(t.sub) ? t.sub : JSON.stringify(t.sub)) + ',"data":' + JSON.stringify({ version: 'v2', content: { type: 'instagram', messages: [t.media ? { type: /^image\//.test(t.media.type) ? 'image' : /^audio\//.test(t.media.type) ? 'audio' : 'video', url: t.media.url } : { type: 'text', text: t.body }] } }) + '}';
         const res = await fetch(manychatUrl() + '/fb/sending/sendContent', { method: 'POST', headers: { Authorization: 'Bearer ' + api.cfg.manychatKey, 'Content-Type': 'application/json', Accept: 'application/json' }, body });
         const j = await res.json().catch(() => ({})); r = res.ok && j.status === 'success' ? { status: 'sent', error: '' } : { status: 'failed', error: manychatWhy(j) };
       } catch (e) { r = { status: 'failed', error: 'ManyChat could not be reached.' }; }
@@ -953,9 +954,9 @@ app.post('/api/in/manychat/:studio/:key', limit('mcin', 240, 6e4), raw({ limit: 
   // The contact number is read from the text of the request, not the parsed one, so a long number keeps every digit.
   let sub = ''; for (const k of KEYS) { const m = new RegExp('"' + k + '"\\s*:\\s*"?(\\d{3,25})"?').exec(text); if (m && k in j) { sub = m[1]; break; } }
   const pick = (...ks) => { for (const k of ks) if (typeof j[k] === 'string' && j[k].trim()) return j[k].trim(); return ''; };
-  const body = pick('last_input_text', 'text', 'message', 'last_text_input'), name = pick('name', 'full_name') || [pick('first_name'), pick('last_name')].filter(Boolean).join(' '), user = pick('ig_username', 'username', 'ig_handle', 'instagram_username');
+  const body = pick('last_input_text', 'text', 'message', 'last_text_input'), name = pick('name', 'full_name') || [pick('first_name'), pick('last_name')].filter(Boolean).join(' '), user = pick('ig_username', 'username', 'ig_handle', 'instagram_username'), pic = pick('profile_pic', 'profile_picture');
   if (!sub || !body) return res.json({ ok: true, saved: false });   // nothing to keep: answer quickly so the ManyChat step does not fail
-  const r = await withStudio(sid, baseUrl(req), api => api.call('inboundDm(a)', { sub, body, name, user })); res.json({ ok: true, saved: !(r.out && r.out.dup) });
+  const r = await withStudio(sid, baseUrl(req), api => api.call('inboundDm(a)', { sub, body, name, user, pic })); res.json({ ok: true, saved: !(r.out && r.out.dup) });
 }));
 app.post('/api/in/composio/:studio', limit('cmpin', 240, 6e4), raw({ limit: 5e5 }), wrap(async (req, res) => {
   const sid = String(req.params.studio || ''), cfg = /^s[a-f0-9]{14}$/.test(sid) ? await studioCfg(sid).catch(() => null) : null; if (!cfg || !cfg.composioWh) throw new HttpError(404, 'Not connected.');
@@ -995,14 +996,14 @@ const auth = wrap(async (req, res, next) => { req.user = await userOf(req); if (
 // Roles: owner (everything), manager (the whole app except keys, team and brands), crew (their assigned projects only),
 // and the studio's own roles ("role:<id>", made in Settings, Team): a manager who only gets the parts of the menu the owner ticked.
 // What a made role may not open is also held back by the server (limitDocs, limitPatch), not only hidden in the menu.
-const MAIL_LISTS = ['texts', 'subscribers', 'campaigns'], MONEY_LISTS = ['invoices', 'expenses', 'time', 'agreements', 'orders'], SETUP_LISTS = ['settings', 'forms', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows'];
+const MAIL_LISTS = ['texts', 'igPeople', 'subscribers', 'campaigns'], MONEY_LISTS = ['invoices', 'expenses', 'time', 'agreements', 'orders'], SETUP_LISTS = ['settings', 'forms', 'emailTpls', 'contractTpls', 'planTpls', 'packages', 'addons', 'workflows'];
 async function accessOf(req) {
   if (!/^role:/.test(req.user.role)) return null; if (req._access) return req._access;
   const r = await withStudio(req.user.studio_id, null, api => api.call('roleOf(a)', req.user.role)); return (req._access = r.out || { name: 'Limited', pages: ['home'] });
 }
 // A role limited to its own leads: who is asking, for the engine's seeFor.
 const seeOf = (req, acc) => (acc && acc.own ? { id: req.user.id, email: req.user.email, role: req.user.role } : null);
-const SEE_LISTS = ['projects', 'contacts', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'agreements', 'autolog'];
+const SEE_LISTS = ['projects', 'contacts', 'invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'agreements', 'autolog', 'igPeople'];
 // Stops a request about one lead when the login's role does not let it see that lead.
 async function seeGate(req, projectId, goneOk) {
   const acc = await accessOf(req); if (!acc || !acc.own) return; const pid = String(projectId || '').slice(0, 60);
@@ -1551,8 +1552,9 @@ async function gcalCall(cfg, user, tool, args) {
   let d = r.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } } return d || {};
 }
 const gcalFind = (d, ok, n = 0) => { if (!d || typeof d !== 'object' || n > 5) return null; if (ok(d)) return d; for (const k of Object.keys(d)) { const x = gcalFind(d[k], ok, n + 1); if (x) return x; } return null; };
-async function gcalSync(sid, cfg, pull, timer) {
-  if (!cfg.composioKey) return; const todo = (await withStudio(sid, null, api => Object.assign({ tz: api.zone.tz }, api.call('gcalTodo(a)', { again: !!pull && !timer })))).out; if (!todo || !todo.hosts.length) return; const done = [], busy = [], fresh = [];
+// only: one host, for someone who pressed Check now in that host's window, so they do not wait for everybody's calendars.
+async function gcalSync(sid, cfg, pull, timer, only) {
+  if (!cfg.composioKey) return; const todo = (await withStudio(sid, null, api => Object.assign({ tz: api.zone.tz }, api.call('gcalTodo(a)', { again: !!pull && !timer })))).out; if (!todo || !todo.hosts.length) return; if (only) { todo.hosts = todo.hosts.filter(h => h === only); todo.list = todo.list.filter(t => t.host === only); } const done = [], busy = [], fresh = [];
   if (timer && todo.hosts.length > 3 && Math.floor(Date.now() / 6e5) % 2) pull = false;   // four hosts or more are read every 20 minutes, which keeps a studio inside the free plan of the sign-in service
   for (const t of todo.list) { const u = zoomUserFor(sid, t.host);
     if (t.gone) { try { await gcalCall(cfg, u, 'GOOGLECALENDAR_DELETE_EVENT', { calendar_id: 'primary', event_id: t.gone }); } catch (e) { if (!/not found|deleted|404|410/i.test(e.message)) continue; } done.push({ id: t.id, gone: true }); }   // a refused removal is tried again next time
@@ -1580,12 +1582,12 @@ async function zoomStatus(sid, cfg) {
 app.get('/api/hosts/zoom', auth, owner, limit('cmp', 120, 6e4), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.composioKey) return res.json({ composio: false, on: {}, meet: {} }); res.json(Object.assign({ composio: true }, await zoomStatus(req.user.studio_id, c))); }));
 const videoApp = req => ({ meet: 'googlemeet', gcal: 'googlecalendar' }[String(req.query.app || '')] || 'zoom');
 // Read and write the calendar now, instead of waiting for the next ten-minute round.
-app.post('/api/gcal/now', auth, owner, sameSite, limit('gcal', 20, 6e5), wrap(async (req, res) => { const c = await needComposio(req), sid = req.user.studio_id; await gcalSync(sid, c, true); res.json((await withStudio(sid, null, api => api.call('gcalHow()'))).out); }));
+app.post('/api/gcal/now', auth, owner, sameSite, limit('gcal', 20, 6e5), wrap(async (req, res) => { const c = await needComposio(req), sid = req.user.studio_id; const only = hostIdOk(String(req.query.host || '')) ? String(req.query.host) : ''; await gcalSync(sid, c, true, false, only); res.json((await withStudio(sid, null, api => api.call('gcalHow(a)', only))).out); }));
 // A sign-in link for one host's Zoom or Google Meet. The owner opens it, or sends it to that host to open on their own computer.
 app.post('/api/hosts/:id/zoom', auth, owner, sameSite, limit('cmp', 120, 6e4), wrap(async (req, res) => {
   const c = await needComposio(req), id = String(req.params.id || ''), sid = req.user.studio_id; if (!hostIdOk(id)) throw new HttpError(400, 'Save the host first.');
   if (id !== 'me' && !((await withStudio(sid, null, api => api.call('hostIds()'))).out || []).includes(id)) throw new HttpError(400, 'Save the host first.');
-  let link; try { const s = await composioReq(c.composioKey, 'POST', '/tool_router/session', { user_id: zoomUserFor(sid, id) }); link = await composioReq(c.composioKey, 'POST', '/tool_router/session/' + encodeURIComponent(s.session_id || s.id) + '/link', { toolkit: videoApp(req), callback_url: baseUrl(req) + '/connected' }); } catch (e) { throw composioSay(e); }
+  let link; try { const s = await composioReq(c.composioKey, 'POST', '/tool_router/session', { user_id: zoomUserFor(sid, id) }); link = await composioReq(c.composioKey, 'POST', '/tool_router/session/' + encodeURIComponent(s.session_id || s.id) + '/link', { toolkit: videoApp(req), callback_url: baseUrl(req) + '/connected/' + videoApp(req) }); } catch (e) { throw composioSay(e); }
   const to = String(link.redirect_url || ''); let ok = false; try { const h = new URL(to); ok = (h.protocol === 'https:' && /(^|\.)composio\.dev$/.test(h.hostname)) || (!!VARS.COMPOSIO_API_URL && h.hostname === 'localhost'); } catch (e) { ok = false; }
   if (!ok) throw new HttpError(400, 'Composio did not give a sign-in page. Try again in a moment.'); res.json({ to });
 }));
@@ -1594,7 +1596,14 @@ app.delete('/api/hosts/:id/zoom', auth, owner, sameSite, wrap(async (req, res) =
   try { const a = await composioReq(c.composioKey, 'GET', '/connected_accounts?limit=50&user_ids=' + encodeURIComponent(zoomUserFor(sid, id))); for (const x of (a.items || [])) if (String(((x.toolkit || {}).slug) || '').toLowerCase() === videoApp(req) && slugOk(String(x.id))) await composioReq(c.composioKey, 'DELETE', '/connected_accounts/' + x.id); } catch (e) { throw composioSay(e); }
   res.json(await zoomStatus(sid, c));
 }));
-app.get('/connected', page('connected.html'));   // where Zoom's sign-in ends: a page with no login, since a host may not have one
+// Where a sign-in ends: a page with no login, since a host may not have one. It names the app they signed in to.
+app.get('/connected', page('connected.html'));
+const CONN = { zoom: ['Zoom', 'Bookings with you now get their own Zoom meeting.'], googlemeet: ['Google Meet', 'Bookings with you now get their own Google Meet link.'], googlecalendar: ['Google Calendar', 'Busy times in your calendar now close booking times, and new bookings with you show up in it.'] };
+app.get('/connected/:app', wrap(async (req, res) => {
+  const c = CONN[String(req.params.app || '')], a = c && await VARS.ASSETS.fetch(new Request(new URL('/connected.html', req.origin))); if (!a || a.status !== 200) return res.sendFile('/connected.html');
+  const bad = /^(failed|error|cancell?ed|expired)$/i.test(String(req.query.status || '')), t = bad ? c[0] + ' was not connected' : c[0] + ' is connected', s = bad ? 'The sign-in did not finish. Close this page and open the sign-in link again.' : 'You can close this page. ' + c[1];
+  res.type('html').send((await a.text()).replace(/<title>[^<]*/, '<title>' + t).replace(/<h1>[^<]*/, '<h1>' + t).replace(/(<\/h1><p>)[^<]*/, '$1' + s));
+}));
 /* A host's own calendar address. It is a secret (anyone holding it can read that calendar), so it is sealed with the other
    secrets and never sent back to a browser. */
 app.post('/api/hosts/:id/calendar', auth, owner, sameSite, limit('connect', 30, 36e5), wrap(async (req, res) => {
@@ -1654,13 +1663,12 @@ app.delete('/api/connect/sendblue', auth, owner, sameSite, wrap(async (req, res)
 /* A voice message, video or picture to attach to a text. The phone company or Sendblue fetches it from its own long address,
    which is why that address needs no login; it only ever serves audio, video and pictures. */
 const TM_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-caf', 'video/mp4', 'video/quicktime', 'image/jpeg', 'image/png', 'image/gif'], TM_MAX = 8e6, TM_QUOTA = 150e6, TM_PART = 1.5e6;
+async function tmSave(sid, base, type, buf) { const id = `${sid}.${rid(18)}`; await q('insert into text_media(id, studio_id, type, size) values($1,$2,$3,$4)', [id, sid, type, buf.length]); for (let n = 0, at = 0; at < buf.length; n++, at += TM_PART) await q('insert into text_media_chunks(media_id, n, data) values($1,$2,$3)', [id, n, buf.subarray(at, at + TM_PART)]); return base + '/api/public/tm/' + id; }
 app.post('/api/textmedia', auth, staff, sameSite, limit('tmup', 60, 36e5), raw({ limit: TM_MAX }), wrap(async (req, res) => {
   const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), sid = req.user.studio_id; if (!TM_TYPES.includes(type)) throw new HttpError(400, 'Attach an audio file (MP3 or M4A), a video (MP4 or MOV) or a picture.');
   if (!req.body || !req.body.length) throw new HttpError(400, 'That file was empty.');
   const [u] = await q('select coalesce(sum(size), 0) as n from text_media where studio_id=$1', [sid]); if (Number(u.n) + req.body.length > TM_QUOTA) throw new HttpError(400, 'Your stored text attachments are full.');
-  const id = `${sid}.${rid(18)}`; await q('insert into text_media(id, studio_id, type, size) values($1,$2,$3,$4)', [id, sid, type, req.body.length]);
-  for (let n = 0, at = 0; at < req.body.length; n++, at += TM_PART) await q('insert into text_media_chunks(media_id, n, data) values($1,$2,$3)', [id, n, req.body.subarray(at, at + TM_PART)]);
-  res.json({ url: baseUrl(req) + '/api/public/tm/' + id, type, size: req.body.length });
+  res.json({ url: await tmSave(sid, baseUrl(req), type, req.body), type, size: req.body.length });
 }));
 // A recording that was made and then not used ("Record again") is removed straight away. Only the studio's own, and only in its
 // first 15 minutes, so nothing that has been sent a while ago can be pulled out from under a phone that is still fetching it.
@@ -2149,24 +2157,78 @@ async function composioOn(cfg, sid) { let a; try { a = await composioReq(cfg.com
    Composio has no "new message" event for Instagram, so the CRM asks. It asks only while someone has the inbox open (the page calls this every
    few seconds; dmWatch in public/js/extra.js) and never by itself. One question brings back the newest conversations; only the ones that changed
    since last time are looked at. ManyChat and this are never on together. */
-const dmAsked = new Map(), dmPlain = new Set();
+const dmAsked = new Map(), dmLvl = new Map(), dmSig = new Map();
+/* The most that is asked about each message first, then less when Instagram or Composio refuses a field. Instagram gives details for the newest 20 messages of a chat only. */
+const DM_F = ['id,created_time,from,to,message,is_unsupported,attachments{id,mime_type,name,size,file_url,image_data,video_data},reactions,shares,story,reply_to', 'id,created_time,from,to,message,attachments,reactions,shares,story,reply_to', 'id,created_time,from,to,message,attachments', ''];
+const dmAsk = (cfg, sid, args, f) => composioAsk(cfg, sid, 'INSTAGRAM_LIST_ALL_CONVERSATIONS', Object.assign({ platform: 'instagram', limit: 15, fields: 'id,updated_time,participants' + (f ? `,messages.limit(${/reactions/.test(f) ? 20 : 10}){${f}}` : '') }, args), 25000);
+async function dmPage(cfg, sid, args) {
+  let k = dmLvl.get(sid) || 0, r = await dmAsk(cfg, sid, args, DM_F[k]);
+  while (!r.ok && !r.lost && k < 3 && /field|param|syntax|invalid|reduce|amount of data|unknown/i.test(r.error)) { k++; r = await dmAsk(cfg, sid, args, DM_F[k]); if (r.ok) dmLvl.set(sid, k); } if (!r.ok) throw new HttpError(400, r.error);
+  let after = ''; for (let o = r.data, i = 0; o && typeof o === 'object' && !Array.isArray(o) && i < 4; i++, o = o.data) if (o.paging) { after = String((o.paging.cursors || {}).after || ''); if (!o.paging.next && !after) after = ''; break; } return { data: r.data, after: after.slice(0, 600), rich: k < 2 };
+}
+const dmTime = v => { const x = Date.parse(String(v || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')); return Number.isFinite(x) ? new Date(x).toISOString() : ''; };
+// One message in Elevate's words.
+function dmRead(m, them, me, rich) {
+  const at = (listIn(m.attachments) || []), web = v => ((VARS.COMPOSIO_API_URL ? /^https?:\/\// : /^https:\/\//).test(String(v || '')) ? String(v) : ''), media = [], st = m.story || {}, sh = (listIn(m.shares) || [])[0]; let kind = '', link = '';
+  for (const y of at) { if (!y || typeof y !== 'object') continue; const im = y.image_data || {}, vd = y.video_data || {}, mt = String(y.mime_type || ''); const u = web(im.url || im.preview_url), v = web(vd.url), f = web(y.file_url); if (u) media.push({ url: u, type: 'image/jpeg' }); else if (v) media.push({ url: v, type: /^audio\//.test(mt) ? mt : 'video/mp4' }); else if (f) media.push({ url: f, type: /^(audio|video|image)\//.test(mt) ? mt : 'audio/mp4' }); }
+  if (st.mention) { kind = 'mention'; link = web(st.mention.link); } else if (st.reply_to) { kind = 'story'; link = web(st.reply_to.link); } else if (sh) { kind = 'share'; link = web(sh.link || sh.url || (sh.template || {}).url); }
+  const body = String(m.message || '').trim(), o = { mid: String(m.id).slice(0, 300), sub: String(them.id), user: them.username || '', name: them.name || '', dir: me(m.from) ? 'out' : 'in', body: body || (media.length || kind ? '' : 'Sent something that only shows in the Instagram app.'), ts: dmTime(m.created_time) || new Date().toISOString(), media, kind, link, re: String((m.reply_to || {}).mid || (m.reply_to || {}).id || '') };
+  // Nothing readable came: which parts there were (names only), so it can be told apart from a kind Elevate does not know yet.
+  if (!body && !media.length && !kind) o.what = [m.is_unsupported ? 'unsupported' : '', ...at.slice(0, 2).map(y => 'attachment ' + Object.keys(y || {}).join('/') + ' ' + String((y || {}).mime_type || '')), sh ? 'share' : ''].filter(Boolean).join('; ').slice(0, 160) || 'empty';
+  if (rich) o.rx = (listIn(m.reactions) || []).filter(r => r && (r.emoji || r.reaction)).flatMap(r => { const us = listIn(r.users) || [{}]; return us.slice(0, 2).map(u => ({ e: String(r.emoji || ({ love: '❤️', laugh: '😂', haha: '😂', wow: '😮', sad: '😢', angry: '😡', like: '👍' })[r.reaction] || '❤️'), me: me(u) })); });
+  return o;
+}
+async function dmTake(sid, cfg, pg, opt) {
+  const low = v => String(v || '').toLowerCase(), me = x => !!x && (String(x.id) === cfg.socIgId || (!!cfg.socIgName && low(x.username) === low(cfg.socIgName))), convs = (listIn(pg.data) || []).filter(c => c && c.id), list = []; let news = opt.seen || '';
+  for (const c of convs) {
+    const at = dmTime(c.updated_time); let ms = c.messages ? listIn(c.messages) : null; if (!ms) { if (at && opt.seen && at <= opt.seen && !opt.first) continue; const x = await composioAsk(cfg, sid, 'INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: String(c.id), limit: 10, fields: DM_F[2] }, 15000); if (!x.ok) continue; ms = listIn(x.data) || []; }
+    const them = (listIn(c.participants) || []).find(x => !me(x)) || ms.map(m => m.from).find(x => x && !me(x)) || ms.flatMap(m => listIn(m.to) || []).find(x => x && !me(x)); if (!them || !them.id) continue;
+    for (const m of ms) if (m && m.id) list.push(dmRead(m, them, me, pg.rich)); if (at > news) news = at;
+  }
+  // The same answer as last time changes nothing, so the studio's data is not opened for it.
+  const sig = sha(JSON.stringify(list.map(m => [m.mid, m.rx || 0, m.media.length, m.what || 0]))); if (!opt.first && !opt.after && dmSig.get(sid) === sig) return { n: 0, news, more: false };
+  let r = { n: 0, more: false }; if (list.length) r = (await withStudio(sid, null, api => api.call('dmSync(a)', { list: list.sort((a, b) => (a.ts < b.ts ? -1 : 1)), first: !!opt.first || !!opt.after }))).out || r; if (!opt.after) dmSig.set(sid, sig); return { n: Number(r.n) || 0, more: !!r.more, news };
+}
 async function dmPull(sid, cfg) {
   if (Date.now() - (dmAsked.get(sid) || 0) < (Number(VARS.DM_GAP_MS) || 7000)) return { n: 0, soon: true }; dmAsked.set(sid, Date.now());   // two people with the inbox open ask once between them
-  const deep = 'id,updated_time,participants,messages.limit(10){id,created_time,from,to,message,attachments}', ask = f => composioAsk(cfg, sid, 'INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 15, fields: f }, 20000);
-  let r = await ask(dmPlain.has(sid) ? 'id,updated_time,participants' : deep); if (!r.ok && !r.lost && !dmPlain.has(sid) && /field|param|syntax|invalid/i.test(r.error)) { dmPlain.add(sid); r = await ask('id,updated_time,participants'); } if (!r.ok) throw new HttpError(400, r.error);
-  const first = !cfg.igSeen, seen = cfg.igSeen || '', low = v => String(v || '').toLowerCase(), t = v => { const x = Date.parse(String(v || '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')); return Number.isFinite(x) ? new Date(x).toISOString() : ''; }, me = x => !!x && (String(x.id) === cfg.socIgId || (!!cfg.socIgName && low(x.username) === low(cfg.socIgName)));
-  const convs = (listIn(r.data) || []).filter(c => c && c.id).map(c => ({ id: String(c.id), at: t(c.updated_time), who: (listIn(c.participants) || []).find(x => !me(x)) || null, msgs: c.messages ? listIn(c.messages) : null })), fresh = convs.filter(c => !c.at || c.at > seen).slice(0, first ? 15 : 8), list = []; let news = seen;
-  for (const c of fresh) {
-    let ms = c.msgs; if (!ms) { const x = await composioAsk(cfg, sid, 'INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 10, fields: 'id,created_time,from,to,message,attachments' }, 15000); if (!x.ok) continue; ms = listIn(x.data) || []; }
-    const them = c.who || ms.map(m => m.from).find(x => x && !me(x)) || ms.flatMap(m => listIn(m.to) || []).find(x => x && !me(x)); if (!them || !them.id) continue;
-    for (const m of ms) if (m && m.id) list.push({ mid: String(m.id).slice(0, 300), sub: String(them.id), user: them.username || '', name: them.name || '', dir: me(m.from) ? 'out' : 'in', body: String(m.message || '').trim() || 'Sent something that only shows in the Instagram app.', ts: t(m.created_time) || new Date().toISOString() });
-    if (c.at > news) news = c.at;
-  }
-  let n = 0; if (list.length) n = Number((await withStudio(sid, null, api => api.call('dmSync(a)', { list: list.sort((a, b) => (a.ts < b.ts ? -1 : 1)), first }))).out) || 0;
-  if (news && news !== seen) await putSecret(sid, 'ig_seen', news); else if (first) await putSecret(sid, 'ig_seen', new Date().toISOString()); return { n };
+  const first = !cfg.igSeen, seen = cfg.igSeen || '', pg = await dmPage(cfg, sid, {}), r = await dmTake(sid, cfg, pg, { first, seen });
+  if (r.news && r.news !== seen) await putSecret(sid, 'ig_seen', r.news); else if (first) await putSecret(sid, 'ig_seen', new Date().toISOString()); return { n: r.n, more: r.more, after: pg.after };
 }
-app.post('/api/dm/check', auth, staff, sameSite, limit('dmck', 40, 6e4), wrap(async (req, res) => {
-  const acc = await accessOf(req); if (acc && (acc.own || !acc.pages.includes('messages'))) return res.json({ n: 0, off: true }); const cfg = await studioCfg(req.user.studio_id); if (!cfg.igdm) return res.json({ n: 0, off: true }); res.json(await dmPull(req.user.studio_id, cfg));
+const dmGate = async req => { const acc = await accessOf(req); if (acc && (acc.own || !acc.pages.includes('messages'))) return null; const cfg = await studioCfg(req.user.studio_id); return cfg.igdm ? cfg : null; };
+app.post('/api/dm/check', auth, staff, sameSite, limit('dmck', 40, 6e4), wrap(async (req, res) => { const cfg = await dmGate(req); res.json(cfg ? await dmPull(req.user.studio_id, cfg) : { n: 0, off: true }); }));
+// Older chats, one page at a time, when someone asks for them.
+app.post('/api/dm/more', auth, staff, sameSite, limit('dmmore', 20, 6e4), wrap(async (req, res) => {
+  const cfg = await dmGate(req), after = String((req.body || {}).after || '').slice(0, 600); if (!cfg || !after) return res.json({ n: 0, after: '' });
+  const pg = await dmPage(cfg, req.user.studio_id, { after }), r = await dmTake(req.user.studio_id, cfg, pg, { after, first: true }); res.json({ n: r.n, more: r.more, after: pg.after === after ? '' : pg.after });
+}));
+// Only Instagram's own picture servers are ever fetched from.
+const dmHost = u => { try { const h = new URL(u); return VARS.COMPOSIO_API_URL ? true : h.protocol === 'https:' && /(^|\.)(cdninstagram\.com|fbcdn\.net|fbsbx\.com|manychat\.com)$/.test(h.hostname); } catch (e) { return false; } };
+async function dmCopy(sid, base, url, kind) {
+  if (!dmHost(url)) return null; const r = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'follow' }).catch(() => null); if (!r || !r.ok || (r.url && !dmHost(r.url)) || Number(r.headers.get('content-length')) > TM_MAX) return null;
+  let type = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase(); if (!TM_TYPES.includes(type) || (kind && !type.startsWith(kind))) return null; const b = Buffer.from(await r.arrayBuffer()); if (!b.length || b.length > TM_MAX) return null;
+  const [u] = await q('select coalesce(sum(size), 0) as n from text_media where studio_id=$1', [sid]); if (Number(u.n) + b.length > 1e8) return null;   // leaves room for what the studio attaches itself
+  return { url: await tmSave(sid, base, type, b), type };
+}
+async function dmKeep(sid, cfg, base) {
+  const todo = (await withStudio(sid, null, api => api.call('dmTodo()'))).out || {}, people = [], media = [], ask = [];
+  if (cfg.igdm) for (const y of todo.ask || []) { const x = await composioAsk(cfg, sid, 'INSTAGRAM_GET_MESSAGE', { message_id: y.mid, fields: 'id,created_time,from,to,message,is_unsupported,attachments,shares,story' }, 12000), d = x.ok ? (x.data && x.data.data && !Array.isArray(x.data.data) ? x.data.data : x.data || {}) : null, m = d ? dmRead(Object.assign({ id: y.mid }, d), { id: y.sub }, () => false, false) : null; if (m && !m.media.length && !m.kind && m.what) { m.body = ''; if (m.what === 'empty') m.what = 'empty twice'; } ask.push({ id: y.id, m: m || { what: 'refused' } }); }
+  for (const y of todo.people || []) { let d = {}, from = y.from; if (cfg.igdm && !from) { const x = await composioAsk(cfg, sid, 'INSTAGRAM_GET_MESSAGING_USER_PROFILE', { recipient_id: y.sub, fields: 'name,username,profile_pic,follower_count,is_user_follow_business,is_business_follow_user' }, 12000); if (x.ok) { d = x.data && x.data.data && !Array.isArray(x.data.data) ? x.data.data : x.data || {}; from = dig(x.data, ['profile_pic', 'profile_picture_url']); } }
+    const c = from ? await dmCopy(sid, base, from, 'image/') : null; people.push({ sub: y.sub, pic: c ? c.url : '', name: d.name || '', user: d.username || '', fol: d.follower_count, fme: d.is_user_follow_business });
+    const old = c && /\/api\/public\/tm\/([^/?]+)$/.exec(y.pic || ''); if (old && old[1].startsWith(sid + '.')) { await q('delete from text_media_chunks where media_id=$1', [old[1]]); await q('delete from text_media where id=$1 and studio_id=$2', [old[1], sid]); } }
+  for (const y of todo.media || []) { const c = await dmCopy(sid, base, y.url, ''); media.push({ id: y.id, i: y.i, url: c ? c.url : '', type: c ? c.type : '' }); }
+  if (!people.length && !media.length && !ask.length) return { n: 0, more: false }; const r = (await withStudio(sid, null, api => api.call('dmKept(a)', { people, media, ask }))).out || {}; return { n: people.length + media.length + ask.length, more: !!r.more };
+}
+app.post('/api/dm/keep', auth, staff, sameSite, limit('dmkeep', 60, 6e4), wrap(async (req, res) => {
+  const acc = await accessOf(req); if (acc && (acc.own || !acc.pages.includes('messages'))) return res.json({ n: 0 }); const cfg = await studioCfg(req.user.studio_id); if (!cfg.igdm && !cfg.manychat) return res.json({ n: 0 }); res.json(await dmKeep(req.user.studio_id, cfg, baseUrl(req)));
+}));
+// A reaction, or "seen". Only for a message or person already in this inbox.
+app.post('/api/dm/act', auth, staff, sameSite, limit('dmact', 60, 6e4), wrap(async (req, res) => {
+  const cfg = await dmGate(req), b = req.body || {}, sid = req.user.studio_id; if (!cfg) throw new HttpError(400, 'Instagram is not connected.');
+  if (b.do === 'seen') { const sub = String(b.sub || ''); if (!/^[\w-]{3,40}$/.test(sub) || !(await withStudio(sid, null, api => api.call('dmKnown(a)', sub))).out) throw new HttpError(404, 'Not found.'); const x = await composioAsk(cfg, sid, 'INSTAGRAM_MARK_SEEN', { recipient_id: sub }, 12000); return res.json({ ok: x.ok }); }
+  if (b.do === 'react') { const id = String(b.id || '').slice(0, 60), emoji = String(b.emoji || '').slice(0, 12), m = (await withStudio(sid, null, api => api.call('dmMid(a)', id))).out; if (!m) throw new HttpError(404, 'That message is not on Instagram yet. Try again in a moment.');
+    const x = await composioAsk(cfg, sid, 'INSTAGRAM_REACT_TO_MESSAGE', Object.assign({ action: emoji ? 'react' : 'unreact', message_id: m.mid, recipient_id: m.sub }, emoji ? { reaction: emoji } : {}), 15000); if (!x.ok) throw new HttpError(400, /window|24/i.test(x.error) ? 'Instagram only takes a reaction within 24 hours of their last message.' : 'Instagram: ' + x.error);
+    await withStudio(sid, null, api => api.call('dmReact(a)', { id, emoji })); dmSig.delete(sid); return res.json({ ok: true }); }
+  throw new HttpError(400, 'Nothing to do.');
 }));
 // Turning it on: signed in to Instagram at Composio, and ManyChat not in use.
 app.post('/api/connect/igdm', auth, owner, sameSite, limit('connect', 30, 36e5), wrap(async (req, res) => {
@@ -2557,6 +2619,14 @@ app.get('/api/formstats', auth, staff, wrap(async (req, res) => {
   rows.forEach(r => { const n = Number(r.n) || 0; if (r.k.startsWith('q:')) out.q[r.k.slice(2)] = n; else if (r.k in out) out[r.k] = n; });
   await q('delete from form_stats where studio_id=$1 and day < $2', [sid, new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10)]).catch(() => { });
   res.json(out);
+}));
+// Answers given after the first save (form.early), added to that same lead. It has its own, roomier limit because it can never start a lead: without the
+// key handed out by the first save it does nothing.
+app.post('/api/public/form/:token/more', limit('formmore', 120, 6e5), wrap(async (req, res) => {
+  const token = req.params.token, b = req.body || {}, resume = String(b.resume || '').slice(0, 80), answers = b.answers && typeof b.answers === 'object' ? b.answers : {}; if (!tokenOk(token) || !resume) throw new HttpError(404, 'This form is not available.');
+  if (!formStampRead(token, b.stamp) && !(VARS.FORM_STAMP_OFF === '1' && req.get('x-form-stamp') !== 'on')) throw new HttpError(400, 'This page is out of date.'); if (b.website_url) return res.json({ resume });
+  const r = await withStudio(studioOfToken(token), baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: token, answers, x: { web: webOf(req, api.cfg, b.web), bot: false, part: true, peek: false, resume } }));
+  if (r.out.error) throw new HttpError(400, r.out.error); res.json({ resume: r.out.resume || '' });
 }));
 app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res) => {
   if (!tokenOk(req.params.token)) throw new HttpError(404, 'This form is not available.');

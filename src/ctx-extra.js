@@ -47,7 +47,7 @@ function docPageFor(a) {
 function docPublic(tok) { const x = (S.settings.docDesigns || []).find(y => y.on && y.token && y.token === tok && (y.kind === 'guide' || y.kind === 'brochure')); return x ? { site: x.live || x.site, fonts: myFonts(), name: S.settings.studio.name, title: S.settings.studio.name + ': ' + x.name, ctx: docCtx(x.kind, null) } : null; }
 
 // What a visitor may know about an event type: enough to draw the booking screen, nothing about the studio's own settings.
-const publicType = t => ({ id: t.id, slug: t.slug || '', kind: t.kind || 'one', name: t.name, duration: t.duration, buffer: t.buffer, step: t.step, location: t.location, desc: t.desc, capacity: t.capacity, price: t.price, dates: t.dates || [], questions: t.questions || [], redirect: t.redirect || '', secret: !!t.secret, hosts: hostsOf(t), minNoticeHrs: t.minNoticeHrs == null ? '' : t.minNoticeHrs, maxDays: t.maxDays || '', ownHours: !!t.ownHours, days: t.ownHours ? t.days || {} : null, maxPerDay: t.maxPerDay || '', bufferSide: t.bufferSide || '' });   // its own rules too, or the page would show times by the main ones
+const publicType = t => ({ id: t.id, slug: t.slug || '', kind: t.kind || 'one', name: t.name, duration: t.duration, buffer: t.buffer, step: t.step, location: t.location, desc: t.desc, capacity: t.capacity, price: t.price, dates: t.dates || [], questions: t.questions || [], redirect: t.redirect || '', secret: !!t.secret, hosts: hostsOf(t), minNoticeHrs: t.minNoticeHrs == null ? '' : t.minNoticeHrs, maxDays: t.maxDays || '', daysBy: t.daysBy === 'week' ? 'week' : '', ownHours: !!t.ownHours, days: t.ownHours ? t.days || {} : null, maxPerDay: t.maxPerDay || '', bufferSide: t.bufferSide || '' });   // its own rules too, or the page would show times by the main ones
 function publicSettings(cfg, types) {
   const s = S.settings;
   return { meta: { setup: true, sample: false }, studio: { name: s.studio.name, owner: s.studio.owner, email: s.studio.email, phone: s.studio.phone, website: s.studio.website, tz: s.studio.tz || '', look: clientLook(), book: bookLook(), credit: s.studio.credit !== false, brand: (s.custom || {}).brand || null, portal: (s.custom || {}).portal || null, kind: s.studio.kind || '' }, custom: { words: (s.custom || {}).words || {} },
@@ -298,7 +298,7 @@ function pubTags() {
 const formStyleNow = f => { const st = brandForm(); Object.keys(f.style || {}).forEach(k => { if (f.style[k] !== '' && f.style[k] != null) st[k] = f.style[k]; }); return st; };
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null; const fst = formStyleNow(f);
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, partAt: f.early ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
     cur: moneySign(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => ({ priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
@@ -436,9 +436,9 @@ function gcalTodo(o) {
   return { list: out, hosts: [HOST_ME].concat(hostIds()).filter(gcalOn), cals: Object.fromEntries([HOST_ME].concat(hostIds()).filter(gcalOn).map(id => { const o = id === HOST_ME ? S.settings.availability : hostById(id) || {}; return [id, { list: o.gcalCals || [], use: Array.isArray(o.gcalUse) ? o.gcalUse : null, at: o.gcalCalsAt || '' }]; })) };
 }
 // Where the calendar stands, in words the owner can act on: bookings that are not in Google yet, and why.
-function gcalHow() {
-  const now = isoLocal(new Date().toISOString()), wait = S.appts.filter(a => a.status === 'confirmed' && !a.ext && a.end >= now && gcalOn(apptHost(a)) && !(a.gcal && a.gcalAt === gcalStamp(a))), bad = wait.filter(a => a.gcalBad), av = S.settings.availability;
-  if (!bad.length) [av].concat(S.settings.hosts || []).forEach(o => { if (o.gcalErr) delete o.gcalErr; });
+function gcalHow(only) {
+  const now = isoLocal(new Date().toISOString()), wait = S.appts.filter(a => a.status === 'confirmed' && !a.ext && a.end >= now && gcalOn(apptHost(a)) && (!only || apptHost(a) === only) && !(a.gcal && a.gcalAt === gcalStamp(a))), bad = wait.filter(a => a.gcalBad), av = (only && only !== HOST_ME && hostById(only)) || S.settings.availability;
+  if (!bad.length && !only) [av].concat(S.settings.hosts || []).forEach(o => { if (o.gcalErr) delete o.gcalErr; });
   return { ok: !bad.length && !av.gcalNote, wait: wait.length, bad: bad.length, why: bad.length ? bad[0].gcalBad.why : av.gcalNote || '', cals: (av.gcalCals || []).length };
 }
 function gcalDone(d) {
@@ -480,7 +480,8 @@ function publicFormSubmit(token, raw, x) {
   const a = cleanAnswers(f, raw), o = x || {}, bk = formBooking(f);
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
   // Someone whose details were already saved (form.early): the answers they have given since are added to that lead, also when a rule ended the form.
-  if (o.part && f.early && o.resume) {
+  if (o.part && o.resume) {
+    if (!f.early) return { resume: '' };
     const at = S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5), p = at && proj(at.projectId); if (!p) return { resume: '' };
     const d = formLeadData(f, a); at.answers = a; fillLead(p, d); formExtras(p, f, a, d); if (o.web) webKeep(p, o.web); if ((formPath(f, a).ended || formEndRule(f, a)) && !at.ended) { at.ended = true; log(p, 'form', `Their answers ended "${f.name}" early.`); }
     return { resume: at.resume };
@@ -814,32 +815,63 @@ function textAiDone(a) {
   autoLog(p, draft ? 'Wrote an answer to their text for you to check' : 'Answered their text', 'You turned on Answer texts with AI', 'send'); return draft ? 'draft' : 'sent';
 }
 /* ---------- Instagram messages through ManyChat ---------- */
-function dmsOut() { return (S.texts || []).filter(t => t.ch === 'ig' && t.dir === 'out' && t.status === 'sending').slice(0, 8).map(t => ({ id: t.id, sub: t.igSub, body: t.body })); }
+function dmsOut() { return (S.texts || []).filter(t => t.ch === 'ig' && t.dir === 'out' && t.status === 'sending').slice(0, 8).map(t => { const r = t.re && S.texts.find(y => y.id === t.re); return { id: t.id, sub: t.igSub, body: t.body, media: (t.medias || [])[0] || null, heart: !!t.heart, late: !!t.late && !t.auto, re: (r && r.mid) || '' }; }); }
 // A message someone sent the studio on Instagram, passed on by the studio's ManyChat. It joins that person's conversation; a known client is matched by an earlier message or by their Instagram name.
 function inboundDm(a) {
-  const sub = str(a.sub, 40).replace(/[^\w-]/g, ''), body = str(a.body, 2000), name = str(a.name, 120), user = igKey(str(a.user, 80)); if (!sub || !body) return {}; S.texts = S.texts || [];
-  const prev = S.texts.filter(t => t.ch === 'ig' && t.igSub === sub).slice(-1)[0]; if (!a.mid && prev && prev.dir === 'in' && prev.body === body && Date.now() - Date.parse(prev.ts) < 20000) return { dup: true };   // ManyChat sending the same message again
+  const sub = str(a.sub, 40).replace(/[^\w-]/g, ''), body = str(a.body, 2000), name = str(a.name, 120), user = igKey(str(a.user, 80)), extra = dmExtra(a); if (!sub || (!body && !extra.medias && !extra.kind)) return {}; S.texts = S.texts || [];
+  const prev = igSort(S.texts.filter(t => t.ch === 'ig' && t.igSub === sub)).slice(-1)[0]; if (!a.mid && prev && prev.dir === 'in' && prev.body === body && Date.now() - Date.parse(prev.ts) < 20000) return { dup: true };   // ManyChat sending the same message again
   let c = S.contacts.find(x => x.igSub === sub);
   if (!c && user) { const ids = ((S.settings.custom || {}).fields || []).filter(f => /instagram|\big\b/i.test(f.label || '')).map(f => f.id).concat(['instagram']), hit = x => ids.some(k => x[k] && igKey(x[k]) === user);
     c = S.contacts.find(hit); if (!c) { const pp = S.projects.find(hit); if (pp) c = S.contacts.find(x => x.id === pp.contactId); } if (c) c.igSub = sub; }
   const p = c ? S.projects.filter(x => x.contactId === c.id).slice(-1)[0] : (prev && proj(prev.projectId)) || null;
   const igSt = igState(sub);
-  S.texts.push(igCarry({ id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: sub, igName: name || (prev ? prev.igName || '' : ''), igUser: user || (prev ? prev.igUser || '' : ''), dir: a.out ? 'out' : 'in', body, ts: a.ts || nowISO(), read: !!(a.old || a.out), status: a.out ? 'sent' : 'received' }, igSt, igSt.set && (igSt.stage === 'follow' && !a.out || igSt.stage === 'new' && a.out) ? 'talk' : '')); if (a.mid) S.texts[S.texts.length - 1].mid = a.mid; if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
+  S.texts.push(igCarry({ id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: sub, igName: name || (prev ? prev.igName || '' : ''), igUser: user || (prev ? prev.igUser || '' : ''), dir: a.out ? 'out' : 'in', body, ts: a.ts || nowISO(), read: !!(a.old || a.out), status: a.out ? 'sent' : 'received' }, igSt, igSt.set && (igSt.stage === 'follow' && !a.out || igSt.stage === 'new' && a.out) ? 'talk' : '')); Object.assign(S.texts[S.texts.length - 1], extra, a.mid ? { mid: a.mid } : {}); { const w = igPersonOf(sub); if (p) w.projectId = p.id; if (name) w.name = name; if (user) w.user = user; if (!a.out && w.un) delete w.un; const pic = str(a.pic, 900); if (/^https:\/\//.test(pic) && !w.picFrom) { w.picFrom = pic; } } if (a.out) S.texts.forEach(t => { if (t.ch === 'ig' && t.igSub === sub && t.dir === 'in' && !t.read && t.ts <= (a.ts || nowISO())) t.read = true; });   // answered in the Instagram app: read
+  if (S.texts.length > 4000) S.texts.splice(0, S.texts.length - 4000);
   if (p && !a.old && !a.out) { log(p, 'text', 'Instagram message received'); emit('message.received', p, { via: 'instagram' }); } return { matched: !!p };
 }
 // Instagram messages read through Composio, oldest first. Each has Instagram's own id, so asking again never adds one twice. What the owner wrote in
 // the Instagram app comes along too. The very first read brings in recent history as already read.
-function dmSync(a) {
-  S.texts = S.texts || []; const have = new Set(S.texts.filter(t => t.mid).map(t => t.mid)); let n = 0;
-  (a.list || []).slice(0, 200).forEach(m => {
-    const mid = str(m.mid, 300), sub = str(m.sub, 40).replace(/[^\w-]/g, ''), body = str(m.body, 2000), user = igKey(str(m.user, 80)); if (!mid || !sub || !body || have.has(mid)) return; have.add(mid);
-    const mine = m.dir === 'out', ms = Date.parse(m.ts); if (mine) { const same = S.texts.find(t => t.ch === 'ig' && t.dir === 'out' && !t.mid && t.igSub === sub && t.body === body && Math.abs(Date.parse(t.ts) - ms) < 9e5); if (same) { same.mid = mid; return; } }   // a reply sent from here, seen again
-    // Someone known from before under another number (ManyChat's) keeps one conversation.
-    if (user && !S.texts.some(t => t.ch === 'ig' && t.igSub === sub)) { const old = S.texts.filter(t => t.ch === 'ig' && t.igUser === user).slice(-1)[0]; if (old) { const was = old.igSub; S.texts.forEach(t => { if (t.ch === 'ig' && t.igSub === was) t.igSub = sub; }); S.contacts.forEach(c => { if (c.igSub === was) c.igSub = sub; }); } }
-    inboundDm({ sub, body, name: m.name, user, mid, ts: m.ts, out: mine, old: !!a.first }); n++;
-  });
-  return n;
+// What came with a message besides its words: pictures, voice and video, the story or post it is about, the message it answers, and reactions.
+function dmExtra(m) {
+  const o = {}, md = (Array.isArray(m.media) ? m.media : []).filter(y => y && /^https?:\/\//.test(String(y.url || ''))).slice(0, 10).map(y => ({ url: str(y.url, 1500), type: str(y.type, 60) })); if (md.length) o.medias = md;
+  if (['story', 'mention', 'share'].includes(m.kind)) { o.kind = m.kind; if (/^https:\/\//.test(String(m.link || ''))) o.link = str(m.link, 1500); }
+  if (m.what) o.what = str(m.what, 160); if (m.re) o.reMid = str(m.re, 300); if (Array.isArray(m.rx) && m.rx.length) o.rx = m.rx.slice(0, 8).map(r => ({ e: str(r.e, 12), me: !!r.me })); return o;
 }
+const DM_ONLY = 'Sent something that only shows in the Instagram app.';
+function dmSync(a) {
+  S.texts = S.texts || []; const by = new Map(), newest = {}; let n = 0; S.texts.forEach(t => { if (t.ch !== 'ig') return; if (t.mid) by.set(t.mid, t); if (!(newest[t.igSub] >= t.ts)) newest[t.igSub] = t.ts; }); const gone = new Map((S.igPeople || []).map(w => [w.id, { hid: w.hid || '', ids: new Set(w.gone || []) }]));
+  (a.list || []).slice(0, 700).forEach(m => {
+    const mid = str(m.mid, 300), sub = str(m.sub, 40).replace(/[^\w-]/g, ''), body = str(m.body, 2000), user = igKey(str(m.user, 80)), extra = dmExtra(m), had = by.get(mid); if (!mid || !sub || (!body && !extra.medias && !extra.kind)) return;
+    if (had) {   // seen before: only what can change or was missing
+      if (Array.isArray(m.rx) && JSON.stringify(had.rx || []) !== JSON.stringify(extra.rx || [])) { if (extra.rx) had.rx = extra.rx; else delete had.rx; n++; }
+      if (extra.medias && !(had.medias || []).length) { had.medias = extra.medias; if (had.body === DM_ONLY) had.body = ''; n++; }
+      if (extra.kind && !had.kind) { had.kind = extra.kind; if (extra.link) had.link = extra.link; if (had.body === DM_ONLY) had.body = body; n++; }
+      if (extra.what && had.what !== extra.what && had.body === DM_ONLY) { had.what = extra.what; n++; } else if (had.what && had.body !== DM_ONLY) delete had.what;
+      if (extra.reMid && !had.reMid) { had.reMid = extra.reMid; n++; } return;
+    }
+    const g = gone.get(sub); if (g && (g.ids.has(mid) || (g.hid && m.ts <= g.hid))) return;   // deleted here
+    const mine = m.dir === 'out', ms = Date.parse(m.ts); if (mine) { const same = S.texts.find(t => t.ch === 'ig' && t.dir === 'out' && !t.mid && t.igSub === sub && (t.body === body || (t.medias && extra.medias && !t.body && !body)) && Math.abs(Date.parse(t.ts) - ms) < 9e5); if (same) { same.mid = mid; by.set(mid, same); return; } }   // a reply sent from here, seen again
+    // Someone known from before under another number (ManyChat's) keeps one conversation.
+    if (user && !newest[sub] && !(g && g.hid)) { const old = S.texts.filter(t => t.ch === 'ig' && t.igUser === user).slice(-1)[0]; if (old) { const was = old.igSub, wp = igPerson(was); S.texts.forEach(t => { if (t.ch === 'ig' && t.igSub === was) t.igSub = sub; }); S.contacts.forEach(c => { if (c.igSub === was) c.igSub = sub; }); if (wp) wp.id = sub; newest[sub] = newest[was]; } }
+    inboundDm(Object.assign({}, m, { sub, body, user, mid, out: mine, old: !!a.first || !!(newest[sub] && m.ts <= newest[sub]) })); by.set(mid, S.texts[S.texts.length - 1]); n++;
+  });
+  return { n, more: dmTodo().more };
+}
+/* Photos and pictures from Instagram live at addresses that stop working after a few days, so a copy is kept (dmKeep in src/worker.js), a few at a time. */
+function dmTodo() {
+  const now = Date.now(), subs = new Set(), md = []; (S.texts || []).forEach(t => { if (t.ch !== 'ig') return; subs.add(t.igSub); if (t.dir === 'in' || t.mid) (t.medias || []).forEach((m, i) => { if (m && !m.kept && !/\/api\/public\/tm\//.test(m.url) && now - Date.parse(t.ts) < 31536e6) md.push({ id: t.id, i, url: m.url }); }); });
+  const who = [...subs].filter(s => { const w = igPerson(s); return !w || !w.picAt || now - Date.parse(w.picAt) > (w.pic ? 2592e6 : 6048e5); });
+  const ask = (S.texts || []).filter(t => t.ch === 'ig' && t.mid && t.what === 'empty' && !t.asked && t.body === DM_ONLY && now - Date.parse(t.ts) < 2592e6).slice(-60).reverse();   // the chat list left these empty: looked up one by one, once
+  return { ask: ask.slice(0, 3).map(t => ({ id: t.id, mid: t.mid, sub: t.igSub })), people: who.slice(0, 3).map(s => ({ sub: s, from: (igPerson(s) || {}).picFrom || '', pic: (igPerson(s) || {}).pic || '' })), media: md.reverse().slice(0, 2), more: !!(who.length || md.length || ask.length) };
+}
+function dmKept(a) {
+  (a.ask || []).forEach(y => { const t = S.texts.find(q => q.id === y.id); if (!t) return; t.asked = 1; if (!y.m) return; const e = dmExtra(y.m); if (e.medias || e.kind || y.m.body) { delete t.what; Object.assign(t, { medias: e.medias || t.medias, kind: e.kind || t.kind, link: e.link || t.link }); ['medias', 'kind', 'link'].forEach(k => { if (t[k] === undefined) delete t[k]; }); t.body = str(y.m.body, 2000); } else if (e.what) t.what = e.what; });
+  (a.people || []).forEach(y => { const w = igPersonOf(str(y.sub, 40)); w.picAt = nowISO(); delete w.picFrom; if (y.pic) w.pic = y.pic; if (y.name) w.name = str(y.name, 120); if (y.user) w.user = igKey(str(y.user, 80)); if (y.fol != null) w.fol = Number(y.fol) || 0; if (y.fme != null) w.fme = !!y.fme; });
+  (a.media || []).forEach(y => { const t = S.texts.find(q => q.id === y.id), m = t && (t.medias || [])[y.i]; if (!m) return; m.kept = 1; if (y.url) { m.url = y.url; m.type = y.type || m.type; } }); return { more: dmTodo().more };
+}
+const dmMid = id => { const t = (S.texts || []).find(y => y.id === id && y.ch === 'ig'); return t && t.mid ? { mid: t.mid, sub: t.igSub } : null; };
+function dmReact(a) { const t = (S.texts || []).find(y => y.id === a.id); if (!t) return; const l = (t.rx || []).filter(r => !r.me); if (a.emoji) l.push({ e: str(a.emoji, 12), me: true }); if (l.length) t.rx = l; else delete t.rx; }
+const dmKnown = sub => (S.texts || []).some(t => t.ch === 'ig' && t.igSub === sub);
 /* ---------- email list and campaigns ---------- */
 function subscribeOp(a) {
   const email = str(a.email, 200).toLowerCase(); if (!isEmailish(email)) return { error: 'Enter a valid email address.' };
@@ -915,7 +947,7 @@ function roleOf(role) { const m = /^role:(.+)$/.exec(role || ''); if (!m) return
    A role the owner makes can be limited to the leads that person owns. Everything below runs on the server: what such a login
    is sent (seeDocs) and what it may change (seeGuard, used by applyPatch). The browser is never trusted to hide anything.
    u is the login: { id, email, role }. A lead's owner is a login's id, or the id of a name on the team list with the same email. */
-const SEE_BY_PROJECT = ['invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'autolog'], SEE_LISTS = ['projects', 'contacts'].concat(SEE_BY_PROJECT, ['agreements']);
+const SEE_BY_PROJECT = ['invoices', 'contracts', 'proposals', 'formSends', 'runs', 'messages', 'texts', 'time', 'expenses', 'orders', 'tasks', 'appts', 'autolog', 'igPeople'], SEE_LISTS = ['projects', 'contacts'].concat(SEE_BY_PROJECT, ['agreements']);
 function seeFor(u) {
   const r = u && roleOf(u.role); if (!r || !r.own) return null;
   const mail = String(u.email || '').trim().toLowerCase(), mine = new Set([u.id].concat((S.settings.team || []).filter(t => t && t.email && String(t.email).trim().toLowerCase() === mail).map(t => t.id)));
