@@ -118,6 +118,8 @@
     if (e.source !== f.contentWindow || !e.data) return; var d = e.data; tellWeb(f, true);   // the form runs in a locked box with no address of its own, so the message goes to that frame and no address can be named
     // Sent often enough that a cookie set a moment after the page opened is not missed.
     if (typeof d.crmFormHeight === 'number' && !full) f.style.height = Math.min(6000, Math.max(200, d.crmFormHeight)) + 'px';
+    // A long question answered on a phone leaves the next, shorter one above the screen: bring its top back.
+    if (d.crmFormStep && !full) setTimeout(function () { var r = f.getBoundingClientRect(); if (r.top < 0) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 90), behavior: window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 120);
     if (d.crmFormHello) { try { f.contentWindow.postMessage({ crmFormHost: 1 }, '*'); } catch (x) { /* the form is gone */ } }
     if (d.crmFormCalendar && !cal) {
       var who = { name: String(d.crmFormCalendar.name || '').slice(0, 120), email: String(d.crmFormCalendar.email || '').slice(0, 200), back: !!d.crmFormCalendar.back };

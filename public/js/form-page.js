@@ -59,6 +59,7 @@
     if (embed) document.documentElement.style.background = 'transparent';
     cfMount(root, form, {
       look: r.look, embed: embed, params: cfParams(location.search, { page: location.href, ref: document.referrer }), onDraw: function () { tell(); setTimeout(tell, 300); setTimeout(tell, 1500); },
+      onStep: function () { say({ crmFormStep: 1 }); },
       onSubmit: function (answers, hp, x) { return call('POST', { stamp: r.stamp || '', web: webOwn(), answers: answers, website_url: hp, part: !!(x && x.part), peek: !!(x && x.peek), resume: (x && x.resume) || '' }); },
       // Without the page around it answering (the form was put in a frame by hand), the calendar step is skipped.
       onCalendar: !bk ? null : function (answers, opt) {

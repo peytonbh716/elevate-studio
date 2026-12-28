@@ -583,6 +583,10 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.15.1', [
+    ['Unfinished forms keep every answer so far', 'With "Save their details as soon as they give them" on, a lead who stops halfway now keeps the answers from each page they finished, not just their email.'],
+    ['Each question starts at the top on a phone', 'After a long question, the next one scrolls into view by itself on your website.'],
+  ]],
   ['3.15.0', [
     ["Your clients' names in their portal link", 'Every client\'s link now has their names in it. To change one, open the client, press More, then "Send, rename or lock". A short code is added unless the page has a password, so nobody can guess their way in. Links you already sent keep working.'],
     ['Copy a portal link in one press', 'It is on every client, in the list of portals and on the preview, next to a button that opens the real page.'],

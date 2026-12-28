@@ -362,8 +362,13 @@ function cfMount(host, form, opt) {
   if (!o.pick && o.paged == null) o.paged = true;   // a live form shows one page at a time; the builder's preview shows them all
   let pg = 0, stp = 0, booked = false, resume = '', busy = false, earlyDone = false; const trail = [];
   // "Save their details as soon as they give them": once an email or phone number has been answered and they move on, what they
-  // have typed so far is saved as a lead. It happens once; the finished form is added to the same lead.
-  let earlyP = null; const early = async (a, hp) => { if (!form.early || resume || earlyDone || !o.onSubmit || cfBooking(form, o) === 'middle') return; if (!(form.fields || []).some(fl => (fl.type === 'email' || fl.type === 'phone' || fl.type === 'tel') && a[fl.id])) return; earlyDone = true; try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the form carries on; everything is sent at the end */ } };
+  // have typed so far is saved as a lead. The same lead is brought up to date when a phone number is added and each time they finish a page (an
+  // early ending included), so someone who stops halfway keeps every answer they gave. A visitor may post 12 times in 10 minutes, so it stops at 6.
+  let earlyP = null, earlyN = 0, earlyWas = ''; const reach = a => (form.fields || []).filter(fl => (fl.type === 'email' || fl.type === 'phone' || fl.type === 'tel') && a[fl.id]).length;
+  const early = (a, hp, page) => {
+    if (!form.early || !o.onSubmit || earlyDone || earlyN >= 6 || cfBooking(form, o) === 'middle') return earlyP; const n = reach(a), now = JSON.stringify(a); if (!n || now === earlyWas || (!page && earlyN && n <= early.n)) return earlyP;
+    earlyWas = now; early.n = n; earlyN++; const go = async () => { if (earlyDone) return; try { const r = await o.onSubmit(a, hp, { part: true, resume: resume }); if (r && r.resume) resume = r.resume; else earlyDone = true; } catch (x) { /* the form carries on; everything is sent at the end */ } };
+    return (earlyP = (earlyP || Promise.resolve()).then(go)); };
   const steps = cfIsSteps(form, o), groups = steps ? cfSteps(form) : null, book = cfBooking(form, o);
   draw(cfHTML(form, o)); if (form.pickDate && (!o.pick)) cfCalendar(root, () => { if (o.onDraw) o.onDraw(root); });
   if (root.__cf) root.removeEventListener('submit', root.__cf.submit), root.removeEventListener('click', root.__cf.click), root.removeEventListener('change', root.__cf.change);
@@ -379,18 +384,18 @@ function cfMount(host, form, opt) {
     const bad = Array.from(box.querySelectorAll('.cf-input,input[type=radio],input[type=checkbox]')).find(x => !x.checkValidity());
     if (miss.length || bad) { err.textContent = miss.length ? (steps ? 'Please answer this one.' : 'Please answer: ' + miss.join(', ')) : 'Check the highlighted answer.'; err.hidden = false; if (bad && !miss.length && bad.reportValidity) bad.reportValidity(); return; }
     err.hidden = true;
-    if (steps && stp < groups[pg].length - 1) { if (!earlyDone) earlyP = early(a, hp); trail.push([pg, stp]); show(f, pg, stp + 1); return; }   // saved behind the scenes: nobody waits for it
+    if (steps && stp < groups[pg].length - 1) { early(a, hp); trail.push([pg, stp]); show(f, pg, stp + 1); if (o.onStep) o.onStep(); return; }   // saved behind the scenes: nobody waits for it
     busy = true;
     try {
       if (o.paged) {
         const n = cfNext(form, a, pg), last = cfPages(form).length - 1;
-        if (n === 'end') { const e = cfEnding(form, a, pg); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; }
+        if (n === 'end') { const e = cfEnding(form, a, pg); draw(cfEndHTML(form, o, e.msg)); if (earlyP) { early(a, hp, true); await Promise.race([earlyP, new Promise(r => setTimeout(r, 2500))]); } if (o.onEnd) o.onEnd(a, e); return; }
         if (n <= last) {
           if (book === 'middle' && pg === 0 && !booked) {   // contact details first, then the calendar, then the rest
             if (!(await calendar(f, a, true))) return; booked = true;
             try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the booking is made; the full form is sent at the end */ }
           }
-          if (!earlyDone) earlyP = early(a, hp); trail.push([pg, stp]); show(f, n, 0); return;
+          early(a, hp, true); trail.push([pg, stp]); show(f, n, 0); if (o.onStep) o.onStep(); return;
         }
       }
       if (!o.paged) { const pth = cfPath(form, a); if (pth.ended) { const e = cfEnding(form, a, pth.pages[pth.pages.length - 1]); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; } }   // a form on one page ends here, before anything is sent
