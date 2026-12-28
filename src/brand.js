@@ -17,7 +17,7 @@ const COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]{5,40}\)/i;
 const top = (map, ok) => Object.keys(map).filter(ok || (() => true)).sort((a, b) => map[b] - map[a])[0] || '';
 const firstFont = v => { const f = String(v || '').split(',')[0].replace(/["']/g, '').replace(/!important/i, '').trim(); return /^(inherit|initial|unset|var\(|-apple-system|system-ui|sans-serif|serif|monospace|blinkmacsystemfont)/i.test(f) || f.length > 40 ? '' : f; };
 export function brandFrom(html, css, base) {
-  const page = String(html || ''), styles = (page.match(/<style[^>]*>[\s\S]*?<\/style>/gi) || []).join('\n'), inline = (page.match(/\sstyle="[^"]{0,400}"/gi) || []).slice(0, 600).join(';\n');
+  const page = String(html || ''), styles = (page.match(/<style[^>]*>[\s\S]*?<\/style>/gi) || []).join('\n').replace(/<\/?style[^>]*>/gi, '\n'), inline = (page.match(/\sstyle="[^"]{0,400}"/gi) || []).slice(0, 600).join(';\n');
   const all = (String(css || '') + '\n' + styles).slice(0, 5e5), bg = {}, fg = {}, any = {}; let m;
   const add = (map, v, w) => { const t = COLOR.exec(v) || /\b(white|black)\b/i.exec(v), h = t ? toHex(t[0]) : ''; if (h) { map[h] = (map[h] || 0) + w; any[h] = (any[h] || 0) + w; } };
   const prop = /(background(?:-color)?|color|border(?:-[a-z]+)?-color|fill)\s*:\s*([^;}{]{1,120})/gi;
@@ -33,10 +33,15 @@ export function brandFrom(html, css, base) {
   const accent = (theme && vivid(theme) ? theme : '') || top(score) || top(bg, h => h !== pageBg && contrast(h, pageBg) >= 3) || ink;
   const fams = []; const gf = /fonts\.googleapis\.com\/css2?\?([^"'\s)>]+)/gi; while ((m = gf.exec(page + all))) m[1].replace(/&amp;/g, '&').split('&').forEach(q => { if (/^family=/.test(q)) decodeURIComponent(q.slice(7)).split('|').forEach(f => { const n = f.split(':')[0].replace(/\+/g, ' ').trim(); if (n && !fams.includes(n)) fams.push(n); }); });
   const ff = r => firstFont((/font-family\s*:\s*([^;}]+)/i.exec(r) || [])[1]);
+  /* The page builders name their text styles: Showit's title and paragraph, Squarespace's and Elementor's heading and body variables. Those say what the
+     owner really chose. A list of loaded fonts does not (the first one is often a handwritten accent), so it is only the last resort. */
+  const named = re => firstFont((re.exec(all) || [])[1]), rule = sel => { const x = new RegExp(sel + '\\s*(?:,[^{}]{0,120})?\\{([^{}]{0,1500})\\}', 'i').exec(all); return x ? x[1] : ''; };
+  const title = rule('\\.st-d-title'), para = rule('\\.st-d-paragraph'), h2 = rule('(?:^|[}\\s,])h2'), p = rule('(?:^|[}\\s,])p');
+  const headFont = ff(title) || named(/--heading-font-font-family\s*:\s*([^;}]+)/i) || named(/--e-global-typography-primary-font-family\s*:\s*([^;}]+)/i) || ff(head) || ff(h2), bodyFont = ff(para) || named(/--body-font-font-family\s*:\s*([^;}]+)/i) || named(/--e-global-typography-text-font-family\s*:\s*([^;}]+)/i) || ff(body) || ff(p);
   const abs = u => { try { const x = new URL(String(u).replace(/&amp;/g, '&'), base); return x.protocol === 'https:' ? x.toString().slice(0, 600) : ''; } catch (e) { return ''; } };
   const imgs = page.match(/<img\b[^>]{0,600}>/gi) || [], lg = imgs.find(t => /logo/i.test(t) && /\ssrc=["'][^"']+["']/i.test(t) && !/\.svg\b.*data:|^data:/i.test(t));
   const logo = lg ? abs((/\ssrc=["']([^"']+)["']/i.exec(lg) || [])[1]) : '';
-  return { bg: pageBg, ink, accent, surface: lum(pageBg) > 0.4 ? (pageBg === '#ffffff' ? '#ffffff' : mix(pageBg, '#ffffff', 0.6)) : mix(pageBg, '#ffffff', 0.07), bodyFont: ff(body) || fams[fams.length > 1 ? 1 : 0] || '', headFont: ff(head) || fams[0] || '', fonts: fams.slice(0, 8), logo: /^https:\/\/\S+\.(png|jpe?g|webp|svg|gif)(\?\S*)?$/i.test(logo) ? logo : '', colors: Object.keys(any).length };
+  return { bg: pageBg, ink, accent, surface: lum(pageBg) > 0.4 ? (pageBg === '#ffffff' ? '#ffffff' : mix(pageBg, '#ffffff', 0.6)) : mix(pageBg, '#ffffff', 0.07), bodyFont: bodyFont || (headFont ? '' : fams[fams.length > 1 ? 1 : 0]) || '', headFont: headFont || (bodyFont ? '' : fams[0]) || '', fonts: fams.slice(0, 8), logo: /^https:\/\/\S+\.(png|jpe?g|webp|svg|gif)(\?\S*)?$/i.test(logo) ? logo : '', colors: Object.keys(any).length };
 }
 
 /* ---------- "Set up from my website" ----------
