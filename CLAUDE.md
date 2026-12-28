@@ -1397,3 +1397,18 @@ someone may have the payment page open.
 - Trying a look draws the copy (`mwShow`) and leaves the design alone. Any other redraw, or choosing a piece, ends the try (`mwEnd`). Save asks first.
 - The last look used is `settings.lookMatch`. An Elevate website is read from its drawn page in a hidden frame (`mwReadOwn`), so it is exact. Any other
   website is a guess. A font that is not a Google font or an uploaded one is named to the owner and never set.
+
+## Client emails are switches, and recording a payment (3.14.0)
+
+- Peyton's rule: no client is emailed unless the studio sends it by hand, a workflow they switched on sends it, or its switch in `AUTO_MAILS` (engine.js) is on.
+  A new automatic client email needs a row there, off to start, and a `mailOn(key)` check where it is sent. Emails to the studio itself are not part of this.
+- `settings.mails` holds the switches; payment reminders use `settings.reminders.on`. `mailStart` fills it once for an account from before this. Do not add `mails`
+  to the starter settings in seed.js: missing settings are filled from there, so an old account would never go through `mailStart`.
+- `payPart` options: `hand` (written down by the studio), `receipt`, `flows` (false starts no workflow and tells no other app), `total` and `labels` (one amount over
+  several payments). `payAcross` splits an amount. `inv.quiet`: paid in part before it was ever sent, so no reminders until `sendInvoice`. `part.hush`: marked unpaid
+  on an old date. `part.flowed`: this payment already started the workflows.
+- `run.pay` gives a workflow `{{payment.amount}}` and `{{payment.label}}`.
+- Any button inside the invoice window that leaves it must call `reopenInvoice()` first, or what was typed is lost.
+- Search: `findAll` in features.js. Settings are read off the drawn pages in `FIND_PAGES`, so a new setting there is found by itself. A new page of settings is added
+  to that list. A new tutorial goes in `TUTORIALS`, a group in `TUT_GROUPS` and its everyday words in `TUT_WORDS`.
+- Tutorial voices: Kokoro, half `af_bella` and half `af_heart`, speed about 1.1.
