@@ -6,7 +6,7 @@ const czGet = () => (S && S.settings && S.settings.custom) || {};
 const czEdit = () => (S.settings.custom = S.settings.custom || {});
 const czFields = on => (czGet().fields || []).filter(f => !on || f.on === on);
 // The short menu: these sections show first and the rest fold under "More". Off, every section shows.
-const NAV_CORE = ['home', 'pipeline', 'calendar', 'messages', 'money'], TAB_MORE = { messages: ['texts', 'instagram', 'list'], money: ['cashflow', 'ads'] };
+const NAV_CORE = ['home', 'pipeline', 'clients', 'calendar', 'messages', 'money'], TAB_MORE = { messages: ['texts', 'instagram', 'list'], money: ['cashflow', 'ads'] };
 const simpleOn = () => czGet().simple === true;   // the full menu is the standard; the short menu is a choice on the Customize page
 // Pages that only do something once a tool is connected stay out of the way until it is.
 const linked = k => typeof ME !== 'undefined' && ME && ME.config && !!ME.config[k];
@@ -42,11 +42,12 @@ function navNow(all) {
   const c = czGet().nav || {}, hid = c.hidden || {}, lab = c.labels || {};
   // The store sits beside Galleries. Where Galleries is switched off or out of this person's reach, it stays under Numbers. It holds money, so it needs that page.
   const apart = typeof V !== 'undefined' && (hid['s:delivery'] || roleBlocks('delivery')) && !roleBlocks('money'), nav = NAV.map(g => (g[2].some(x => x[0] === 'store') && (apart || roleBlocks('money')) ? [g[0], g[1], g[2].filter(x => x[0] !== 'store')] : apart && g[0] === 'money' && !all ? [g[0], g[1], g[2].concat([['store', 'Store']])] : g));
-  return czOrder(nav, c.order).map(([k, l, items]) => [k, lab['s:' + k] || l, items.filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]) && !(x[0] === 'editplan' && (S.settings.studio || {}).kind === 'other' && !S.settings.planner && V.route !== 'editplan'))).map(x => [x[0], lab[x[0]] || x[1]])])
+  const ord = (c.order || []).slice(); if (ord.length && !ord.includes('clients')) ord.splice(ord.indexOf('pipeline') + 1, 0, 'clients');   // a menu put in order before Clients had its own place
+  return czOrder(nav, ord).map(([k, l, items]) => [k, lab['s:' + k] || l, czOrder(items, c.pages).filter(x => all || ((!hid[x[0]] || NAV_LOCK.includes(x[0])) && !(x[0] === 'scheduler' && calBooking()) && !quiet(x[0]) && !(x[0] === 'editplan' && (S.settings.studio || {}).kind === 'other' && !S.settings.planner && V.route !== 'editplan'))).map(x => [x[0], lab[x[0]] || (x[0] === 'projects' ? kw('Booked', 'Current clients') : x[1])])])
     .filter(s => all || (s[2].length && (!hid['s:' + s[0]] || NAV_LOCK.includes('s:' + s[0]))))
     .filter(s => !roleBlocks(s[0]));   // a login with a made role only gets the sections the owner ticked
 }
-const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section === 'tools' ? 'setup' : section)); };   // Tools follows Setup: the server guards them as one
+const roleBlocks = section => { const a = typeof ME !== 'undefined' && ME && ME.user && ME.user.access; return !!(a && !a.pages.includes(section === 'tools' ? 'setup' : section === 'clients' ? 'pipeline' : section)); };   // Tools follows Setup: the server guards them as one. Clients follows Pipeline the same way
 const tabHid = k => { const h = (czGet().tabs || {}).hidden || {}; return h[k] != null ? !!h[k] : S.settings.studio.kind === 'other' && (k === 'day' || k === 'deliverables'); };
 function tabsNow(all) { const c = czGet().tabs || {}, lab = c.labels || {}; return czOrder(P_TABS, c.order).filter(t => all || t[0] === 'overview' || (!tabHid(t[0]) && !(t[0] === 'texts' && simpleOn() && !textingOn() && V.tab !== 'texts'))).map(t => [t[0], lab[t[0]] || t[1]]); }
 function leadColsAll() { return LEAD_COLS.concat(czFields().map(f => [f.id, f.label])); }
@@ -183,7 +184,7 @@ const CZ = {
     <div class="row" style="margin-bottom:12px"><button class="btn sm" data-act="cz.wordsWedding">Weddings: say "Wedding" and "Venue"</button></div>
     <div class="cz-words">${WORD_TERMS.map(t => `<label class="field"><span>${t}</span><input data-chg="cz.word" data-k="${t}" value="${esc(w[t] || '')}" placeholder="${t}"></label>`).join('')}</div></div>`; },
   dash: () => { const d = czGet().dash || {}, cards = czOrder(DASH_CARDS, d.order);
-    return `<div class="card"><div class="card-head"><h2>Dashboard</h2><button class="btn sm" data-act="cz.reset" data-g="dash">Reset the dashboard</button></div><p class="small muted" style="margin-bottom:12px">Choose what Home shows, and in what order. You can also do this on Home itself: press Customize there.</p>
+    return `<div class="card"><div class="card-head"><h2>Dashboard</h2><button class="btn sm" data-act="cz.reset" data-g="dash">Reset the dashboard</button></div><p class="small muted" style="margin-bottom:12px">Choose what Home shows, and in what order. You can also do this on Home itself: press Edit this page at the bottom of the menu.</p>
     <div class="stack tight">${cards.map(([k, l], i) => `<div class="cz-row">${czMove('dash', k, i, cards.length)}<span class="grow">${l}</span>${czShow('dash', k, !(d.hidden || {})[k])}</div>`).join('')}</div></div>`; },
   lists: () => { const cols = czGet().leadCols || LEAD_COLS.map(c => c[0]), extra = czFields().map(f => [f.id, f.label]);
     return `<div class="card"><div class="card-head"><h2>Pipeline cards</h2></div><p class="small muted" style="margin-bottom:10px">What each card on the Pipeline board shows at a glance. The name is always shown.</p><div id="card-picker">${cardPicker()}</div></div>
@@ -192,7 +193,7 @@ const CZ = {
     return `<div class="card"><div class="card-head"><h2>Project page</h2><button class="btn sm" data-act="cz.reset" data-g="tabs">Reset the tabs</button></div><p class="small muted" style="margin-bottom:12px">The tabs on every project. Rename, reorder or hide them.</p>
     <div class="stack tight">${tabs.map(([k], i) => `<div class="cz-row">${czMove('tabs', k, i, tabs.length)}${czName('tabs', k, (c.labels || {})[k] || '', P_TABS.find(t => t[0] === k)[1])}${czShow('tabs', k, !(c.hidden || {})[k], k === 'overview')}</div>`).join('')}</div></div>`; },
   fields: () => { const fs = czGet().fields || [];
-    return `<div class="card"><div class="card-head"><h2>Your own fields</h2></div><p class="small muted" style="margin-bottom:12px">Add anything you want to track, such as ${kw('"Parking on site" or "Second person needed"', '"Budget", "Company size" or "Start date"')}. Your fields show on the project or contact, and can be used in the Leads table, on Pipeline cards, in forms and in imports.</p>
+    return `<div class="card"><div class="card-head"><h2>Your own fields</h2></div><p class="small muted" style="margin-bottom:12px">Add anything you want to track, such as ${kw('"Parking on site" or "Second person needed"', '"Budget", "Company size" or "Start date"')}. Each one shows in Edit details on every client or contact, and can be used in the Everyone table, on Pipeline cards, in forms and in imports. You can also add one while you are on a client: press Edit this page.</p>
     ${fs.length ? '<div class="cz-frow cz-fhead" aria-hidden="true"><span>Name</span><span>Kind of answer</span><span>Belongs to</span><span></span></div>' : ''}<div class="stack tight" id="cz-fields">${fs.map((f, i) => `<div class="cz-fwrap"><div class="cz-frow"><input class="inp" value="${esc(f.label)}" data-chg="cz.field" data-i="${i}" data-k="label" aria-label="Name"><select class="inp" data-chg="cz.field" data-i="${i}" data-k="type" aria-label="Kind of answer">${opts([['text', 'Short answer'], ['number', 'Number'], ['date', 'Date'], ['select', 'Dropdown'], ['checkbox', 'Yes or no']], f.type)}</select><select class="inp" data-chg="cz.field" data-i="${i}" data-k="on" aria-label="Belongs to">${opts([['project', kw('A project', 'A lead or client')], ['contact', 'A contact']], f.on)}</select><button type="button" class="btn sm ghost" data-act="cz.fieldRm" data-i="${i}" aria-label="Delete the field ${esc(f.label)}">✕</button></div>${f.type === 'select' ? `<input class="inp cz-fopts" value="${esc((f.options || []).join(', '))}" data-chg="cz.field" data-i="${i}" data-k="options" placeholder="The choices, separated by commas" aria-label="Choices for ${esc(f.label)}">` : ''}</div>`).join('') || '<p class="small muted">No fields of your own yet.</p>'}</div>
     <div class="row" style="margin-top:12px"><button class="btn primary" data-act="cz.fieldAdd">Add a field</button></div></div>`; },
   adv: () => { const c = czGet(), pages = navNow().flatMap(s => s[2]);
@@ -272,14 +273,9 @@ CHG['cz.credit'] = on => { S.settings.studio.credit = !!on; commit(); };
 CHG['cz.keys'] = on => { const c = czEdit(); if (on) c.keys = true; else delete c.keys; commit(); };
 CHG['cz.simple'] = on => { czEdit().simple = !!on; commit(); };
 /* The side menu is yours: switch whole sections on or off, and pin any single page (Scheduler, Forms) as its own quick link.
-   "Edit menu" at the foot of the side menu opens this without leaving the page. */
+   "Edit this page" at the foot of the side menu changes the same things where they are. */
 const navPins = () => ((czGet().nav || {}).pins || []).filter(r => ROUTES.includes(r));
 CHG['nav.pin'] = (on, d) => { const g = czGroup('nav'), list = (g.pins || []).filter(r => r !== d.k); if (on) { if (list.length >= 12) return toast('That is the most quick links the menu holds.', 'bad'); list.push(d.k); } g.pins = list; commit(); };
-ACT['nav.edit'] = () => { const secs = navNow(true), hid = (czGet().nav || {}).hidden || {}, pins = navPins();
-  openModal('Edit menu', `<p class="small muted" style="margin-bottom:12px">Tick the sections you want in the side menu. Tick a page to give it its own quick link there. Nothing is removed from Elevate: a page you take off the menu is still found from search.</p>
-    <div class="stack tight nav-ed">${secs.map(([k, l, items]) => `<div class="cz-sec"><label class="check nav-ed-sec"><input type="checkbox" data-chg="cz.show" data-g="nav" data-k="s:${k}" ${!hid['s:' + k] ? 'checked' : ''} ${NAV_LOCK.includes('s:' + k) ? 'disabled' : ''}><span><b>${esc(l)}</b>${NAV_LOCK.includes('s:' + k) ? ' <span class="muted small">always shown</span>' : ''}</span></label>
-      ${items.length > 1 || hid['s:' + k] ? `<div class="nav-ed-pages"><span class="small muted">Quick links:</span>${items.map(([r, pl]) => `<label class="check small"><input type="checkbox" data-chg="nav.pin" data-k="${r}" ${pins.includes(r) ? 'checked' : ''}><span>${esc(pl)}</span></label>`).join('')}</div>` : ''}</div>`).join('')}</div>
-    <div class="modal-foot"><button type="button" class="btn ghost" data-act="go" data-to="customize">More menu options</button><span class="grow"></span><button type="button" class="btn primary" data-act="modal.close">Done</button></div>`, { noFocus: true }); };
 CHG['cz.show'] = (on, d) => { const g = czGroup(d.g); g.hidden = g.hidden || {}; if (on && d.g === 'tabs') g.hidden[d.k] = false; else if (on) delete g.hidden[d.k]; else g.hidden[d.k] = true; commit(); };
 CHG['cz.label'] = (v, d) => { const g = czGroup(d.g); g.labels = g.labels || {}; v = String(v).trim().slice(0, 40); if (v) g.labels[d.k] = v; else delete g.labels[d.k]; commit(); };
 ACT['cz.move'] = d => {
@@ -341,7 +337,7 @@ function czReveal(to) {
 
 /* ---------- Customizing Home on Home itself: move, resize, hide and bring back cards ---------- */
 ACT['cz.open'] = d => { V.cz = d.k; go('customize'); };
-ACT['dash.edit'] = () => { V.dashEdit = !V.dashEdit; render(); };
+ACT['dash.edit'] = () => ACT['pg.go']();
 ACT['dash.mv'] = d => { const g = czGroup('dash'), ids = czOrder(DASH_CARDS, g.order).map(x => x[0]), on = [...document.querySelectorAll('.home .dash [data-dash]')].filter(e => e.offsetParent !== null).map(e => e.dataset.dash), vis = ids.filter(k => on.includes(k)), i = vis.indexOf(d.k), j = i + Number(d.dir);
   if (i < 0 || j < 0 || j >= vis.length) return; const a = ids.indexOf(vis[i]), b = ids.indexOf(vis[j]); ids.splice(b, 0, ids.splice(a, 1)[0]); g.order = ids; commit(); };
 CHG['dash.size'] = (v, d) => { const g = czGroup('dash'); g.size = g.size || {}; if (DASH_SPAN[v] && v !== DASH_SIZE[d.k]) g.size[d.k] = v; else delete g.size[d.k]; commit(); };
@@ -351,7 +347,7 @@ ACT['dash.show'] = d => { const g = czGroup('dash'); if (g.hidden) delete g.hidd
 ACT['dash.reset'] = () => { delete czEdit().dash; commit(); toast('Home is back to how it started.'); };
 // The strip above the cards while customizing, and the small controls put on each card.
 function dashEditBar() { const d = czGet().dash || {}, hid = DASH_CARDS.filter(c => (d.hidden || {})[c[0]]);
-  return `<div class="dash-bar" id="dash-bar"><div><b>Customizing Home</b><span class="small muted"> Drag a panel onto another one to swap them. You can also change its width or hide it.</span></div><div class="row"><button class="btn sm ghost" data-act="dash.reset">Start over</button><button class="btn sm primary" data-act="dash.edit" id="dash-done">Done</button></div>${hid.length ? `<div class="dash-hid"><span class="small muted">Hidden:</span>${hid.map(c => `<button class="btn sm" data-act="dash.show" data-k="${c[0]}">+ ${esc(c[1])}</button>`).join('')}</div>` : ''}</div>`; }
+  return `<div class="dash-bar" id="dash-bar"><div><span class="small muted">Drag a panel onto another one to swap them. You can also change its width or hide it.</span></div>${hid.length ? `<div class="dash-hid"><span class="small muted">Hidden:</span>${hid.map(c => `<button class="btn sm" data-act="dash.show" data-k="${c[0]}">+ ${esc(c[1])}</button>`).join('')}</div>` : ''}</div>`; }
 /* Drag one panel (or one number at the top) onto another and the two change places. The arrows do the same, for a phone or a keyboard. */
 function dashDrag(sel, attr, drop) { let from = null; document.querySelectorAll(sel).forEach(el => { if (el.dataset.drag) return; el.dataset.drag = '1'; el.draggable = true;
   el.addEventListener('dragstart', e => { from = el.dataset[attr]; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', from); el.classList.add('dragging'); }); el.addEventListener('dragend', () => { from = null; document.querySelectorAll('.dragging,.drag-to').forEach(x => x.classList.remove('dragging', 'drag-to')); });
@@ -363,3 +359,66 @@ function dashEditWire() { if (typeof document === 'undefined') return; dashDrag(
   document.querySelectorAll('.home .dash [data-dash]').forEach(el => { if (el.querySelector(':scope > .dash-tools')) return; if (el.tagName === 'A') { el.removeAttribute('href'); el.removeAttribute('data-act'); }   /* while customizing, a card is not a link */ const k = el.dataset.dash, name = (DASH_CARDS.find(c => c[0] === k) || [k, k])[1], sz = (d.size || {})[k] || DASH_SIZE[k] || 'f', t = document.createElement('div'); t.className = 'dash-tools';
     t.innerHTML = `<span class="dash-name">${esc(name)}</span><button type="button" class="btn sm" data-act="dash.mv" data-k="${k}" data-dir="-1" aria-label="Move ${esc(name)} up" title="Move up">&uarr;</button><button type="button" class="btn sm" data-act="dash.mv" data-k="${k}" data-dir="1" aria-label="Move ${esc(name)} down" title="Move down">&darr;</button><select class="dash-size" data-chg="dash.size" data-k="${k}" aria-label="Width of ${esc(name)}">${[['s', 'Narrow'], ['m', 'Half'], ['l', 'Wide'], ['f', 'Full width']].map(o => `<option value="${o[0]}"${o[0] === sz ? ' selected' : ''}>${o[1]}</option>`).join('')}</select><button type="button" class="btn sm" data-act="dash.hide" data-k="${k}">Hide</button>`;
     el.classList.add('dash-editing'); el.insertBefore(t, el.firstChild); }); }
+
+/* ---------- Edit this page ----------
+   One button at the foot of the menu, no others. While it is on, every name that can change is outlined; pressing one opens a small box with its name, hide, move and
+   its original name. What is changed is kept where Customize keeps it (custom.nav, custom.tabs), and headings and buttons in custom.texts: { 'page|Original words': 'New words' }.
+   Words that are data (a client's name, a stage) are not outlined: a stage and an Instagram column have their own window behind the same press. */
+const secHid = k => !!((czGet().nav || {}).hidden || {})['s:' + k] && !NAV_LOCK.includes('s:' + k), pageHid = r => !!((czGet().nav || {}).hidden || {})[r] && !NAV_LOCK.includes(r);
+const edMay = () => typeof ME === 'undefined' || !ME || !ME.user || !HOSTED || ((ME.user.role === 'owner' || ME.user.role === 'manager') && !(ME.user.access && !ME.user.access.pages.includes('setup')));
+const ED_TEXT = 'h1,h2,h3,.btn,.page-head p', ED_SKIP = '.list,.item,.kcard,.kcol,table,[data-nowords],.ed-bar,.dash-bar,.toast,.modal,.subnav,.tabs,.tracker,.pill,.box-list,.box-thread,.wf-list,.cal,#portal-list,.portal';
+const edKey = t => V.route + '|' + t, edNode = el => [...el.childNodes].find(n => n.nodeType === 3 && n.nodeValue.trim());
+const edTextOk = el => !el.closest(ED_SKIP) && !(/^(project|dashboard|call)$/.test(V.route) && el.tagName === 'H1') && !/^(pg|dash)\./.test(el.dataset.act || '');
+function applyTexts(root) {
+  const T = czGet().texts || {}, any = Object.keys(T).some(k => k.startsWith(V.route + '|')); if (!root || !any) return;
+  root.querySelectorAll(ED_TEXT).forEach(el => { if (!edTextOk(el)) return; const n = edNode(el), w = n && n.nodeValue.trim(), to = w && T[edKey(w)]; if (!to) return; n.nodeValue = n.nodeValue.replace(w, () => to); el.dataset.was = w; el.dataset.nowords = ''; });
+}
+const edBar = () => (V.editPage ? `<div class="banner ed-bar" id="ed-bar"><span><b>Editing.</b> Press anything outlined to rename, hide or move it.</span>${V.route === 'project' ? '<button class="btn sm" data-act="pg.field">+ Add a field</button>' : ''}<button class="btn sm ghost" data-act="pg.reset">Back to default</button><button class="btn sm primary" data-act="pg.go">Done</button></div>` : '');
+ACT['pg.go'] = () => { if (!edMay()) return toast('Ask the account owner to change this.', 'bad'); edClose(); if ($('#modal-root.open')) closeModal(); V.editPage = !V.editPage; V.dashEdit = V.editPage; if (V.editPage && /^(form-edit|proposal-edit|workflow-edit|doc-design|post-edit|gallery-design)$/.test(V.route)) { V.editPage = V.dashEdit = false; return toast('This is already an editor. Open another page to change its names.'); } render(); };
+function edMark() {
+  document.querySelectorAll('#nav a[data-sec]').forEach(e => e.classList.add('ed-t')); const c = document.getElementById('content'); if (!c) return;
+  c.querySelectorAll('.subnav a[data-to], .tabs[role="tablist"] button[data-act="tab"]').forEach(e => { if (V.route !== 'setup-home' && !e.closest('.crumb')) e.classList.add('ed-t'); });
+  c.querySelectorAll('.kcol-name,.ig-name').forEach(e => e.classList.add('ed-g'));   // a column's name opens its own window, editing or not
+  c.querySelectorAll(ED_TEXT).forEach(e => { if (edTextOk(e) && edNode(e) && !e.querySelector('input')) e.classList.add('ed-t'); });
+}
+const edClose = () => { const p = document.getElementById('ed-pop'); if (p) p.remove(); };
+// What was pressed: { g, k, std, now, list } where list is its row, for moving.
+function edWhat(el) {
+  if (el.matches('#nav a')) { const k = el.dataset.sec, all = navNow(true); return { g: 'nav', k: 's:' + k, std: (NAV.find(s => s[0] === k) || [])[1], now: all.find(s => s[0] === k)[1], ids: all.map(s => s[0]), id: k, off: secHid(k), lock: NAV_LOCK.includes('s:' + k), to: el.dataset.to, up: 'Move up', down: 'Move down' }; }
+  if (el.closest('.subnav')) { const r = el.dataset.to, sec = navNow(true).find(s => s[2].some(x => x[0] === r)); if (!sec) return null; return { g: 'page', k: r, std: NAV.flatMap(s => s[2]).find(x => x[0] === r)[1], now: sec[2].find(x => x[0] === r)[1], ids: sec[2].map(x => x[0]), id: r, off: pageHid(r), lock: NAV_LOCK.includes(r), to: r, pin: !NAV_LOCK.includes(r) || r === 'studio-settings' }; }
+  if (el.closest('.tabs')) { const k = el.dataset.tab, all = tabsNow(true); return { g: 'tabs', k, std: (P_TABS.find(t => t[0] === k) || [])[1], now: (all.find(t => t[0] === k) || [])[1], ids: all.map(t => t[0]), id: k, off: tabHid(k), lock: k === 'overview', tab: k }; }
+  const n = edNode(el); return n ? { g: 'text', k: el.dataset.was || n.nodeValue.trim(), std: el.dataset.was || n.nodeValue.trim(), now: n.nodeValue.trim() } : null;
+}
+let ED = null;
+function edOpen(el) {
+  edClose(); const w = ED = edWhat(el); if (!w || !w.now) return; const i = w.ids ? w.ids.indexOf(w.id) : -1, p = document.createElement('div'); p.id = 'ed-pop'; p.className = 'ed-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Change ' + w.now);
+  p.innerHTML = `<form data-form="pg.save"><label class="field"><span>Name</span><input class="inp" name="name" id="ed-name" maxlength="${w.g === 'text' ? 160 : 40}" value="${esc(w.now)}" autocomplete="off"></label>
+    ${w.ids ? `<div class="row ed-row"><button type="button" class="btn sm" data-act="pg.mv" data-by="-1" ${i > 0 ? '' : 'disabled'}>${w.up || '‹ Left'}</button><button type="button" class="btn sm" data-act="pg.mv" data-by="1" ${i < w.ids.length - 1 ? '' : 'disabled'}>${w.down || 'Right ›'}</button>${w.lock ? '' : `<button type="button" class="btn sm" data-act="pg.hide">${w.off ? 'Show' : 'Hide'}</button>`}</div>` : ''}
+    ${w.pin && !simpleOn() ? `<label class="check small"><input type="checkbox" data-chg="pg.pin" ${navPins().includes(w.k) ? 'checked' : ''}><span>Also show it in the side menu</span></label>` : ''}
+    <div class="row between ed-row">${w.std && w.std !== w.now ? '<button type="button" class="linkbtn small" data-act="pg.std">Use the original name</button>' : w.to || w.tab ? '<button type="button" class="linkbtn small" data-act="pg.open">Open this page</button>' : '<span></span>'}<button class="btn sm primary">Save</button></div></form>`;
+  document.body.appendChild(p); const r = el.getBoundingClientRect(), W = p.offsetWidth, H = p.offsetHeight; if (innerWidth > 700) { p.style.left = Math.max(8, Math.min(r.left, innerWidth - W - 8)) + 'px'; p.style.top = (r.bottom + 8 + H > innerHeight ? Math.max(8, r.top - H - 8) : r.bottom + 8) + 'px'; }
+  const n = document.getElementById('ed-name'); if (n) { n.focus({ preventScroll: true }); n.select(); }
+}
+function edName(v) { const w = ED; if (!w) return; v = String(v || '').trim(); if (v === w.std) v = ''; if (w.g === 'text') { const T = czGroup('texts'), k = edKey(w.k); if (v) T[k] = v.slice(0, 160); else delete T[k]; } else { const g = czGroup(w.g === 'tabs' ? 'tabs' : 'nav'); g.labels = g.labels || {}; if (v) g.labels[w.k] = v.slice(0, 40); else delete g.labels[w.k]; } }
+FORM['pg.save'] = v => { edName(v.name); edClose(); commit(); };
+ACT['pg.std'] = () => { edName(''); edClose(); commit(); };
+ACT['pg.open'] = () => { const w = ED; edClose(); if (w && w.tab) { V.tab = w.tab; render(); } else if (w) go(w.to); };
+ACT['pg.hide'] = () => { const w = ED; if (!w || w.lock) return; const g = czGroup(w.g === 'tabs' ? 'tabs' : 'nav'); g.hidden = g.hidden || {}; if (w.off) { if (w.g === 'tabs') g.hidden[w.k] = false; else delete g.hidden[w.k]; } else g.hidden[w.k] = true; edClose(); commit(); };
+CHG['pg.pin'] = on => { if (ED) CHG['nav.pin'](on, { k: ED.k }); };
+ACT['pg.mv'] = d => { const w = ED; if (!w) return; const ids = w.ids.slice(), i = ids.indexOf(w.id), j = i + Number(d.by); if (i < 0 || j < 0 || j >= ids.length) return; ids.splice(j, 0, ids.splice(i, 1)[0]); if (w.g === 'page') { const n = czGroup('nav'); n.pages = (n.pages || []).filter(r => !ids.includes(r)).concat(ids); } else czGroup(w.g === 'tabs' ? 'tabs' : 'nav').order = ids; commit();
+  const at = w.g === 'nav' ? `#nav a[data-sec="${w.id}"]` : w.g === 'page' ? `.subnav a[data-to="${w.id}"]` : `.tabs button[data-tab="${w.id}"]`, e = document.querySelector(at); if (e) edOpen(e); };
+/* Back to default, for the page being edited: its headings and buttons, its row of tabs, and on Home its panels. The side menu itself goes back too. */
+ACT['pg.reset'] = () => {
+  const was = clone(czGet()), c = czEdit(), sec = NAV.find(g => g[2].some(x => x[0] === V.route)), n = c.nav || {}; edClose();
+  Object.keys(c.texts || {}).forEach(k => { if (k.startsWith(V.route + '|')) delete c.texts[k]; }); if (V.route === 'project') delete c.tabs; if (V.route === 'dashboard') delete c.dash;
+  if (sec) sec[2].forEach(([r]) => { if (n.labels) delete n.labels[r]; if (n.hidden) delete n.hidden[r]; }); if (n.pages && sec) n.pages = n.pages.filter(r => !sec[2].some(x => x[0] === r)); delete n.order; ['labels', 'hidden'].forEach(g => { if (n[g]) Object.keys(n[g]).forEach(k => { if (k.startsWith('s:')) delete n[g][k]; }); });
+  commit(); if (JSON.stringify(was) === JSON.stringify(czGet())) return toast('This page is already the way it came.'); toastUndo('This page and the menu are back to default.', () => { S.settings.custom = was; commit(); });
+};
+/* A field of your own, added from the client it shows on. */
+ACT['pg.field'] = () => { edClose(); openModal('Add a field', `<form data-form="pg.field"><p class="small muted" style="margin-bottom:10px">A field is one more thing to keep about every client, like ${kw('"Parking on site" or "Second person needed"', '"Budget" or "Company size"')}. It shows in Edit details on each client, and you can ask for it in a form.</p><div class="fgrid">${fld('Name', 'label', '', { req: 1, attrs: 'maxlength="40"' })}${sel('Kind of answer', 'type', [['text', 'Short answer'], ['number', 'Number'], ['date', 'Date'], ['select', 'Dropdown'], ['checkbox', 'Yes or no']], 'text', { attrs: 'data-chg="pg.ftype"' })}<div class="full" id="ed-opts" hidden>${fld('Choices, with a comma between them', 'options', '')}</div></div>${foot('Add the field')}</form>`); };
+CHG['pg.ftype'] = v => { const e = document.getElementById('ed-opts'); if (e) e.hidden = v !== 'select'; };
+FORM['pg.field'] = v => { const c = czEdit(), n = String(v.label || '').trim().slice(0, 40), o = String(v.options || '').split(',').map(x => x.trim()).filter(Boolean); if (!n) return toast('Give it a name.', 'bad'); if (v.type === 'select' && o.length < 2) return toast('Type at least two choices.', 'bad'); c.fields = c.fields || []; if (c.fields.length >= 30) return toast('That is the most fields you can add.', 'bad'); if (c.fields.some(f => f.label.toLowerCase() === n.toLowerCase())) return toast('You already have a field with that name.', 'bad');
+  c.fields.push({ id: 'cf_' + uid('').replace(/\W/g, ''), label: n, type: v.type, on: 'project', options: o }); closeModal(); commit(); if (V.route === 'project' && V.id && typeof ACT['proj.edit'] === 'function') ACT['proj.edit']({ id: V.id }); toast(`${n} is on every client now`); };
+// While editing, a press on something outlined opens its box instead of doing what it does.
+if (typeof document !== 'undefined') { document.addEventListener('click', e => { if (!V.editPage) return; if (e.target.closest('#ed-pop')) return; const t = e.target.closest('.ed-t'); if (!t) return edClose(); e.preventDefault(); e.stopPropagation(); edOpen(t); }, true);
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !V.editPage) return; if (document.getElementById('ed-pop')) edClose(); else if (!$('#modal-root.open')) ACT['pg.go'](); }); }

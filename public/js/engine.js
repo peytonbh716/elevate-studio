@@ -56,7 +56,7 @@ function fieldMap(p, extra) {
     'package.name': pk ? pk.name : 'your package', 'package.price': pk ? pkgMoney(pk) : '', 'package.details': (pk ? pkgWords(pk) : '') + (extra && extra.__invs && addedWords(invs) ? (pk && pk.desc ? (/\n- /.test(pkgWords(pk)) ? '\n- Also included: ' : '. Also included: ') : '') + addedWords(invs) : ''), 'package.addons': addedWords(invs) || 'none', 'invoice.items': invs.flatMap(i => i.items || []).filter(x => x.desc && !x.planAdj).map(x => `${x.desc}${x.qty !== 1 ? ' × ' + x.qty : ''}`).join('\n- '),
     'invoice.total': money(tot.total), 'invoice.balance': money(tot.balance), 'invoice.nextDue': next ? fmtD(next.due) : 'no payments due', 'invoice.nextAmount': next ? money(next.amount) : money(0),
     'payment.schedule': invs.flatMap(i => i.schedule).map(x => `${x.label}: ${money(x.amount)} due ${fmtD(x.due)}`).concat(invs.filter(i => i.monthly).map(i => `After that: ${money(i.monthly)} every month, month to month`)).join('\n') || 'See invoice',
-    'portal.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : '[your client portal link]', 'portal.password': p.portalPw || '', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'sample.work': sampleWork(), 'today': fmtD(today()), 'file.words': 'Open your page', 'file.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''
+    'portal.link': portalUrl(p) || '[your client portal link]', 'portal.password': p.portalPw || '', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'sample.work': sampleWork(), 'today': fmtD(today()), 'file.words': 'Open your page', 'file.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''
   }, extra || {});
 }
 // One sentence for a first reply: whether the date they asked about is free. It checks the events already booked.
@@ -71,6 +71,17 @@ function fillLines(v, at, s) { if (typeof v !== 'string' || !v.includes('\n')) r
 // A name that ends in a period (Co., Inc.) at the end of a sentence does not get a second one.
 const noDot = (v, i, s) => (typeof v === 'string' && /\.$/.test(v) && s[i] === '.' && s[i + 1] !== '.' ? v.slice(0, -1) : v);
 function fill(text, p, extra) { const m = fieldMap(p, extra); return String(text || '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (x, k, at, all) => { if (k in m) return fillLines(noDot(m[k], at + x.length, all), at, all); const v = /^(payment|retainer|event)\./.test(k) ? dynField(k, p, m.__invs || S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft')) : null; return v == null ? x : v; }); }
+
+/* ---------- a client's portal link ----------
+   portalToken is the key and always works. slugs holds the readable endings on top of it, newest first: { s: 'ava-and-ryan-k7x2m9', c: 1 }. c says it carries
+   a code nobody can guess. An ending without a code is only allowed while the page has a password, because names are easy to guess and the page holds
+   contracts, addresses and payments. Older endings keep opening the page, so a link already sent never breaks. The server looks them up (portalBySlug in worker.js). */
+const portalEnd = p => (p && ((p.slugs || [])[0] || {}).s) || (p && p.portalToken) || '';
+const portalUrl = p => (typeof PORTAL_BASE === 'string' && p && p.portalToken ? PORTAL_BASE + '/p/' + portalEnd(p) : '');
+const slugName = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
+const slugFor = p => { const c = contactOf(p) || {}; return slugName(c.partnerName ? first(c.name) + ' and ' + first(c.partnerName) : c.name || p.name) || 'client'; };
+const slugCode = () => { const n = crypto.getRandomValues(new Uint32Array(6)); return Array.from(n, v => 'abcdefghjkmnpqrstuvwxyz23456789'[v % 31]).join(''); };
+function setPortalName(p, name, coded) { const n = slugName(name); if (!n) { p.slugs = []; return ''; } const bare = !!p.portalPw && !coded, s = bare ? n : n + '-' + slugCode(); p.slugs = [bare ? { s } : { s, c: 1 }].concat((p.slugs || []).filter(y => y.s !== s)).slice(0, 6); return s; }
 
 /* ---------- leads + stages ---------- */
 function upsertContact(d) {
@@ -152,6 +163,7 @@ function createLead(d, opt = {}) {
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
     firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
   };
+  if (p.portalToken) setPortalName(p, slugFor(p));
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
   if (opt.pipe) pipeStart(p, opt.pipe);   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
   // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
@@ -988,7 +1000,7 @@ function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
   // Anything still waiting to fill in (a button added in the Send window, a signature) fills in here, so a button always leaves with a real address.
-  if (/\{\{/.test(m.body + m.subject)) { const x = Object.assign({}, m.link ? { 'portal.link': m.link } : {}, docFields(m.file, m.link || (typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''))); m = Object.assign({}, m, { body: fill(m.body, p, x), subject: fill(m.subject, p, x) }); }
+  if (/\{\{/.test(m.body + m.subject)) { const x = Object.assign({}, m.link ? { 'portal.link': m.link } : {}, docFields(m.file, m.link || portalUrl(p))); m = Object.assign({}, m, { body: fill(m.body, p, x), subject: fill(m.subject, p, x) }); }
   const msg = { id: uid('m'), projectId: p.id, dir: 'out', to: m.to || c.email, subject: m.subject, body: mailBtns(m.body), ts: opt.ts || nowISO(), auto: !!opt.auto, status: opt.hold || (opt.ask && mode !== 'log' && autoLevel() === 'ask') ? 'queued' : mode === 'live' ? 'sending' : gmail ? (opt.auto ? 'queued' : 'sending') : 'logged', read: true };
   if (opt.auto && !opt.quiet && !opt.ts) (autoLog(p, `${msg.status === 'queued' ? 'Got an email ready:' : msg.status === 'logged' ? 'Wrote, but could not send because your email is not connected:' : 'Emailed'} "${m.subject}"`, opt.why || 'An automatic email', 'send') || {}).mid = msg.id;
   S.messages.push(msg);
@@ -1400,13 +1412,17 @@ const igKey = v => String(v || '').trim().toLowerCase().replace(/^https?:\/\/(ww
    message copies it forward so trimming old messages never loses it. With none set: linked to a client is "Moved to pipeline",
    answered is "In conversation", otherwise "New message". */
 const IG_STAGES = [['new', 'New message'], ['talk', 'In conversation'], ['follow', 'Follow up'], ['qual', 'Qualified'], ['moved', 'Moved to pipeline'], ['no', 'Not a fit']];
+/* The studio's own columns: settings.igCols = [{ id, name, off }], in their order. The six above keep their ids, because "moved" and "follow" mean something;
+   they can be renamed and hidden, never removed. A chat in a column that was removed goes back to where it would stand by itself (see igState). */
+function igCols() { const own = Array.isArray(S.settings.igCols) ? S.settings.igCols.filter(x => x && x.id) : [], l = own.map(x => ({ id: x.id, name: x.name || (IG_STAGES.find(s => s[0] === x.id) || [])[1] || 'Column', off: !!x.off && x.id !== 'new', own: !IG_STAGES.some(s => s[0] === x.id) })); IG_STAGES.forEach(s => { if (!l.some(x => x.id === s[0])) l.push({ id: s[0], name: s[1], off: false, own: false }); }); return l; }
+const igHas = id => IG_STAGES.some(s => s[0] === id) || (S.settings.igCols || []).some(x => x.id === id);
 function igState(sub) {
   const ts = (S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
-  const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && IG_STAGES.some(s => s[0] === best.igStage);
+  const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && igHas(best.igStage);
   return { stage: set ? best.igStage : linked ? 'moved' : ts.some(t => t.dir === 'out') ? 'talk' : 'new', follow: set ? best.igFollow || '' : '', last, linked, set: !!set, n: ts.length };
 }
 function setIgStage(sub, stage, follow) {
-  const st = igState(sub); if (!st.last || !IG_STAGES.some(s => s[0] === stage)) return false;
+  const st = igState(sub); if (!st.last || !igHas(stage)) return false;
   st.last.igStage = stage; st.last.igFollow = /^\d{4}-\d{2}-\d{2}$/.test(follow || '') ? follow : ''; st.last.igAt = nowISO(); return true;
 }
 const igCarry = (t, st, stage) => { if (st.set || stage) { t.igStage = stage || st.stage; t.igFollow = stage ? '' : st.follow; t.igAt = nowISO(); } return t; };
@@ -1439,6 +1455,7 @@ function tick(force) {
   let changed = false; const td = today();
   if (ensureStages()) changed = true;
   if (ensureTypes()) changed = true;
+  if (S.projects.some(p => p.status === 'active' && p.portalToken && !p.slugs)) { S.projects.forEach(p => { if (p.status === 'active' && p.portalToken && !p.slugs) setPortalName(p, slugFor(p), true); }); changed = true; }   // everyone's link gets their names; the plain one keeps working
   if (!(S.settings.mails || {}).v) { mailCfg(); changed = true; }
   if (apptsEnded()) changed = true;
   if (groupCalls()) changed = true;

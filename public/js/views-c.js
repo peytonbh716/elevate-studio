@@ -418,6 +418,7 @@ VIEWS['studio-settings'] = () => {
       <form data-form="set.pay" class="stack">${fld('Default payment link', 'link', s.payments.link, { attrs: 'placeholder="https://"', help: 'Shown to clients as a Pay button on every invoice without its own link.' })}<div><button class="btn">Save payment link</button></div></form></div>`}
     <!--s:payments-->${lateFeeCard()}
     <!--s:email--><div class="card" id="set-sig"><div class="card-head"><h2>Email signature</h2></div><form data-form="set.sig" class="stack">${sigFields('sig')}<div><button class="btn primary">Save signature</button></div></form></div>
+    <!--s:email--><div class="card" id="set-way"><div class="card-head"><h2>How you message clients</h2></div><p class="small muted" style="margin-bottom:10px">Your usual way comes first on every client, and "Write reply" and "Follow up" open it. Someone you cannot reach that way gets email. You can pick another way for one client on their page.</p><label class="field" style="max-width:340px"><span>My usual way</span><select data-chg="set.way" id="set-msgway">${opts(MSG_WAYS, S.settings.msgWay || 'email')}</select></label></div>
     <!--s:email--><div class="card" id="set-track"><div class="card-head"><h2>Did they get it?</h2></div><p class="small muted" style="margin-bottom:10px">Every sent email shows Sent, then Delivered once it has arrived. If it comes back, you get a task.</p><label class="check"><input type="checkbox" data-chg="mail.track" ${s.email.track ? 'checked' : ''}><span><b>Also show when a client opens an email</b><br><span class="small muted">This adds an invisible picture from your own Elevate to each email. It is a good sign, not proof: Apple Mail loads pictures by itself, and some people block them.</span></span></label></div>
     <!--s:studio-->${listsCard()}
     <!--s:team-->${crewCard()}
@@ -450,9 +451,25 @@ FORM['set.stages'] = (v, f) => { stgRead(); if (f && f.id === 'stg-form') closeM
 // kind (lead, booked, finished), so a lead stage never lands among the booked ones. A stage you added goes anywhere after the first.
 function stgCanMove(i, by) { const st = S.settings.stages, j = i + Number(by), a = st[i], b = st[j]; if (!a || !b || i < 1 || j < 1) return false; if (a.custom || b.custom) return true; return a.kind === b.kind && !STAGE_LOCK[a.id] && !STAGE_LOCK[b.id]; }
 ACT['stg.add'] = d => { stgRead(); if (S.settings.stages.length >= 16) return toast('That is the maximum number of stages. Remove one first.', 'bad'); const bk = S.settings.stages.findIndex(x => x.id === 'booked'), want = d && d.at != null && d.at !== '' ? Math.max(1, Math.min(Number(d.at), S.settings.stages.length)) : (bk < 0 ? S.settings.stages.length : bk); S.settings.stages.splice(want, 0, { id: uid('st'), name: 'New stage', kind: 'lead', custom: true }); stgKinds(); commit(); if (d && d.open) ACT['pipe.stages']({ focus: want }); else stgAgain(want); };
-ACT['stg.rm'] = d => { stgRead(); const i = Number(d.i), x = S.settings.stages[i]; if (!x || !x.custom) return; stgVacate(i); S.settings.stages.splice(i, 1); stgKinds(); toast('Stage removed'); commit(); stgAgain(); };
+/* Everything about where people stand, so any change to the stages can be undone in one press. */
+const stgSnap = () => ({ st: clone(S.settings.stages), pl: clone(S.settings.pipelines || []), pipe: S.settings.meta.pipe, home: S.settings.meta.homePipe, at: Object.fromEntries(S.projects.map(p => [p.id, p.stage])) });
+function stgBack(k) { S.settings.stages = clone(k.st); S.settings.pipelines = clone(k.pl); S.settings.meta.pipe = k.pipe; if (k.home === undefined) delete S.settings.meta.homePipe; else S.settings.meta.homePipe = k.home; S.projects.forEach(p => { if (k.at[p.id] && S.settings.stages.some(x => x.id === k.at[p.id])) p.stage = k.at[p.id]; }); }
+const stgUndo = (k, text) => toastUndo(text, () => { stgBack(k); if (document.getElementById('stg-form')) closeModal(); commit(); toast('Everyone is back where they were'); });
+const manyPeople = n => (n === 1 ? '1 person is' : n + ' people are');
+/* A stage goes away (switched off or deleted). With people in it, ask where they go first; the stage before it is only the suggestion. */
+function stgLeave(i, how) {
+  const x = S.settings.stages[i], here = S.projects.filter(p => p.stage === x.id); if (!here.length) return stgGo(i, how, '');
+  const to = S.settings.stages.filter(y => y.id !== x.id && !y.off && (y.only || '') === (x.only || '')); let j = i - 1; while (j > 0 && (S.settings.stages[j].off || (S.settings.stages[j].only || '') !== (x.only || ''))) j--;
+  openModal(`Where should they go?`, `<form data-form="stg.leave"><input type="hidden" name="id" value="${esc(x.id)}"><input type="hidden" name="how" value="${how}"><p style="margin-bottom:12px">${manyPeople(here.length)} in <b>${esc(x.name)}</b>.</p>${sel('Move them to', 'to', to.map(y => [y.id, y.name]), (S.settings.stages[Math.max(0, j)] || {}).id)}<p class="small muted" style="margin-top:8px">Nothing is sent to them and no workflow starts.</p><div class="modal-foot"><button type="button" class="btn" data-act="pipe.stages">Keep the stage</button><button class="btn primary">${how === 'rm' ? 'Move them and delete the stage' : 'Move them and switch it off'}</button></div></form>`);
+}
+function stgGo(i, how, to) {
+  const k = stgSnap(), x = S.settings.stages[i], n = S.projects.filter(p => p.stage === x.id).length; if (to) S.projects.forEach(p => { if (p.stage === x.id) p.stage = to; });
+  if (how === 'rm') { S.settings.stages.splice(i, 1); stgKinds(); } else x.off = true; commit(); if (document.getElementById('stg-form')) stgAgain(); else ACT['pipe.stages']({}); stgUndo(k, `${x.name} is ${how === 'rm' ? 'deleted' : 'off'}.${n ? ` ${n === 1 ? '1 person' : n + ' people'} moved.` : ''}`);
+}
+FORM['stg.leave'] = v => { const i = S.settings.stages.findIndex(x => x.id === v.id); if (i > 0 && S.settings.stages.some(y => y.id === v.to)) stgGo(i, v.how, v.to); };
+ACT['stg.rm'] = d => { stgRead(); const i = Number(d.i), x = S.settings.stages[i]; if (!x || !x.custom) return; stgLeave(i, 'rm'); };
 ACT['stg.move'] = d => { stgRead(); const i = Number(d.i), j = i + Number(d.by), st = S.settings.stages; if (!stgCanMove(i, d.by)) return; [st[i], st[j]] = [st[j], st[i]]; stgKinds(); commit(); stgAgain(); };
-CHG['stg.on'] = (v, d) => { stgRead(); const i = Number(d.i), x = S.settings.stages[i]; if (!x || x.custom || STAGE_LOCK[x.id]) return; x.off = !v; if (x.off) stgVacate(i); commit(); stgAgain(); };
+CHG['stg.on'] = (v, d) => { stgRead(); const i = Number(d.i), x = S.settings.stages[i]; if (!x || x.custom || STAGE_LOCK[x.id]) return; if (!v) return stgLeave(i, 'off'); x.off = false; commit(); stgAgain(); };
 ACT['set.email'] = d => { S.settings.email.mode = d.mode; toast(d.mode === 'gmail' ? 'Gmail sending is on. Your first send asks for permission.' : 'Back to logging only'); commit(); };
 FORM['set.sig'] = v => { S.settings.email.signature = sigSave(v); toast('Signature saved'); commit(); };
 // Before it is due, then as many as three times once it is late, then a task to call. An account from before this keeps its one email until it is changed here.

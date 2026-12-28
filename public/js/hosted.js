@@ -412,7 +412,7 @@ FORM['h.paypal'] = v => { const b = { paypal_sandbox: !!v.paypal_sandbox }; if (
 FORM['h.square'] = v => { const b = { square_sandbox: !!v.square_sandbox }; if (v.square_token) b.square_token = v.square_token; if (v.square_location) b.square_location = v.square_location; hostedCall(() => api('POST', '/api/secrets', b), 'Square settings saved'); };
 FORM['h.cal'] = v => { if (!v.ics_in) return toast('Paste your calendar address first.', 'bad'); hostedCall(() => api('POST', '/api/secrets', { ics_in: v.ics_in }), 'Calendar connected').then(() => flush()); };
 /* ---------- team logins and roles ---------- */
-const ROLE_PAGES = () => NAV.filter(g => g[0] !== 'tools').map(g => [g[0], g[0] === 'setup' ? 'Tools and Setup' : g[1]]);
+const ROLE_PAGES = () => NAV.filter(g => g[0] !== 'tools' && g[0] !== 'clients').map(g => [g[0], g[0] === 'setup' ? 'Tools and Setup' : g[0] === 'pipeline' ? 'Pipeline and Clients' : g[1]]);
 // A third entry marks a sales role: it starts on "only their own leads", with every extra switched on.
 const ROLE_PRESETS = [['Assistant', ['home', 'pipeline', 'calendar', 'messages', 'hub']], ['Closer', ['home', 'pipeline', 'calendar', 'messages', 'money', 'hub'], 'own'], ['Setter', ['home', 'pipeline', 'messages', 'hub'], 'own']];
 // Which leads a role sees, and the three extras that go with "only their own". Each extra is on unless the owner unticks it. The server enforces all of it (seeFor in src/ctx-extra.js).

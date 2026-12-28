@@ -24,7 +24,9 @@ const icon = k => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" s
 /* Six places. Each one lists the screens inside it, shown as tabs across the top of the page. */
 const NAV = [
   ['home', 'Home', [['dashboard', 'Dashboard'], ['tasks', 'Tasks']]],
-  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['projects', 'Projects'], ['progress', 'Progress'], ['leads', 'Leads'], ['calls', 'Calls'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Client portal']]],
+  ['pipeline', 'Pipeline', [['pipeline', 'Pipeline'], ['calls', 'Calls']]],
+  // Pipeline is winning the client. Clients is everything about them after that.
+  ['clients', 'Clients', [['leads', 'Everyone'], ['projects', 'Booked'], ['progress', 'Progress'], ['contacts', 'Contacts'], ['documents', 'Documents'], ['client-view', 'Portals']]],
   ['calendar', 'Calendar', [['calendar', 'Calendar']]],
   ['messages', 'Messages', [['inbox', 'Emails']]],
   // The section is called Numbers: it opens on the rates and ad costs an owner checks most, with the money pages beside them. Its key stays 'money' (roles and saved menus use it).
@@ -35,22 +37,21 @@ const NAV = [
 ];
 if (HOSTED) NAV[NAV.length - 1][2].push(['status', 'Status']);   // version, what is working, backups: only where there is a server
 const ROUTES = NAV.flatMap(g => g[2].map(x => x[0])).concat(['project', 'call', 'form-edit', 'proposal-edit', 'workflow-edit', 'autolog', 'gallery-design', 'post-edit', 'doc-design', 'maker']);
-const sectionOf = r => r === 'gallery-design' || r === 'post-edit' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' || r === 'call' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' || r === 'doc-design' || r === 'maker' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
+const sectionOf = r => r === 'gallery-design' || r === 'post-edit' ? NAV.find(g => g[0] === 'delivery') || NAV[0] : r === 'project' ? (V.id && proj(V.id) && proj(V.id).bookedAt ? NAV.find(g => g[0] === 'clients') : NAV[1]) : r === 'call' || r === 'proposal-edit' ? NAV[1] : r === 'form-edit' || r === 'workflow-edit' || r === 'autolog' || r === 'doc-design' || r === 'maker' ? NAV.find(g => g[0] === 'tools') : NAV.find(g => g[2].some(x => x[0] === r)) || NAV[0];
 /* Pages that belong together share one tab, and a row of views under it moves between them. Every page keeps its own address, its own name in
    Customize and everything it could do. [the tab's name, the pages in it, what each view is called unless the owner renamed the page] */
 const SUB_GROUPS = {
-  pipeline: { l: 'Clients', of: ['leads', 'projects', 'progress', 'contacts', 'client-view'], say: () => ({ projects: kw('Booked', 'Current clients'), 'client-view': 'Portals' }) },
   money: { l: 'Overview', of: ['numbers', 'reports'], say: () => ({ numbers: 'Sales and ads', reports: 'Year by year' }) }
 };
 // The tabs of a section, with grouped pages as one: { r: where it goes, l, on, n }.
 function subTabs(sec, items, counts) {
-  const g = SUB_GROUPS[sec], mine = g ? g.of.map(r => items.find(x => x[0] === r)).filter(Boolean) : [], lead = mine.length && items.find(x => g.of.includes(x[0]))[0], out = []; if (mine.length < 2) return items.map(([r, l]) => ({ r, l, on: V.route === r, n: counts[r] || 0 }));
+  const g = SUB_GROUPS[sec], mine = g ? g.of.map(r => items.find(x => x[0] === r)).filter(Boolean) : [], lead = mine.length && items.find(x => g.of.includes(x[0]))[0], out = []; if (mine.length < 2 || V.editPage) return items.map(([r, l]) => ({ r, l, on: V.route === r, n: counts[r] || 0 }));
   items.forEach(([r, l]) => { if (!g.of.includes(r)) return out.push({ r, l, on: V.route === r, n: counts[r] || 0 }); if (r !== lead) return; const last = (V.subLast || {})[sec]; out.push({ r: mine.some(x => x[0] === last) ? last : mine[0][0], l: g.l, on: mine.some(x => x[0] === V.route), n: mine.reduce((t, x) => t + (counts[x[0]] || 0), 0), group: true }); }); return out;
 }
 function subViews(sec, items) {
-  const g = SUB_GROUPS[sec]; if (!g || !g.of.includes(V.route) || (V.route === 'client-view' && V.portalProject && proj(V.portalProject))) return ''; const mine = g.of.map(r => items.find(x => x[0] === r)).filter(Boolean); if (mine.length < 2) return ''; (V.subLast = V.subLast || {})[sec] = V.route;
+  const g = SUB_GROUPS[sec]; if (!g || V.editPage || !g.of.includes(V.route) || (V.route === 'client-view' && V.portalProject && proj(V.portalProject))) return ''; const mine = g.of.map(r => items.find(x => x[0] === r)).filter(Boolean); if (mine.length < 2) return ''; (V.subLast = V.subLast || {})[sec] = V.route;
   const own = r => ((((S.settings.custom || {}).nav || {}).labels || {})[r]), say = g.say(), one = (r, l, on, act) => `<button type="button" class="${on ? 'on' : ''}" ${on ? 'aria-current="page"' : ''} ${act || `data-act="go" data-to="${r}"`}>${esc(l)}</button>`;
-  return `<div class="subviews" role="group" aria-label="${esc(g.l)}">${mine.map(([r, l]) => (r === 'leads' ? one(r, own(r) || 'Everyone', V.route === r && !['leads'].includes(V.lf.show), 'data-act="cl.view" data-v="all"') + (own(r) ? '' : one(r, 'Leads', V.route === r && V.lf.show === 'leads', 'data-act="cl.view" data-v="leads"')) : one(r, own(r) || say[r] || l, V.route === r))).join('')}</div>`;
+  return `<div class="subviews" role="group" aria-label="${esc(g.l)}">${mine.map(([r, l]) => one(r, own(r) || say[r] || l, V.route === r)).join('')}</div>`;
 }
 ACT['cl.view'] = d => { V.lf = Object.assign(V.lf, { show: d.v === 'leads' ? 'leads' : 'all', view: '', n: LEAD_PAGE }); if (V.route === 'leads') render(); else go('leads'); };
 const TAB_ALIAS = { payments: 'files', activity: 'tasks' };
@@ -227,15 +228,16 @@ function navCounts() {
 // The logo is type, not a picture, so each theme can draw it its own way.
 const ELEVATE_LOGO = '<div class="logo" role="img" aria-label="Elevate, by Peyton Helm"><span class="logo-word" aria-hidden="true">Elevate</span><span class="logo-by" aria-hidden="true">by Peyton Helm</span></div>';
 /* ---------- phones ----------
-   A phone shows four sections in the bottom bar and a "More" button for the rest. These pieces are hidden on a computer
+   A phone shows five sections in the bottom bar and a "More" button for the rest. These pieces are hidden on a computer
    (the "phone" block at the end of app.css), so the desktop layout does not change. */
+ICON.clients = '<circle cx="12" cy="8.2" r="3.9"/><path d="M4.5 20c.8-4 3.700-6.200 7.500-6.200s6.700 2.200 7.500 6.200"/>';
 ICON.more = '<circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/>';
 function navMore(list, sec, counts) {
-  const rest = list.slice(4); if (!rest.length) return ''; const here = rest.some(s => s[0] === sec[0]), n = rest.reduce((t, s) => t + s[2].reduce((u, x) => u + (counts[x[0]] || 0), 0), 0);
+  const rest = list.slice(5); if (!rest.length) return ''; const here = rest.some(s => s[0] === sec[0]), n = rest.reduce((t, s) => t + s[2].reduce((u, x) => u + (counts[x[0]] || 0), 0), 0);
   return `<a href="#more" class="nav-more ${here ? 'on' : ''}" data-act="nav.more" ${here ? 'aria-current="page"' : ''}>${icon('more')}<span>More</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
 }
-ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(4);
-  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<button class="more-row" data-act="nav.edit"><span>Edit menu</span><span aria-hidden="true">›</span></button>${HOSTED && typeof ACT['biz.menu'] === 'function' ? '<button class="more-row" data-act="biz.menu"><span>Switch business</span><span aria-hidden="true">›</span></button>' : ''}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
+ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(5);
+  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<button class="more-row" data-act="pg.go"><span>Edit this page</span><span aria-hidden="true">›</span></button>${HOSTED && typeof ACT['biz.menu'] === 'function' ? '<button class="more-row" data-act="biz.menu"><span>Switch business</span><span aria-hidden="true">›</span></button>' : ''}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
 ACT['nav.pick'] = (d, el, e) => { if (e) e.preventDefault(); closeModal(); go(d.to); };
 ACT['nav.fold'] = () => { V.navMore = !V.navMore; const b = document.querySelector('.nav-fold'), x = document.getElementById('nav-extra'); if (b && x) { const on = !x.classList.contains('open'); V.navMore = on; x.classList.toggle('open', on); b.classList.toggle('open', on); b.setAttribute('aria-expanded', on); } };
 ACT['nav.all'] = () => { S.settings.custom = S.settings.custom || {}; S.settings.custom.simple = false; toastUndo('Every section now shows in the menu.', () => { S.settings.custom.simple = true; commit(); }); commit(); };
@@ -273,29 +275,29 @@ function render() {
     // On a hosted CRM the name is a button: one login can hold several businesses, each with its own leads, pipeline and numbers.
     box.innerHTML = HOSTED && typeof bizMenu === 'function' ? `${ELEVATE_LOGO}<button type="button" class="logo-studio biz" id="biz-btn" data-act="biz.menu" title="Switch business" aria-haspopup="dialog"><span>${esc(name)}</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>` : `${ELEVATE_LOGO}<div class="logo-studio" title="${esc(name)}">${esc(name)}</div>`;
     const fav = document.getElementById('fav'); if (fav) fav.href = brandImg(br.icon) || '/icon-192.png'; }
-  const navList = typeof navNow === 'function' ? navNow() : NAV, sec0 = sectionOf(V.route), sec = navList.find(s => s[0] === sec0[0]) || sec0;
+  const navList = typeof navNow === 'function' ? navNow(!!V.editPage) : NAV, sec0 = sectionOf(V.route), sec = navList.find(s => s[0] === sec0[0]) || sec0;
   if (typeof applyCustom === 'function') applyCustom();
   // The menu. In the short menu (the standard), the five pages everyone uses show first, the rest fold under "More",
   // and Setup sits at the bottom. "Show everything" (or Customize, Menu) lists every section the old way.
-  const navA = ([k, l, items], cls = '') => { const n = items.reduce((t, x) => t + (counts[x[0]] || 0), 0); return `<a href="#${items[0][0]}" data-act="go" data-to="${items[0][0]}" class="${sec[0] === k ? 'on' : ''}${cls}" ${sec[0] === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`; };
-  const simple = typeof simpleOn === 'function' && simpleOn(); let navHtml;
+  const edNav = !!V.editPage, navA = ([k, l, items], cls = '') => { const n = items.reduce((t, x) => t + (counts[x[0]] || 0), 0); return `<a href="#${items[0][0]}" data-act="go" data-to="${items[0][0]}" data-sec="${k}" class="${sec[0] === k ? 'on' : ''}${cls}${edNav && secHid(k) ? ' ed-off' : ''}" ${sec[0] === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${l}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`; };
+  const simple = typeof simpleOn === 'function' && simpleOn() && !V.editPage; let navHtml;
   if (simple) {
     const core = navList.filter(s => NAV_CORE.includes(s[0])), setup = navList.find(s => s[0] === 'setup'), extra = navList.filter(s => !NAV_CORE.includes(s[0]) && s[0] !== 'setup'), open = !!V.navMore || extra.some(s => s[0] === sec[0]);
-    navHtml = core.map(s => navA(s)).join('') + (extra.length ? `<button type="button" class="nav-fold${open ? ' open' : ''}" data-act="nav.fold" aria-expanded="${open}" aria-controls="nav-extra">${icon('more')}<span>More</span><svg class="nav-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div class="nav-extra${open ? ' open' : ''}" id="nav-extra"><div>${extra.map(s => navA(s)).join('')}<button type="button" class="nav-all" data-act="nav.all">Always show these</button></div></div>` : '') + (setup ? navA(setup, ' nav-set') : '');
+    navHtml = core.map(s => navA(s)).join('') + (extra.length ? `<button type="button" class="nav-fold${open ? ' open' : ''}" data-act="nav.fold" aria-expanded="${open}" aria-controls="nav-extra">${icon('more')}<span>More</span><svg class="nav-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div class="nav-extra${open ? ' open' : ''}" id="nav-extra"><div>${extra.map(s => navA(s)).join('')}<button type="button" class="nav-all" data-act="nav.all">Always show these</button></div></div>` : '') + (setup ? navA(setup, ' nav-set') : '') + '<button type="button" class="nav-edit" data-act="pg.go">Edit this page</button>';
   } else { // The full menu: every section that is switched on, each followed by any of its pages pinned as a quick link.
     const pins = typeof navPins === 'function' ? navPins() : [], all = typeof navNow === 'function' ? navNow(true) : NAV, shown = new Set(navList.map(s => s[0]));
     const pinA = (k, [r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="nav-pin${V.route === r ? ' on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${icon(k)}<span>${esc(l)}</span>${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`;
-    navHtml = all.map(s => (shown.has(s[0]) ? navA(navList.find(x => x[0] === s[0])) : '') + s[2].filter(x => pins.includes(x[0])).map(x => pinA(s[0], x)).join('')).join('') + '<button type="button" class="nav-edit" data-act="nav.edit">Edit menu</button>'; }
+    navHtml = all.map(s => (shown.has(s[0]) ? navA(navList.find(x => x[0] === s[0])) : '') + s[2].filter(x => pins.includes(x[0])).map(x => pinA(s[0], x)).join('')).join('') + '<button type="button" class="nav-edit" data-act="pg.go">' + (V.editPage ? 'Done editing' : 'Edit this page') + '</button>'; }
   $('#nav').innerHTML = navHtml + navMore(navList, sec, counts);
   $('#nav').classList.toggle('short', simple); railDraw();
   // Tabs across a section work the same way: the ones used every day, then "More" for the rest.
   const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs0 = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs0.length, tabs = subTabs(sec[0], tabs0, counts);
   const noSub = V.route === 'project' || V.route === 'gallery-design' || V.route === 'post-edit' || V.route === 'doc-design' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
   // Setup opens on one page of cards, so its pages show a way back to it and no row of eight tabs.
-  const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
-    : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(x => `<a href="#${x.r}" data-act="go" data-to="${x.r}" class="${x.on ? 'on' : ''}" ${x.on ? 'aria-current="page"' : ''}>${x.l}${x.n ? `<span class="count">${x.n}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
+  const sub = noSub ? '' : sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
+    : sec[2].length > 1 ? `<nav class="subnav" aria-label="${sec[1]}">${tabs.map(x => `<a href="#${x.r}" data-act="go" data-to="${x.r}" class="${x.on ? 'on' : ''}${V.editPage && pageHid(x.r) ? ' ed-off' : ''}" ${x.on ? 'aria-current="page"' : ''}>${x.l}${x.n ? `<span class="count">${x.n}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}</nav>` : '';
   $('#rail-foot').innerHTML = (CAP.storage === 'server' ? '' : `<span>${esc(storageLabel())}</span>`) + (CREDIT.text ? (/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : `<span>${esc(CREDIT.text)}</span>`) : '');
-  $('#banners').innerHTML = (typeof auBanner === 'function' ? auBanner() : '') + (typeof mailNote === 'function' ? mailNote() : '') + (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
+  $('#banners').innerHTML = (typeof edBar === 'function' ? edBar() : '') + (typeof auBanner === 'function' ? auBanner() : '') + (typeof mailNote === 'function' ? mailNote() : '') + (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
     + (CAP.storage === 'memory' ? `<div class="banner info">This view cannot store data, so changes disappear when you close it.</div>` : '')
     + (typeof hostedBanners === 'function' ? hostedBanners() : '')
     + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
@@ -309,7 +311,9 @@ function render() {
   if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
   if (typeof homeAfter === 'function') homeAfter();
+  if (typeof applyTexts === 'function') applyTexts(c);
   if (typeof applyWords === 'function') applyWords(document.getElementById('app'));
+  if (V.editPage && typeof edMark === 'function') edMark();
   if (typeof afterRender === 'function') afterRender();
 }
 function commit() { tick(); save(); render(); }
