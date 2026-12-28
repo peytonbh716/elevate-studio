@@ -23,8 +23,12 @@ ACT['au.level'] = d => { if (d.k === 'all' && autoLevel() !== 'all') return conf
 ACT['au.levelAll'] = () => { S.settings.autoLevel = 'all'; closeModal(); toast('Do it all'); commit(); };
 
 /* ---------- pause, and what was held ---------- */
-const auBanner = () => (autoPaused() ? `<div class="banner au-paused" id="au-banner"><span><b>Everything is paused.</b> <span class="wide-only">Nothing goes out and no card is charged by itself. Receipts and booking confirmations still do.</span></span>${auMayEdit() ? '<button class="btn sm" data-act="au.resume">Turn it back on</button>' : ''}</div>` : '');
-ACT['au.pause'] = () => confirmModal('Pause everything?', 'Workflows, email sequences, scheduled campaigns, reminders, repeating invoices and automatic card payments all stop. You can still send anything by hand. Receipts and booking confirmations still go out, because a client is waiting for those. When you turn it back on, you see what was held and choose what still goes.', 'au.pause2', {}, 'Pause everything');
+const auBanner = () => (autoPaused() ? `<div class="banner au-paused" id="au-banner"><span><b>Everything is paused.</b> <span class="wide-only">Nothing goes out and no card is charged by itself. Receipts and booking emails you switched on still do.</span></span>${auMayEdit() ? '<button class="btn sm" data-act="au.resume">Turn it back on</button>' : ''}</div>` : '');
+// Once, for a studio from before 3.14.0: what no longer goes out by itself, and where to switch it on.
+const mailNote = () => { const c = mailCfg(); return c.was && !c.seen && !S.settings.meta.sample && auMayEdit() ? `<div class="banner info" id="mail-note"><span><b>Elevate no longer emails your clients without asking.</b> <span class="wide-only">Receipts and payment reminders are now off until you switch them on.</span></span><button class="btn sm" data-act="mail.show">Choose what goes out</button><button class="btn sm ghost" data-act="mail.seen">Got it</button></div>` : ''; };
+ACT['mail.seen'] = () => { mailCfg().seen = true; commit(); };
+ACT['mail.show'] = () => { mailCfg().seen = true; go('workflows'); commit(); setTimeout(() => { const e = document.getElementById('auto-mails'); if (e) e.scrollIntoView({ block: 'start' }); }, 120); };
+ACT['au.pause'] = () => confirmModal('Pause everything?', 'Workflows, email sequences, scheduled campaigns, reminders, repeating invoices and automatic card payments all stop. You can still send anything by hand. Receipts and booking emails you switched on still go out, because a client is waiting for those. When you turn it back on, you see what was held and choose what still goes.', 'au.pause2', {}, 'Pause everything');
 ACT['au.pause2'] = () => { pauseAll(); closeModal(); toast('Everything is paused'); commit(); };
 ACT['au.resume'] = () => {
   const list = heldItems(); if (!list.length) { resumeAll([]); toast('Back on. Nothing was waiting.'); return commit(); }

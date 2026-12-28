@@ -41,7 +41,7 @@ function baseState() {
     deliverables: [{ name: 'Sneak peeks', days: 2, svc: 'photo' }, { name: 'Full gallery', days: 42, svc: 'photo' }, { name: 'Teaser film', days: 14, svc: 'video' }, { name: 'Highlight film', days: 60, svc: 'video' }, { name: 'Thank-you gift and review request', days: 50, svc: 'any' }],
     availability: { days, minNoticeHrs: 12, maxDays: 45, blockEventDays: true, remindHrs: 24, hoursSet: false },   // no booking link gives out times until the owner saves their own hours
     sessionTypes: [{ id: 'st1', slug: 'discovery-call', kind: 'one', name: 'Discovery call', duration: 30, buffer: 15, location: 'Video call', desc: 'A short call about what you need and whether we are a fit.' }, { id: 'st2', slug: 'planning-call', kind: 'one', name: 'Planning call', duration: 45, buffer: 15, location: 'Video call', desc: 'We confirm the plan and the timing together.' }, { id: 'st3', slug: 'engagement-session', kind: 'one', projType: 'Engagement', name: 'Engagement session', duration: 90, buffer: 60, location: 'On location', desc: 'Golden-hour session at a spot that means something to you.' }],
-    email: { mode: 'log' }, reminders: { on: true, before: 3, after: 1, late: [1, 7, 14], call: true }, payments: { link: '' },
+    email: { mode: 'log' }, reminders: { on: false, before: 3, after: 1, late: [1, 7, 14], call: true }, payments: { link: '' },
     team: [{ id: 'tm1', name: 'You', role: 'Owner', email: '' }]
   };
   s.packages = [

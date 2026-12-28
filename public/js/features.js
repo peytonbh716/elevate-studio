@@ -41,6 +41,9 @@ const FEATS = [
   ['Workflows', 'Pause everything', 'One switch that stops everything Elevate sends by itself.', 'au.pause', '', null, '', 'stop halt'],
   ['Getting booked and paid', 'Designed proposals', 'Photos, words and packages on one page. They pick, sign and pay in one go.', 'tpl.tab', 'data-k="proposals" data-go="templates"', () => S.proposals.some(p => p.page), 'templates', 'proposal page design'],
   ['Getting booked and paid', 'Card payments', 'Stripe, PayPal, Square, or your own pay link such as Wise.', 'set.open', 'data-s="payments"', () => has('stripe') || has('paypal') || has('square'), 'invoices', 'stripe paypal square wise pay'],
+  ['Getting booked and paid', 'Email a receipt', 'Open a paid invoice and press Send receipt. Or let Elevate send one for every payment: Tools, Workflows.', 'mail.show', '', () => mailOn('receipt'), 'invoices', 'receipt receipts automatic automatically payment proof paid'],
+  ['Getting booked and paid', 'Choose which emails go out by themselves', 'Receipts, payment reminders and booking emails, each with its own switch.', 'mail.show', '', () => AUTO_MAILS.some(m => mailOn(m[0])), 'workflows', 'automatic emails switch off stop sending confirmation reminder auto'],
+  ['Getting booked and paid', 'Mark past payments as paid', 'For a client who paid before you had Elevate. On the invoice, press Already paid some of this?', 'go', 'data-to="invoices"', null, 'invoices', 'already paid past old previous import deposit retainer history'],
   ['Getting booked and paid', 'Payment reminders', 'Before a payment is due, up to three times once it is late, then a task to call.', 'set.open', 'data-s="email"', () => !!(S.settings.reminders || {}).on, 'invoices', 'late overdue remind'],
   ['Getting booked and paid', 'Someone else pays or signs', 'Add a parent or a company to one client. They only see their part.', 'go', 'data-to="pipeline"', null, '', 'payer parent mother split'],
   ['Getting booked and paid', 'A store for prints and extras', 'Sell prints, albums or sessions on their own page.', 'nav.show', 'data-k="store"', () => !!((S.settings.store || {}).on), '', 'store shop prints albums'],
@@ -107,3 +110,40 @@ ACT['feat.x'] = d => { const s = tipSeen(); s[d.n] = 1; s['day:' + d.r] = today(
 if (!ROUTES.includes('features')) ROUTES.push('features');
 { const st = NAV.find(g => g[0] === 'setup'); if (st && !st[2].some(x => x[0] === 'features')) st[2].splice(1, 0, ['features', 'What it can do']); }
 DO_LIST.push(['See everything Elevate can do', 'go', 'data-to="features"', 'features feature everything possible ideas tour list capabilities', 'Opens the full list'], ...FEATS.filter(f => f[7] && f[3] !== 'lr.open').map(f => [f[1], 'feat.go', `data-i="${FEATS.indexOf(f)}"`, f[7], f[2]]));
+
+/* ---------- the search box finds everything ----------
+   People and files, things to do, tutorials, and every setting on the setup pages, each under its own heading. Settings are read off the pages themselves
+   the first time someone searches (and again after a minute), so a new setting is found without adding it to a list. */
+const FIND_PAGES = [['studio-settings', 'Settings', () => SET_TABS.map(t => t[0]), 'set', k => (SET_TABS.find(t => t[0] === k) || [])[1]], ['customize', 'Customize', () => CZ_TABS.map(t => t[0]), 'cz', k => (CZ_TABS.find(t => t[0] === k) || [])[1]], ['connections', 'Integrations'], ['scheduler', 'Scheduler'], ['workflows', 'Workflows']];
+const FIND = { at: 0, list: [] };
+const findText = e => { const c = e.cloneNode(true); c.querySelectorAll('small, .pill, .small, select, input, textarea, button, .sw-say').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+function findSettings() {
+  if (Date.now() - FIND.at < 6e4) return FIND.list; const out = [], seen = new Set(), may = r => navNow(true).some(s => s[2].some(x => x[0] === r) && !roleBlocks(s[0]));
+  FIND_PAGES.forEach(([route, name, tabs, key, tabName]) => { if (!VIEWS[route] || !may(route)) return;
+    (tabs ? tabs() : ['']).forEach(tab => { const was = key && V[key], t = document.createElement('template'); if (key) V[key] = tab; try { t.innerHTML = VIEWS[route](); if (key && V[key] !== tab) return; } catch (e) { return; } finally { if (key) V[key] = was; }
+      const where = tab ? name + ', ' + tabName(tab) : name;
+      t.content.querySelectorAll('h2, h3, h4, label > span:first-child, label.check > span, .cn-name b, .au-row b, .wf-list .wf-row[data-mail] b').forEach(e => { const x = findText(e), card = e.closest('.card, section'), head = card && card.querySelector('h2, h3') ? findText(card.querySelector('h2, h3')) : ''; if (x.length < 3 || x.length > 90 || e.closest('.wf-ready, .tblwrap, .et-grid, table')) return;
+        const id = route + '|' + tab + '|' + x; if (seen.has(id)) return; seen.add(id); out.push({ route, tab, key: key || '', x, head: head === x ? '' : head, where, near: card && /^H[234]$/.test(e.tagName) ? card.textContent.replace(/\s+/g, ' ').toLowerCase().slice(0, 700) : '', big: /^H[23]$/.test(e.tagName) || e.tagName === 'B' }); }); }); });
+  FIND.at = Date.now(); return (FIND.list = out);
+}
+const findWords = q => q.split(/[^a-z0-9-]+/).filter(w => w.length > 1 && !DO_SKIP.has(w) && !/^(tutorials?|videos?|settings?|feature|features)$/.test(w));
+const wordAt = (t, w) => new RegExp('(^|[^a-z0-9])' + (w.length > 4 ? w.replace(/(ing|es|s)$/, '') : w).replace(/-/g, '\\-')).test(t);
+// How well something fits: every word has to be in it. In its name counts most. null when a word is missing.
+function findScore(ws, name, more) { let n = 0; for (const w of ws) { if (wordAt(name, w)) n += 5; else if (wordAt(w.length < 4 ? more + ' ' : more, w.length < 4 ? w + ' ' : w)) n += 1; else return null; } return n; }
+const findBtn = (act, data, name, sub, kind) => `<button data-act="${act}" ${data} class="cmd"><span><b>${esc(name)}</b><span class="small muted cmd-how">${esc(sub || '')}</span></span><span class="small muted nowrap">${kind}</span></button>`;
+function findAll(q) {
+  const ws = findWords(q), g = (t, html) => (html ? `<div class="find-g">${t}</div>${html}` : ''), rank = l => { const s = l.filter(x => x.n != null).sort((a, b) => b.n - a.n); return s.filter(x => x.n >= s[0].n * 0.45); };   // a weak match only shows when nothing fits better
+  const does = cmdMatch(q), done = new Set([...does.matchAll(/<b>([^<]*)<\/b>/g)].map(m => m[1])), tutOnly = /\b(tutorials?|videos?|how)\b/.test(q), setOnly = /\bsettings?\b/.test(q);
+  const feats = ws.length ? rank(FEATS.filter(f => featOk(f) && !done.has(esc(f[1]))).map(f => ({ f, n: findScore(ws, f[1].toLowerCase(), (f[2] + ' ' + (f[7] || '') + ' ' + f[0]).toLowerCase()) }))).slice(0, 4).map(({ f }) => findBtn('feat.go', `data-i="${FEATS.indexOf(f)}"`, f[1], f[2], 'Feature')).join('') : '';
+  const tuts = (ws.length ? rank(tutFind(q)) : tutOnly ? tutsNow().map(t => ({ id: t[0], title: t[1], hint: '', part: '', n: 9 })) : []).slice(0, tutOnly ? 8 : 3).map(t => findBtn('help.find', `data-id="${t.id}"${t.part ? ` data-part="${t.part}"` : ''}`, t.title, t.hint, 'Tutorial')).join('');
+  const sets = ws.length ? rank(findSettings().map(s => { const n = findScore(ws, s.x.toLowerCase(), (s.head + ' ' + s.where + ' ' + s.near).toLowerCase()); return { s, n: n == null ? null : n + (s.big ? 1 : 0) }; })).slice(0, setOnly ? 9 : 4).map(({ s }) => findBtn('find.set', `data-r="${s.route}" data-t="${esc(s.tab)}" data-k="${s.key}" data-x="${esc(s.x)}"`, s.x, s.where + (s.head ? ', ' + s.head : ''), 'Setting')).join('') : '';
+  const mine = searchAll(q), who = S.projects.some(p => { const c = contactOf(p) || {}; return [p.name, c.name, c.partnerName].some(n => (' ' + String(n || '').toLowerCase()).includes(' ' + q)); }), people = g('People and files', mine);
+  const rest = tutOnly ? [g('Tutorials', tuts), g('Do this', does), g('Features', feats), g('Settings', sets)] : setOnly ? [g('Settings', sets), g('Do this', does), g('Features', feats), g('Tutorials', tuts)] : [g('Do this', does), g('Features', feats), g('Tutorials', tuts), g('Settings', sets)];
+  return who ? people + rest.join('') : rest.join('') + people;
+}
+// Opens the page (and tab) a setting is on, brings it into view and lights it up for a moment.
+ACT['find.set'] = d => {
+  $('#search-pop')?.classList.add('hide'); if (d.k) V[d.k] = d.t; go(d.r); render();
+  setTimeout(() => { const all = [...document.querySelectorAll(['h2', 'h3', 'h4', 'label > span:first-child', 'label.check > span', 'b'].map(x => '#content ' + x).join(', '))], e = all.find(x => findText(x) === d.x); if (!e) return;
+    for (let x = e.closest('details'); x; x = x.parentElement && x.parentElement.closest('details')) x.open = true; const box = /^H[234]$/.test(e.tagName) ? e.closest('.card') || e : e.closest('label, .cn, .au-row, .wf-row') || e; box.scrollIntoView({ block: 'center' }); box.classList.add('found'); setTimeout(() => box.classList.remove('found'), 2600); }, 160);
+};

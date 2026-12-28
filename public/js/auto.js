@@ -5,7 +5,7 @@
 
 /* ---------- how much it may do ---------- */
 const AUTO_LEVELS = [
-  ['ask', 'Ask me first', 'Everything written for a client waits for your OK. Receipts, booking confirmations and reminders about a booking still go out.'],
+  ['ask', 'Ask me first', 'Everything written for a client waits for your OK. Receipts and emails about a booking still go out by themselves if you switched them on.'],
   ['routine', 'Do the routine things', 'Each workflow step does what you set on it. Proposals and first replies wait for your OK.'],
   ['all', 'Do it all', 'Nothing waits, not even steps marked "Ask me first". Proposals and first replies go out by themselves.']
 ];
@@ -137,13 +137,13 @@ function runHeld(run, p, now) {
 function heldItems() {
   const out = [], now = nowISO(), td = today(), who = p => coupleName(contactOf(p)) || p.name, live = p => p && p.status === 'active' && !p.noAuto;
   S.runs.forEach(run => { if (run.status !== 'active') return; const p = proj(run.projectId); if (!p || (p.status !== 'active' && !run.onLost)) return; runHeld(run, p, now).forEach(([s, due]) => { if (!STEP_CLIENT[s.type] || stepAsks(s, p)) return; out.push({ k: 'step', id: 'step:' + run.id + ':' + s.id, group: 'Workflows', who: who(p), what: stepText(s).replace(/^Send email: /, 'Email: '), when: due }); }); });
-  const rem = S.settings.reminders || {};
+  mailCfg(); const rem = S.settings.reminders || {};
   S.invoices.forEach(inv => { if (inv.status === 'draft') return; const p = proj(inv.projectId); if (!live(p)) return;
     if (inv.recur && inv.recur.next && inv.recur.next <= td) out.push({ k: 'recur', id: 'recur:' + inv.id, group: 'Repeating invoices', who: who(p), what: `Send the next invoice for ${inv.recur.title || inv.title || inv.number}, ${money(recurTotal(inv))}`, when: inv.recur.next });
     inv.schedule.forEach(x => { if (x.paidAt || !x.due) return; const dd = dayDiff(x.due, td), auto = p.autopay && p.autopay.on;
       if (auto && x.due <= td && !x.apSkip && (x.apFails || 0) < 3) return out.push({ k: 'charge', id: 'charge:' + inv.id + ':' + x.id, group: 'Automatic card payments', who: who(p), what: `Charge ${money(x.amount)} for ${x.label}`, when: x.due });
-      if (!rem.on || (auto && dd >= 0)) return; const kind = dd < 0 && lateStep(x, td) >= 0 ? 'late' : dd >= 0 && dd <= rem.before ? 'soon' : ''; if (kind && !(kind === 'soon' && (x.rem || {}).soon)) out.push({ k: 'remind', id: 'remind:' + inv.id + ':' + x.id + ':' + kind, group: 'Payment reminders', who: who(p), what: `${kind === 'late' ? 'Overdue' : 'Coming up'}: ${money(x.amount)} for ${x.label}`, when: x.due }); }); });
-  { const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0, a0 = remindLimit(0), a1 = remindLimit(hrs); if (hrs) S.appts.forEach(a => { const p = a.projectId && proj(a.projectId); if (a.status !== 'confirmed' || a.reminded || a.start <= a0 || a.start > a1 || !live(p)) return; out.push({ k: 'appt', id: 'appt:' + a.id, group: 'Booking reminders', who: who(p), what: `Remind them about ${a.title}`, when: a.start }); }); }
+      if (!rem.on || inv.quiet || x.hush || (auto && dd >= 0)) return; const kind = dd < 0 && lateStep(x, td) >= 0 ? 'late' : dd >= 0 && dd <= rem.before ? 'soon' : ''; if (kind && !(kind === 'soon' && (x.rem || {}).soon)) out.push({ k: 'remind', id: 'remind:' + inv.id + ':' + x.id + ':' + kind, group: 'Payment reminders', who: who(p), what: `${kind === 'late' ? 'Overdue' : 'Coming up'}: ${money(x.amount)} for ${x.label}`, when: x.due }); }); });
+  { const hrs = Number(S.settings.availability.remindHrs == null ? 24 : S.settings.availability.remindHrs) || 0, a0 = remindLimit(0), a1 = remindLimit(hrs); if (hrs && mailOn('bookRemind')) S.appts.forEach(a => { const p = a.projectId && proj(a.projectId); if (a.status !== 'confirmed' || a.reminded || a.start <= a0 || a.start > a1 || !live(p)) return; out.push({ k: 'appt', id: 'appt:' + a.id, group: 'Booking reminders', who: who(p), what: `Remind them about ${a.title}`, when: a.start }); }); }
   if (autoLevel() === 'all' && replyCfg().on) S.projects.forEach(p => { if (p.replyDue && live(p) && !p.firstResponseAt) out.push({ k: 'reply', id: 'reply:' + p.id, group: 'First replies', who: who(p), what: 'Reply to them', when: p.replyDue }); });   // on the other levels these wait for an OK anyway
   (S.campaigns || []).forEach(c => {
     if (c.kind === 'seq') { if (!c.on) return; const n = (S.subscribers || []).filter(s => s.status === 'on' && s.seq && s.seq[c.id] && !s.seq[c.id].done && s.seq[c.id].due <= now).length; if (n) out.push({ k: 'seq', id: 'seq:' + c.id, group: 'Email sequences', who: c.name, what: `${n} ${n === 1 ? 'email' : 'emails'} due`, when: now }); return; }

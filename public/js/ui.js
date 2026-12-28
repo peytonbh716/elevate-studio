@@ -295,7 +295,7 @@ function render() {
   const sub = noSub ? '' : simple && sec[0] === 'setup' ? (V.route === 'setup-home' ? '' : `<nav class="subnav crumb" aria-label="${sec[1]}"><a href="#setup-home" data-act="go" data-to="setup-home"><span aria-hidden="true">‹</span> ${sec[1]}</a></nav>`)
     : sec[2].length > 1 ? `<nav class="subnav${sec[0] === 'setup' ? ' left' : ''}" aria-label="${sec[1]}">${tabs.map(x => `<a href="#${x.r}" data-act="go" data-to="${x.r}" class="${x.on ? 'on' : ''}" ${x.on ? 'aria-current="page"' : ''}>${x.l}${x.n ? `<span class="count">${x.n}</span>` : ''}</a>`).join('')}${tabHid || (tabOpen && tabMore.length) ? `<button type="button" class="subnav-more" data-act="sub.more" data-sec="${sec[0]}" aria-expanded="${tabOpen}">${tabOpen ? 'Less' : 'More'}</button>` : ''}${V.route === 'dashboard' && (!HOSTED || typeof ME === 'undefined' || !ME.user || ME.user.role === 'owner') ? `<button class="subnav-x" data-act="dash.edit" id="dash-edit">${V.dashEdit ? 'Done customizing' : 'Customize'}</button>` : ''}</nav>` : '';
   $('#rail-foot').innerHTML = (CAP.storage === 'server' ? '' : `<span>${esc(storageLabel())}</span>`) + (CREDIT.text ? (/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : `<span>${esc(CREDIT.text)}</span>`) : '');
-  $('#banners').innerHTML = (typeof auBanner === 'function' ? auBanner() : '') + (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
+  $('#banners').innerHTML = (typeof auBanner === 'function' ? auBanner() : '') + (typeof mailNote === 'function' ? mailNote() : '') + (S.settings.meta.sample ? `<div class="banner"><span><b>You are viewing sample data.</b><span class="wide-only"> Remove it when you are ready to add your own.</span></span><button class="btn sm" data-act="data.clearSample">Remove<span class="wide-only"> sample data</span></button></div>` : '')
     + (CAP.storage === 'memory' ? `<div class="banner info">This view cannot store data, so changes disappear when you close it.</div>` : '')
     + (typeof hostedBanners === 'function' ? hostedBanners() : '')
     + (CAP.loadError ? `<div class="banner info">Your saved studio could not be reached, so this session is using this browser only. Reload to try again.</div>` : '');
@@ -329,7 +329,7 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
   const q = e.target.value.trim().toLowerCase(), pop = $('#search-pop');
   if (q.length < 2) return searchStart();
-  pop.innerHTML = cmdMatch(q) + searchAll(q) || '<div class="empty">Nothing matches that. Try a client\'s name, or a few words such as "send an invoice" or "change my prices". <button type="button" class="btn sm" data-act="go" data-to="features">See everything Elevate can do</button></div>';
+  pop.innerHTML = (typeof findAll === 'function' ? findAll(q) : cmdMatch(q) + searchAll(q)) || '<div class="empty">Nothing matches that. Try a client\'s name, or one or two words such as "invoice", "domain" or "reminders". <button type="button" class="btn sm" data-act="go" data-to="features">See everything Elevate can do</button></div>';
   pop.classList.remove('hide');
 });
 /* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
