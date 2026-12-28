@@ -8,10 +8,10 @@
   // Report the form's own height so the frame on the studio's website fits it exactly.
   var tell = function () { var b = root.querySelector('.cf-box'); if (embed && b) say({ crmFormHeight: b.offsetHeight + 24 }); };
   var fail = function (title, text) { root.innerHTML = '<div class="cf-loading"><b>' + cfEsc(title) + '</b><br>' + cfEsc(text || '') + '</div>'; };
-  async function call(method, body) {
+  async function call(method, body, more, stay) {
     // The server puts the form in the page itself, so there is usually nothing to wait for.
     var here = method === 'GET' && document.getElementById('cf-data'); if (here) { here.remove(); try { return JSON.parse(here.textContent); } catch (e) { /* ask for it instead */ } }
-    var r = await fetch(url, { method: method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    var r = await fetch(url + (more ? '/more' : ''), { keepalive: !!stay, method: method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) throw Object.assign(new Error(j.error || 'That did not work. Try again.'), { status: r.status });
     return j;
@@ -60,7 +60,7 @@
     cfMount(root, form, {
       look: r.look, embed: embed, params: cfParams(location.search, { page: location.href, ref: document.referrer }), onDraw: function () { tell(); setTimeout(tell, 300); setTimeout(tell, 1500); },
       onStep: function () { say({ crmFormStep: 1 }); },
-      onSubmit: function (answers, hp, x) { return call('POST', { stamp: r.stamp || '', web: webOwn(), answers: answers, website_url: hp, part: !!(x && x.part), peek: !!(x && x.peek), resume: (x && x.resume) || '' }); },
+      onSubmit: function (answers, hp, x) { return call('POST', { stamp: r.stamp || '', web: webOwn(), answers: answers, website_url: hp, part: !!(x && x.part), peek: !!(x && x.peek), resume: (x && x.resume) || '' }, !!(x && x.part && x.resume), !!(x && x.leaving)); },
       // Without the page around it answering (the form was put in a frame by hand), the calendar step is skipped.
       onCalendar: !bk ? null : function (answers, opt) {
         if (!hosted) return Promise.resolve(true);

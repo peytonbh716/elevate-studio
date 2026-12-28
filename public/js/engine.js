@@ -1416,8 +1416,13 @@ const IG_STAGES = [['new', 'New message'], ['talk', 'In conversation'], ['follow
    they can be renamed and hidden, never removed. A chat in a column that was removed goes back to where it would stand by itself (see igState). */
 function igCols() { const own = Array.isArray(S.settings.igCols) ? S.settings.igCols.filter(x => x && x.id) : [], l = own.map(x => ({ id: x.id, name: x.name || (IG_STAGES.find(s => s[0] === x.id) || [])[1] || 'Column', off: !!x.off && x.id !== 'new', own: !IG_STAGES.some(s => s[0] === x.id) })); IG_STAGES.forEach(s => { if (!l.some(x => x.id === s[0])) l.push({ id: s[0], name: s[1], off: false, own: false }); }); return l; }
 const igHas = id => IG_STAGES.some(s => s[0] === id) || (S.settings.igCols || []).some(x => x.id === id);
+/* What Elevate keeps about one person on Instagram: photo, names, whether they follow you, and what was deleted here.
+   gone: Instagram's ids of deleted messages, hid: everything up to this moment was deleted. Both stop the next read from bringing it back. */
+const igPerson = sub => (S.igPeople || []).find(x => x.id === sub) || null;
+function igPersonOf(sub) { S.igPeople = S.igPeople || []; let x = igPerson(sub); if (!x) { const t = (S.texts || []).find(y => y.ch === 'ig' && y.igSub === sub); x = { id: sub, projectId: t ? t.projectId || '' : '' }; S.igPeople.push(x); } return x; }
+const igSort = l => l.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
 function igState(sub) {
-  const ts = (S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
+  const ts = igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub)); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
   const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && igHas(best.igStage);
   return { stage: set ? best.igStage : linked ? 'moved' : ts.some(t => t.dir === 'out') ? 'talk' : 'new', follow: set ? best.igFollow || '' : '', last, linked, set: !!set, n: ts.length };
 }
@@ -1426,14 +1431,17 @@ function setIgStage(sub, stage, follow) {
   st.last.igStage = stage; st.last.igFollow = /^\d{4}-\d{2}-\d{2}$/.test(follow || '') ? follow : ''; st.last.igAt = nowISO(); return true;
 }
 const igCarry = (t, st, stage) => { if (st.set || stage) { t.igStage = stage || st.stage; t.igFollow = stage ? '' : st.follow; t.igAt = nowISO(); } return t; };
+/* opt.media { url, type } sends a photo, voice message or video; opt.re is the message being answered; opt.heart sends Instagram's own heart. */
 function sendDm(sub, body, opt = {}) {
-  const text = String(body || '').trim().slice(0, 1000), id = String(sub || '').trim(); if (!text || !id) return null;
-  const last = (S.texts || []).filter(t => t.ch === 'ig' && t.igSub === id).slice(-1)[0], p = last ? proj(last.projectId) : null;
-  const t = { id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: id, igName: last ? last.igName || '' : '', igUser: last ? last.igUser || '' : '', dir: 'out', body: text, ts: opt.ts || nowISO(), auto: !!opt.auto, status: 'sending', error: '' };
+  const text = String(body || '').trim().slice(0, 1000), id = String(sub || '').trim(), md = opt.media && /^https?:\/\//.test(String(opt.media.url || '')) ? { url: opt.media.url, type: opt.media.type || '' } : null; if ((!text && !md) || !id) return null;
+  const all = igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === id)), last = all.slice(-1)[0], p = last ? proj(last.projectId) : null, who = igPerson(id) || {}, inn = all.filter(t => t.dir === 'in').slice(-1)[0];
+  const t = { id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: id, igName: (last && last.igName) || who.name || '', igUser: (last && last.igUser) || who.user || '', dir: 'out', body: md ? '' : text, ts: opt.ts || nowISO(), auto: !!opt.auto, status: 'sending', error: '' };
+  if (md) t.medias = [md]; if (opt.heart) t.heart = true; if (opt.re) t.re = String(opt.re);
+  if (!opt.auto && inn && Date.now() - Date.parse(inn.ts) > 864e5) t.late = true;   // a person answering after a day: Instagram has its own rule for that
   { const st = igState(id); igCarry(t, st, st.set && st.stage === 'new' ? 'talk' : ''); }
-  (S.texts = S.texts || []).push(t); if (p) log(p, 'text', 'Instagram message sent'); return t;
+  (S.texts = S.texts || []).push(t); if (p) log(p, 'text', 'Instagram message sent'); if (md && text) sendDm(id, text, Object.assign({}, opt, { media: null, re: '', ts: new Date(Date.parse(t.ts) + 5).toISOString() })); return t;
 }
-function linkDm(sub, pid) { const p = proj(pid); if (!p) return false; const c = contactOf(p); if (c) c.igSub = sub; (S.texts || []).forEach(t => { if (t.ch === 'ig' && t.igSub === sub) t.projectId = p.id; }); setIgStage(sub, 'moved', ''); return true; }
+function linkDm(sub, pid) { const p = proj(pid); if (!p) return false; const c = contactOf(p); if (c) c.igSub = sub; (S.texts || []).forEach(t => { if (t.ch === 'ig' && t.igSub === sub) t.projectId = p.id; }); igPersonOf(sub).projectId = p.id; setIgStage(sub, 'moved', ''); return true; }
 /* ---------- away replies: a different first reply when the studio cannot answer ---------- */
 function awayKind() {
   const a = S.settings.away; if (!a) return '';
@@ -1573,7 +1581,9 @@ function slotsFor(type, dateStr, skipId, hostId) {
    minNoticeHrs and maxDays: how soon and how far ahead it can be booked. ownHours + days: its own weekly hours.
    maxPerDay: no more than this many of it in one day. bufferSide: free time kept before it, after it, or both. */
 const typeNotice = t => (t && t.minNoticeHrs !== '' && t.minNoticeHrs != null && !isNaN(Number(t.minNoticeHrs)) ? Math.max(0, Number(t.minNoticeHrs)) : Number(S.settings.availability.minNoticeHrs) || 0);
-const typeMaxDays = t => (t && Number(t.maxDays) > 0 ? Number(t.maxDays) : Number(S.settings.availability.maxDays) || 30);
+// How far ahead, in calendar days. With "weekdays only" (daysBy: 'week') the number counts Monday to Friday after today, so on a Friday "2" reaches Tuesday.
+const weekdaysAhead = (n, from) => { let d = 0, left = Math.min(730, Math.max(1, Math.round(n))); while (left > 0) { d++; const w = pd(addDays(from || today(), d)).getDay(); if (w && w !== 6) left--; } return d; };
+const typeMaxDays = t => { const o = t && Number(t.maxDays) > 0 ? t : S.settings.availability, n = Number(o.maxDays) || 30; return o.daysBy === 'week' ? weekdaysAhead(n) : n; };
 /* How the public booking page looks: a ready-made layout, a photo, a line and a color. No code, on purpose (see CLAUDE.md). */
 const BOOK_LOOKS = [['', 'Plain'], ['cover', 'Photo on top'], ['side', 'Photo beside it'], ['full', 'Photo behind it']];
 function bookLook() { const x = S.settings.book || {}, hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : ''); return { style: BOOK_LOOKS.some(l => l[0] === x.style) ? x.style : '', photo: /^\/api\/public\/asset\/[\w.-]+$/.test(x.photo || '') ? x.photo : '', title: String(x.title || '').slice(0, 80), line: String(x.line || '').slice(0, 300), color: hex(x.color), ink: hex(x.ink) }; }

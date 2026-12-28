@@ -311,6 +311,7 @@ function render() {
   if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
   if (typeof homeAfter === 'function') homeAfter();
+  if (typeof chatAfter === 'function') chatAfter();
   if (typeof applyTexts === 'function') applyTexts(c);
   if (typeof applyWords === 'function') applyWords(document.getElementById('app'));
   if (V.editPage && typeof edMark === 'function') edMark();

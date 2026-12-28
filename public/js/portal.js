@@ -583,6 +583,22 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.18.0', [
+    ['Partial submit', 'Choose a question in a form (More, Where the leads go). When people press Next on it, what they answered so far goes to your pipeline by itself, and they carry on with the form.'],
+    ['Forms on phones', 'Questions with long choices take less room, Back and Next fit on one line, and the button before a calendar just says "Next".'],
+    ['Unfinished forms keep every answer', 'Each answer after that is added to the same lead. The line "Your details are saved as you go" is gone from forms.'],
+    ['No question numbers', 'Forms that ask one question at a time no longer number the questions. To bring them back, open the form, then Design, and tick "Number the questions".'],
+    ['Hide the progress bar', 'The same place has a "Show the progress bar" switch for forms that ask one question at a time.'],
+    ['Scheduler hosts fit on screen', 'The connect buttons for each host sit under their name instead of on top of it.'],
+    ['Book so many weekdays ahead', 'How far ahead people can book can now count weekdays only, for your main hours or one event type (Timing, price and questions).'],
+    ['A host\'s Google Calendar', 'The page after signing in names the right app, Elevate waits until the sign-in works, and the list of calendars loads by itself.'],
+  ]],
+  ['3.16.0', [
+    ['A real Instagram inbox', 'Messages, Instagram now works like the messenger you know: profile photos, reactions, replies to one message, photos, voice messages and hearts, in light or dark to match your look. The Pipeline board is the second tab.'],
+    ['Mark people', 'Press the mark at the top of a chat, or the dots beside it in the list. Marks are the same as the columns on your Pipeline tab, and you can show one kind at a time.'],
+    ['Delete and tidy', 'Delete a message or a whole chat, pin a chat, or mark it unread. Deleting is only in Elevate: Instagram does not let other apps unsend.'],
+    ['Texts have their own screen', 'Messages, Texts now shows only text messages, in the same layout.'],
+  ]],
   ['3.15.1', [
     ['Unfinished forms keep every answer so far', 'With "Save their details as soon as they give them" on, a lead who stops halfway now keeps the answers from each page they finished, not just their email.'],
     ['Each question starts at the top on a phone', 'After a long question, the next one scrolls into view by itself on your website.'],
