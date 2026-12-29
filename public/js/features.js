@@ -5,6 +5,10 @@
 const wfAny = f => S.workflows.some(w => f(w) || (w.steps || []).some(s => f(w, s)));
 const typAny = f => S.settings.sessionTypes.some(f), formAny = f => S.forms.some(f), has = k => typeof ME === 'object' && !!ME && !!ME.config && !!ME.config[k];
 const FEATS = [
+  ['Setting up', 'Move from HoneyBook, Dubsado or another CRM', 'It shows you which files to get, and nobody is emailed or billed.', 'start.imp', '', () => (S.settings.meta.imports || []).length > 0, '', 'switch import migrate honeybook dubsado sprout studio 17hats gohighlevel ghl move over transfer'],
+  ['Setting up', 'Finish your switch', 'See who still pays in your old CRM, and move them when you are ready.', 'sw2.go', '', () => S.projects.some(p => p.moved), '', 'payment plan old crm moved balance honeybook'],
+  ['Setting up', 'Bring your email and contract templates', 'Paste them from your old CRM. The codes for names and dates change by themselves.', 'tp.open', '', () => false, 'templates', 'paste convert smart fields merge tokens canned emails'],
+  ['Setting up', 'Choose what is in your menu', 'Hide what you do not use, and bring it back any time.', 'pick.open', '', () => !!(S.settings.meta || {}).picked, '', 'hide show features simple overwhelmed menu less'],
   ['Getting leads', 'Use the form already on your website', 'Keep your own contact form. Each answer becomes a lead here.', 'cfi.open', '', () => !!(S.settings.meta.formIn || {}).at, 'forms', 'existing form wix squarespace wordpress typeform webhook'],
   ['Getting leads', 'Your own form on your website', 'Build it here and paste one line into your site, or share the link.', 'go', 'data-to="forms"', () => S.formSends.some(x => { const f = S.forms.find(y => y.id === x.formId); return f && f.kind === 'lead'; }), '', 'embed inquiry form'],
   ['Getting leads', 'Send people to different pages by their answers', 'Skip ahead, end the form, or show a page only to some people. In a form, press a question, then Rules.', 'go', 'data-to="forms"', () => formAny(f => (f.rules || []).length || (f.fields || []).some(x => (x.logic || []).length)), 'forms', 'logic qualify conditional'],

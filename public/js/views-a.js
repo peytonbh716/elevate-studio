@@ -17,7 +17,7 @@ function metrics() {
     bookRate: decided.length ? decided.filter(p => p.bookedAt).length / decided.length : null, decided: decided.length,
     bookedYr: leads.filter(p => p.bookedAt && p.bookedAt.startsWith(yr)).reduce((s, p) => s + projMoney(p).total, 0), bookedYrN: leads.filter(p => p.bookedAt && p.bookedAt.startsWith(yr)).length,
     collectedMo: pay.filter(x => ymd(new Date(x.ts)).startsWith(mo)).reduce((s, x) => s + x.amount, 0),
-    outstanding: open.reduce((s, x) => s + x.part.amount, 0), overdue: open.filter(x => x.part.due < today()).reduce((s, x) => s + x.part.amount, 0)
+    outstanding: open.reduce((s, x) => s + x.part.amount, 0), overdue: open.filter(x => !awayInv(x.p, x.inv) && x.part.due < today()).reduce((s, x) => s + x.part.amount, 0)
   };
 }
 /* ---------- key numbers for a time frame ---------- */
@@ -84,7 +84,7 @@ function attention() {
   (S.texts || []).filter(t => t.status === 'draft' && proj(t.projectId)).forEach(t => out.push({ tone: 'accent', text: `An answer to ${coupleName(contactOf(proj(t.projectId)))} is ready to send by text`, to: 'texts', btn: 'Read' }));
   (S.texts || []).filter(t => t.hand && !t.handOk && t.dir === 'in' && Date.now() - Date.parse(t.ts) < 12096e5).forEach(t => out.push({ tone: 'warn', text: `${proj(t.projectId) ? coupleName(contactOf(proj(t.projectId))) : t.from} texted: ${t.hand}`, to: 'texts', btn: 'Read' }));
   S.messages.filter(m => m.dir === 'in' && !m.read).forEach(m => out.push({ tone: 'accent', text: `New message from ${coupleName(contactOf(proj(m.projectId)))}`, to: 'inbox', btn: 'Read' }));
-  openParts().filter(x => x.part.due < td).forEach(x => out.push({ tone: 'bad', text: `${projLabel(x.p)}: ${x.part.label} of ${money(x.part.amount)} is ${dayDiff(td, x.part.due)} days overdue`, to: 'project-' + x.p.id, tab: 'payments', btn: 'Open' }));
+  openParts().filter(x => !awayInv(x.p, x.inv) && x.part.due < td).forEach(x => out.push({ tone: 'bad', text: `${projLabel(x.p)}: ${x.part.label} of ${money(x.part.amount)} is ${dayDiff(td, x.part.due)} days overdue`, to: 'project-' + x.p.id, tab: 'payments', btn: 'Open' }));
   S.proposals.filter(pr => ['sent', 'viewed'].includes(pr.status) && !docFailed(pr) && proj(pr.projectId)?.status === 'active' && dayDiff(td, dayOf(pr.sentAt)) >= 3).forEach(pr => out.push({ tone: '', text: `${projLabel(proj(pr.projectId))}: proposal sent ${ago(pr.sentAt)}, ${pr.viewedAt ? 'viewed but not accepted' : 'not opened yet'}`, to: 'project-' + pr.projectId, tab: 'emails', btn: 'Follow up' }));
   S.appts.filter(x => x.status === 'confirmed' && !x.outcome && x.start.slice(0, 10) < td && dayDiff(td, x.start.slice(0, 10)) <= 21).forEach(x => out.push({ tone: '', text: `Did ${x.name} show up for ${x.title} on ${fmtD(x.start.slice(0, 10))}?`, to: 'scheduler', btn: 'Mark it' }));
   S.tasks.filter(t => !t.done && !t.hidden && t.reminded && taskMine(t)).forEach(t => out.unshift({ tone: 'accent', text: `Reminder: ${t.title}`, to: 'tasks', btn: 'Open' }));
@@ -143,15 +143,18 @@ function startSteps() {
   const other = s.studio.kind === 'other';
   // Short on purpose: only what a studio needs before clients can use it. No time estimates. A step is ticked when the thing is
   // really done, never just because its page was opened.
-  return [
+  // Someone who said which CRM they are leaving starts with their own clients: everything after that makes more sense with real names in it.
+  const from = (typeof FROM !== 'undefined' && FROM.find(x => x[0] === s.meta.from && !['none', 'other'].includes(x[0])) || [])[1], first1 = !!s.meta.from && s.meta.from !== 'none', moved = (s.meta.imports || []).length > 0 || S.projects.some(p => p.imp);
+  const bring = { text: `Bring your clients over from ${from || 'your old CRM'}`, note: 'Nobody is emailed or billed. Starting fresh? Press Skip.', done: moved || !!s.meta.impSkip, btn: 'Start', act: 'start.imp', skip: 'impSkip' };
+  return (first1 ? [bring] : []).concat([
     { text: other ? 'Set your offers and prices' : 'Set your packages and prices', note: 'The ones in here now are examples.', done: typeof exLeft === 'function' ? !exLeft() : !!s.meta.pkgSeen, btn: 'Open', act: 'start.pkg', alt: HOSTED ? ['Read them from my website', 'sw.open'] : null },
     { text: 'Connect your email', note: HOSTED && cfg.email && mailBroken() ? 'Connected, but the last email did not go out.' : 'So Elevate can email your clients, and email you if you forget your password.', done: HOSTED ? !!cfg.email && !mailBroken() : s.email.mode === 'gmail', btn: 'Set up', act: 'set.open', s: 'email' },
     { text: 'Set up card payments', note: 'Clients can then pay you online.', done: HOSTED ? !!(cfg.stripe || cfg.paypal || cfg.square || s.payments.link) : !!s.payments.link, btn: 'Set up', act: 'set.open', s: 'payments' },
     { text: 'Connect your Google Calendar', note: 'Busy times there close here, and bookings show up there. Use another calendar? Press Skip.', done: !!s.availability.gcalOn || !!s.meta.gcalSkip || !!(HOSTED && typeof ME !== 'undefined' && ME.calendar && ME.calendar.connected), btn: 'Connect', act: 'gcal.open', skip: 'gcalSkip' },
     { text: 'Put a form on your website', note: 'New leads then land in your pipeline by themselves.', done: !!s.meta.formShared || S.projects.some(p => !p.sample && !p.imp && /form/i.test(p.source || '')), btn: 'Open', act: 'start.form' },
-    { text: 'Bring your clients over from your old CRM', note: 'Starting fresh? Press Skip.', done: (s.meta.imports || []).length > 0 || !!s.meta.impSkip || S.projects.some(p => p.imp), btn: 'Import', act: 'start.imp', skip: 'impSkip' },
+    ...(first1 ? [] : [bring]),
     { text: 'Add Elevate to your phone as an app', note: 'It opens from your home screen like any other app.', done: !!s.meta.appAdded || !!s.meta.appSkip || asApp(), btn: 'Show me', act: 'start.phone', skip: 'appSkip' }
-  ]
+  ])
     // A one-click copy starts without its nightly update job (Cloudflare cannot copy it in). Only the owner can add it.
     .concat(HOSTED && typeof ME !== 'undefined' && ME.user && ME.user.role === 'owner' && ME.git && ME.git.copy ? [{ text: 'Turn on automatic updates', note: 'New versions then install by themselves.', done: !!ME.git.on, btn: 'Open', act: 'start.updates' }] : []);
 }
