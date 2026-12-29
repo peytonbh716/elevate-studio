@@ -14,7 +14,7 @@ function payerSlice(x, cfg) {
   const { p, py } = x, out = {}; KEYS.forEach(k => out[k] = []);
   out.settings = publicSettings(cfg); out.settings.payerView = py.name; out.settings.payerId = py.id; out.settings.availability = Object.assign({}, out.settings.availability, { portalBook: false });
   out.contacts = [{ id: 'payer', name: py.name, partnerName: '', email: py.email, phone: '', tags: [], notes: '' }];
-  out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
+  out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
   out.contracts = S.contracts.filter(c => c.projectId === p.id && (c.payerId === py.id || c.otherId === py.id) && c.status !== 'draft').map(c => Object.assign({}, c, { body: '', audit: c.payerId === py.id ? c.audit : [], parentId: '' }));
   out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
   return out;
@@ -74,7 +74,7 @@ function portalSlice(token, cfg) {
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
     team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, noLateFee: !!p.noLateFee,
-    tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
+    away: p.away ? { in: awayIn(p) } : null, signedIn: p.signedIn ? { in: p.signedIn.in, at: p.signedIn.at || '' } : null, tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
   out.contracts = S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId).map(x => Object.assign({}, x, { body: '' }));
@@ -532,7 +532,8 @@ function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
   const svc = str(d.services, 40).toLowerCase(), services = /both|\+/.test(svc) ? 'both' : /video|film/.test(svc) ? 'video' : 'photo';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(str(d.wedding_date, 10)) ? str(d.wedding_date, 10) : '';
-  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
+  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, d.already_known === true ? { via: str(d.source, 60) || 'another CRM', silent: true, home: true } : { via: str(d.source, 60) || 'API' });
+  if (d.already_known === true) { p.noAuto = true; p.imp = p.imp || 'moved'; p.firstResponseAt = p.created; }   // moved over by an assistant: as quiet as an import
   return { id: p.id, name: p.name, portal_url: portalUrl(p) };
 }
 
@@ -541,7 +542,7 @@ const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayM
 function payable(token, invoiceId, partId) {
   const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
-  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) };
+  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; if (awayInv(p, inv)) return { over: 'Payments for this booking are not made on this page. Contact the studio if you are not sure where to pay.' }; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) };
   const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   if (x) part.payBy = x.py.name; else delete part.payBy;
@@ -580,7 +581,7 @@ function setAutopay(projectId, card) { const p = proj(projectId); if (!p) return
 function autopayDue() {
   if (autoPaused()) return [];
   const td = today(), now = nowISO(), out = [];
-  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv)) return;
+  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv) || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv)) return;
     inv.schedule.forEach(x => { if (!x.paidAt && !x.apSkip && x.due && x.due <= td && x.apTry !== td && (x.apFails || 0) < 3 && !(x.apWait && x.apWait > now)) out.push({ projectId: p.id, invoiceId: inv.id, partId: x.id, attempt: x.apFails || 0, amount: Math.round(x.amount * 100), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${x.label} (${inv.number})`, card: p.autopay.card }); }); });
   return out;
 }
@@ -1049,7 +1050,7 @@ const MCP_TOOLS = [
   { name: 'list_appointments', ro: true, description: 'Calls and sessions coming up in the next N days (default 14).', inputSchema: { type: 'object', properties: { days: { type: 'integer' } } } },
   { name: 'list_unpaid', ro: true, description: 'Every payment that is due or overdue, with the client and the amount.', inputSchema: { type: 'object', properties: {} } },
   { name: 'list_workflows', ro: true, description: 'The studio\'s workflows, the stages, the email templates and the step and trigger types a new workflow can use.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'create_lead', description: 'Add a new lead to the pipeline. The studio\'s automatic reply and new-inquiry workflows run, exactly as for a website inquiry.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, partner_name: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, wedding_date: { type: 'string', description: 'YYYY-MM-DD' }, venue: { type: 'string' }, services: { type: 'string', description: 'photo, video or both' }, source: { type: 'string' }, budget: { type: 'string' }, notes: { type: 'string' } }, required: ['name'] } },
+  { name: 'create_lead', description: 'Add a new lead to the pipeline. The studio\'s automatic reply and new-inquiry workflows run, exactly as for a website inquiry. For someone who is being moved over from another CRM, or who is already a client, you must set already_known to true: then nothing is sent to them and no workflow starts.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, already_known: { type: 'boolean', description: 'True for anyone who is not a brand-new inquiry, such as people moved from another CRM. Nothing is sent to them.' }, partner_name: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, wedding_date: { type: 'string', description: 'YYYY-MM-DD' }, venue: { type: 'string' }, services: { type: 'string', description: 'photo, video or both' }, source: { type: 'string' }, budget: { type: 'string' }, notes: { type: 'string' } }, required: ['name'] } },
   { name: 'move_stage', description: 'Move a lead or client to another pipeline stage. Workflows that start on that stage will run.', inputSchema: { type: 'object', properties: { project_id: { type: 'string' }, stage: { type: 'string', description: 'Stage name or id' } }, required: ['project_id', 'stage'] } },
   { name: 'add_task', description: 'Add a to-do, on a project or on its own.', inputSchema: { type: 'object', properties: { title: { type: 'string' }, project_id: { type: 'string' }, due: { type: 'string', description: 'YYYY-MM-DD' } }, required: ['title'] } },
   { name: 'complete_task', description: 'Tick a to-do as done.', inputSchema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] } },
@@ -1191,7 +1192,9 @@ function crmCall(name, d, app) {
     else if (list === 'campaigns') { if (old && old.status && old.status !== 'draft') return fail('A campaign that has been sent or scheduled cannot be changed from here.'); next.status = 'draft'; delete next.sentAt; delete next.sendAt; }
     if (list === 'projects' && !old && !contactOf({ contactId: next.contactId }).id && !S.contacts.some(c => c.id === next.contactId)) return fail('A new project needs contactId, the id of a contact. Use create_lead to add a lead and its contact together.');
     if (old) { crmKeep(list, old); if (list === 'proposals' && next.until !== undefined && next.endsAt === undefined) { const day = str(next.until, 10); delete next.until; propEndSet(old, day ? { kind: 'date', day } : {}); } Object.assign(old, next); crmNote(app, name, list, old.id, 'Changed ' + (crmName(old) || 'a record') + ' in ' + list + ': ' + Object.keys(next).slice(0, 8).join(', ')); return { ok: true, id: old.id, changed: Object.keys(next) }; }
-    const rec = Object.assign({ id: uid(CRM_PRE[list] || 'r') }, next); if (list === 'workflows') { rec.active = !!rec.active; rec.steps = Array.isArray(rec.steps) ? rec.steps : []; rec.trigger = rec.trigger && TRIGGERS[rec.trigger.type] ? rec.trigger : { type: 'manual' }; }
+    const rec = Object.assign({ id: uid(CRM_PRE[list] || 'r') }, next); if (list === 'projects' && rec.noAuto === undefined) rec.noAuto = true;   // written in by an assistant: nobody is emailed until the owner switches it on
+    if (list === 'workflows') { rec.active = !!rec.active; rec.steps = Array.isArray(rec.steps) ? rec.steps : []; rec.trigger = rec.trigger && TRIGGERS[rec.trigger.type] ? rec.trigger : { type: 'manual' }; }
+    if (list === 'projects' && rec.noAuto && !rec.imp) rec.imp = 'moved';
     a.push(rec); crmNote(app, name, list, rec.id, 'Added ' + (crmName(rec) || 'a record') + ' to ' + list); return { ok: true, id: rec.id, added: true };
   }
   return fail('Unknown tool.');
