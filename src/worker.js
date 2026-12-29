@@ -518,9 +518,11 @@ async function pullOutlook(studioId, cfg) {
 /* Forward an inquiry and it becomes a lead: the owner sends it to their own address with +lead in it (sam+lead@gmail.com), which
    lands in the inbox Elevate already reads. Only mail from the owner or someone who can sign in counts. */
 const leadAddress = a => String(a || '').toLowerCase().replace(/^([^@+]+)(\+[^@]*)?@/, '$1+lead@');
+// Mail from the studio's own sending address is never a client writing in. Without this, a lead that carries that address (the owner testing with
+// their own email) turned every alert Elevate sent into a "new message", which sent another alert, and so on.
 async function mailLook(studioId, box) {
   const us = await q("select u.email from memberships m join users u on u.id = m.user_id where m.studio_id=$1 and m.role <> 'crew'", [studioId]), r = (await withStudio(studioId, null, api => api.call('({ wanted: contactEmails(), own: S.settings.studio.email, forms: formSenders() })'))).out;
-  return { wanted: r.wanted, forms: r.forms || [], own: [...new Set([box, r.own].concat(us.map(u => u.email)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))] };
+  const self = new Set([box, r.own, (await studioCfg(studioId)).fromEmail].map(x => String(x || '').trim().toLowerCase())); return { wanted: r.wanted.filter(x => !self.has(x)), forms: r.forms || [], own: [...new Set([box, r.own].concat(us.map(u => u.email)).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))] };
 }
 async function pullMail(studioId) {
   const cfg = await studioCfg(studioId); if (cfg.outlook) return pullOutlook(studioId, cfg); if (!cfg.gmail) return;

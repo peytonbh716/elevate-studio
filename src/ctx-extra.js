@@ -676,7 +676,7 @@ function inboundEmail(list) {
   let n = 0;
   (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => {
     const from = String(m.from || '').toLowerCase(), c = contactByEmail(from), mid = str(m.mid, 300);
-    if (!c || !from || (mid && S.messages.some(x => x.mid === mid))) return;
+    if (!c || !from || from === String(S.settings.studio.email || '').trim().toLowerCase() || (mid && S.messages.some(x => x.mid === mid))) return;
     const mine = S.projects.filter(x => x.contactId === c.id), p = mine.filter(x => x.status === 'active').sort((a, b) => String(b.stageAt || '').localeCompare(String(a.stageAt || '')))[0] || mine[0];
     if (!p) return;
     const when = new Date(m.date || '');
