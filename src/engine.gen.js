@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.23.0";
+export const VERSION = "3.24.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -1221,6 +1221,12 @@ const endShort = pr => { const s = endSay(pr).split(' at '); return `${fmtD(pr.u
 const endHold = pr => (propNeedsPay(pr) ? 'sign and pay' : pr.endsAt && !propInv(pr) ? 'sign and pay the first payment' : 'sign');
 const docProp = (kind, id) => S.proposals.find(q => (kind === 'proposal' ? q.id === id : kind === 'invoice' ? q.invoiceId === id : q.contractId && (q.contractId === id || (S.contracts.find(c => c.id === id && c.kind === 'extra') || {}).parentId === q.contractId))) || null;
 // An invoice whose proposal has ended: it cannot be paid, and nobody is reminded about it. (`shut` is set by the server for someone who pays on their own link.)
+/* A card saved without paying anything (p.cardAsk = { at }: the studio asked for it). It covers what is due after today; what is already due is still paid
+   by hand, so "nothing is charged today" is always true (setAutopay in src/ctx-extra.js marks those apSkip). */
+const cardParts = p => (p ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft' && !invShut(i) && !awayInv(p, i)).flatMap(i => i.schedule.filter(x => !x.paidAt && x.due && x.amount > 0).map(x => ({ inv: i, part: x }))).sort((a, b) => a.part.due.localeCompare(b.part.due)) : []);
+const cardLater = p => cardParts(p).filter(x => x.part.due > today());
+const cardAgain = p => S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && ((i.recur && i.recur.next) || i.monthly || i.recurFrom));
+const cardLink = p => { const x = cardLater(p)[0]; return x && portalUrl(p) ? portalUrl(p) + '#invoice-' + x.inv.id : ''; };
 const invShut = inv => !!inv && (inv.shut === true || propEnded(docProp('invoice', inv.id)));
 // Signed but not paid in time: the date counts as open again. Opening the proposal again takes it back.
 const dateLetGo = p => !S.invoices.some(i => i.projectId === p.id && i.schedule.some(x => x.paidAt)) && S.proposals.some(q => q.projectId === p.id && q.endsAt && propEnded(q));
@@ -1627,7 +1633,7 @@ function dropMail(id) { const t = S.emailTpls.find(x => x.id === id); if (!t || 
 /* ---------- workflows ---------- */
 const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
 const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_sent: 'A contract is sent', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', appointment_ended: 'A call or session ends', form_submitted: 'A form is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', appointment_noshow: 'Someone is marked as a no-show', appointment_showed: 'Someone is marked as showed up', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', recording_ready: 'A new recording is ready', group_call: 'A group call is starting', manual: 'Started by hand' };
-const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', send: 'Send a link, file or document', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
+const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for your AI', form: 'Send questionnaire', send: 'Send a link, file or document', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
 const STEP_MORE = { quote: 'Create a proposal', if: 'If / else', wait: 'Wait', until: 'Wait until something happens', note: 'Add a note', untag: 'Remove a tag', list: 'Add to the email list', start: 'Start another workflow', stop: 'End this workflow' };
 const STEP_ALL = Object.assign({}, STEP_TYPES, STEP_MORE);
@@ -1805,7 +1811,7 @@ function stepText(s) {
   if (s.type === 'app') return (s.appName || 'Another app') + ': ' + (s.toolName || 'no action chosen yet');
   if (s.type === 'meta') return 'Send to Meta: ' + (s.metaCustom != null ? metaName(s.metaCustom) || 'custom event' : s.metaEvent || 'Lead');
   if (s.type === 'text') return 'Text: ' + (s.title || '');
-  if (s.type === 'claude') return 'Job for Claude: ' + (s.title || '');
+  if (s.type === 'claude') return 'Job for your AI: ' + (s.title || '');
   if (s.type === 'if') return 'If ' + (((l, j) => (l.length > 3 ? l.slice(0, 2).join(j) + ', ' + (s.any ? 'or ' : 'and ') + (l.length - 2) + ' more' : l.join(j)))((s.tests || []).map(wfTestText).filter(Boolean), s.any ? ' or ' : ' and ') || 'always');
   if (s.type === 'wait') return 'Wait';
   if (s.type === 'until') return 'Wait until ' + untilText(s);
@@ -3166,7 +3172,7 @@ function portalSlice(token, cfg) {
   out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p); { const x = portalDesign(p); if (x) out.settings.studio.portalDz = x.id; }
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
-    team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, noLateFee: !!p.noLateFee,
+    team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, cardAsk: p.cardAsk ? { at: p.cardAsk.at } : null, noLateFee: !!p.noLateFee,
     away: p.away ? { in: awayIn(p) } : null, signedIn: p.signedIn ? { in: p.signedIn.in, at: p.signedIn.at || '' } : null, tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
@@ -3672,7 +3678,20 @@ function markPaid(invoiceId, partId, amountCents, method, ref) {
 }
 
 /* Autopay: the client saved a card and agreed to be charged on each due date. The server asks which payments are due, charges them, and reports back. */
-function setAutopay(projectId, card) { const p = proj(projectId); if (!p) return; p.autopay = { on: true, card: str(card, 40) || 'card', since: nowISO() }; log(p, 'payment', `Client turned on autopay with their ${p.autopay.card}`); }
+function setAutopay(projectId, card) { const p = proj(projectId); if (!p) return; delete p.cardAsk; p.autopay = { on: true, card: str(card, 40) || 'card', since: nowISO() }; log(p, 'payment', `Client turned on autopay with their ${p.autopay.card}`); }
+/* A card saved on its own, with nothing paid. Only when the studio asked for one, or to replace the card already in use. */
+function cardAskOk(token) {
+  const p = projectByToken(token); if (!p || p.status !== 'active' || !((p.autopay && p.autopay.on) || (p.cardAsk && cardLater(p).length))) return null;
+  return { projectId: p.id, email: contactOf(p).email, acct: str(p.stripeAcct, 40) };
+}
+function cardSaved(projectId, card) {
+  const p = proj(projectId); if (!p || p.status !== 'active') return 'ignored'; const had = !!(p.autopay && p.autopay.on), td = today();
+  // They were told nothing is charged today, so a payment already due stays theirs to make. With a new card for one that failed, the tries start again tomorrow.
+  cardParts(p).forEach(({ part }) => { if (part.due <= td && !had) part.apSkip = true; else if (part.apFails) { delete part.apFails; part.apTry = td; } });
+  delete p.cardAsk; p.autopay = { on: true, card: str(card, 40) || 'card', since: nowISO() };
+  log(p, 'payment', had ? `Client changed their saved card to ${p.autopay.card}` : `Client saved their ${p.autopay.card}. Later payments are charged on their due dates`);
+  if (typeof autoLog === 'function') autoLog(p, had ? 'Their saved card was changed' : 'They saved a card for their later payments', p.autopay.card, 'money'); emit('card.saved', p, { card: p.autopay.card }); return 'card';
+}
 function autopayDue() {
   if (autoPaused()) return [];
   const td = today(), now = nowISO(), out = [];
@@ -4157,7 +4176,7 @@ const MCP_TOOLS = [
   { name: 'get_email_template', ro: true, description: 'The subject and body of one of the studio\'s email templates (ids come from list_workflows). Use it to write in the studio\'s own voice.', inputSchema: { type: 'object', properties: { template_id: { type: 'string' } }, required: ['template_id'] } },
   { name: 'send_email', description: 'Email the client on a project, from the studio\'s own address. The body is plain text and may use **bold**, *italic*, __underline__, a line starting with "> " for a quote, and [words](https://link); the studio\'s signature is added for you, so do not write one. It always goes to that client\'s email on file and is saved in the project\'s Messages. ALWAYS show the owner the full subject and body and get a clear yes before sending. Set hold_for_review to true to leave it waiting in Elevate for the owner to send. You may use fields such as {{client.firstName}}, {{event.date}} and {{portal.link}}.', inputSchema: { type: 'object', properties: { project_id: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string', description: 'Plain text' }, hold_for_review: { type: 'boolean', description: 'true: do not send; leave it in Messages for the owner to approve' } }, required: ['project_id', 'subject', 'body'] } },
   { name: 'rewrite_reply', description: 'Rewrite a first reply that is waiting for the owner, so it sounds like the owner wrote it. Get message_id, the draft and examples of how the owner writes from list_jobs_for_claude. Keep every fact, price, date and link as it is and add none. It is saved, not sent: the owner still presses Send.', inputSchema: { type: 'object', properties: { message_id: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' } }, required: ['message_id', 'subject', 'body'] } },
-  { name: 'list_jobs_for_claude', description: 'Also lists first replies to new leads that are waiting to be rewritten the way the owner writes (use rewrite_reply). Jobs that the studio\'s workflows left for you (a workflow step called "Leave a job for Claude"). Each has the instruction, the project and the client. Do each job with the other tools, then call complete_task with its task_id so it is not done twice. Call this when the owner asks what is waiting, or on whatever schedule the owner set for you.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
+  { name: 'list_jobs_for_claude', description: 'Also lists first replies to new leads that are waiting to be rewritten the way the owner writes (use rewrite_reply). Jobs that the studio\'s workflows left for you (a workflow step called "Leave a job for your AI"). Each has the instruction, the project and the client. Do each job with the other tools, then call complete_task with its task_id so it is not done twice. Call this when the owner asks what is waiting, or on whatever schedule the owner set for you.', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'list_templates', description: 'The studio\'s email templates, contract templates, proposal templates and packages, by name. Call this before making a new template so you do not make a second copy.', inputSchema: { type: 'object', properties: {} } },
   { name: 'create_contract_template', description: 'Save a new contract template. Write the full agreement as plain text, one clause per paragraph, with a short heading line before each clause. Smart fields such as {{client.fullNames}}, {{event.date}}, {{event.venue}}, {{project.total}} and {{studio.name}} are filled in for each client. This does not send or sign anything. Tell the owner to read it under Tools, Templates, and to have their own lawyer check it.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, body: { type: 'string', description: 'The full text of the agreement.' } }, required: ['name', 'body'] } },
   { name: 'create_proposal_template', description: 'Save a new designed proposal template the owner can pick when starting a proposal. Give the blocks in order. Block types: hero (title, sub), heading (text), text (text), image (src, caption), gallery (srcs), split (title, text, src), video (url: YouTube, Vimeo or MP4 link), quote (text, who), faq (items: [{q, a}]), steps (title, items), columns (title, items, up to 6), addons (title, note), button (label, url), divider, packages (title, note). Include exactly one packages block: it is where the client picks and books. Images must be https links the owner gave you; leave src empty otherwise and tell the owner to add photos. Smart fields work in text. Tell the owner to open it under Tools, Templates, Proposals to check it.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, look: { type: 'string', enum: ['studio', 'paper', 'white', 'dark'], description: 'studio follows the CRM\'s own colors.' }, width: { type: 'string', enum: ['narrow', 'medium', 'wide'] }, blocks: { type: 'array', items: { type: 'object' } } }, required: ['name', 'blocks'] } },
@@ -4298,7 +4317,7 @@ function crmCall(name, d, app) {
 const mcpStage = v => { const k = str(v, 60).toLowerCase(); return stagesOn().find(s => s.id.toLowerCase() === k || s.name.toLowerCase() === k) || null; };
 const mcpRow = p => { const c = contactOf(p), m = projMoney(p); return { project_id: p.id, name: p.name, couple: coupleName(c), email: c.email || '', phone: c.phone || '', stage: stage(p.stage).name, status: p.status, wedding_date: p.eventDate || '', venue: p.venue || '', source: p.source || '', referred_by: p.referrer || '', value: m.total, paid: m.paid, owed: m.balance, value_is_estimate: !!m.est, created: String(p.created || '').slice(0, 10) }; };
 function mcpCall(a) {
-  const name = str(a && a.name, 60), d = (a && a.args && typeof a.args === 'object' && !Array.isArray(a.args)) ? a.args : {}, td = today(), fail = t => ({ error: t });
+  const by = str(a && a.app, 40) || 'Claude', name = str(a && a.name, 60), d = (a && a.args && typeof a.args === 'object' && !Array.isArray(a.args)) ? a.args : {}, td = today(), fail = t => ({ error: t });
   if (/^crm_/.test(name)) return crmCall(name, d, a && a.app);
   const P = id => proj(str(id, 60));
   if (name === 'pipeline_summary') {
@@ -4343,7 +4362,7 @@ function mcpCall(a) {
   if (name === 'create_lead') { const r = apiLead(d); return r.error ? fail(r.error) : { project_id: r.id, name: r.name, added: true }; }
   if (name === 'move_stage') {
     const p = P(d.project_id), st = mcpStage(d.stage); if (!p) return fail('No project with that id.'); if (!st) return fail('No stage called "' + str(d.stage, 60) + '". Stages: ' + stagesOn().map(s => s.name).join(', '));
-    const from = stage(p.stage).name; setStage(p, st.id, { by: 'Claude' }); return { project_id: p.id, from, now: stage(p.stage).name };
+    const from = stage(p.stage).name; setStage(p, st.id, { by }); return { project_id: p.id, from, now: stage(p.stage).name };
   }
   if (name === 'add_task') {
     const title = str(d.title, 200), p = d.project_id ? P(d.project_id) : null; if (!title) return fail('A title is required.'); if (d.project_id && !p) return fail('No project with that id.');
@@ -4351,23 +4370,23 @@ function mcpCall(a) {
     return { task_id: t.id, title, due, project: p ? p.name : '' };
   }
   if (name === 'complete_task') { const t = S.tasks.find(x => x.id === str(d.task_id, 60)); if (!t) return fail('No task with that id.'); setTaskDone(t, true); return { task_id: t.id, done: true }; }
-  if (name === 'add_note') { const p = P(d.project_id), text = str(d.text, 2000); if (!p) return fail('No project with that id.'); if (!text) return fail('The note is empty.'); log(p, 'note', 'Note (Claude): ' + text); return { project_id: p.id, added: true }; }
+  if (name === 'add_note') { const p = P(d.project_id), text = str(d.text, 2000); if (!p) return fail('No project with that id.'); if (!text) return fail('The note is empty.'); log(p, 'note', `Note (${by}): ` + text); return { project_id: p.id, added: true }; }
   if (name === 'get_email_template') { const t = S.emailTpls.find(e => e.id === str(d.template_id, 60)); return t ? { id: t.id, name: t.name, subject: t.subject, body: t.body } : fail('No template with that id. list_workflows shows them.'); }
   if (name === 'find_client_by_phone') { const l = phoneWho(str(d.phone, 40)); return { matches: l.flatMap(c => { const ps = S.projects.filter(y => y.contactId === c.id), p = ps.filter(y => y.status === 'active').slice(-1)[0] || ps.slice(-1)[0]; return p ? [{ project_id: p.id, client: c.name, partner: c.partnerName || '', who: phoneKey(c.phone) === phoneKey(d.phone) ? 'client' : 'partner', texts_off: !!c.noText, assistant_off: !!(p.noTextAi || p.noAuto) }] : []; }) }; }
   if (name === 'get_client_facts') { const p = P(d.project_id); if (!p) return fail('No project with that id.'); return Object.assign({ project_id: p.id }, clientFacts(p), { saved_answers: (S.settings.faqs || []).slice(0, 40), last_texts: (S.texts || []).filter(t => t.projectId === p.id && t.ch !== 'ig').slice(-12).map(t => ({ direction: t.dir, body: t.body, at: t.ts, by: t.dir === 'in' ? 'client' : t.ai ? 'assistant' : t.auto ? 'automatic' : 'owner', status: t.status })) }); }
   if (name === 'send_text') {
     const p = P(d.project_id), body = str(d.body, 1200); if (!p) return fail('No project with that id.'); if (!body) return fail('A message is required.'); const c = contactOf(p), to = d.to_partner ? c.partnerPhone : c.phone; if (!phoneE164(to)) return fail('There is no mobile number on file.'); if (c.noText) return fail('This client replied STOP, so texts to them are off.'); if (p.noTextAi || p.noAuto) return fail('The owner turned automatic messages off for this client.');
-    if ((S.texts || []).filter(t => t.by === 'Claude' && Date.now() - Date.parse(t.ts) < 36e5).length >= 30) return fail('30 texts have gone out this way in the last hour, which is the limit.'); const draft = d.mode !== 'send', t = sendText(p, body, { to, ai: true, aiName: 'Your assistant', by: 'Claude', draft }); return { text_id: t.id, status: t.status, note: draft ? 'Waiting in Elevate: Messages, Texts. The owner presses Send.' : 'On its way from the studio\'s number, and saved in the conversation.' };
+    if ((S.texts || []).filter(t => (t.ai || t.by === 'Claude') && Date.now() - Date.parse(t.ts) < 36e5).length >= 30) return fail('30 texts have gone out this way in the last hour, which is the limit.'); const draft = d.mode !== 'send', t = sendText(p, body, { to, ai: true, aiName: 'Your assistant', by, draft }); return { text_id: t.id, status: t.status, note: draft ? 'Waiting in Elevate: Messages, Texts. The owner presses Send.' : 'On its way from the studio\'s number, and saved in the conversation.' };
   }
   if (name === 'log_text') {
     const p = P(d.project_id), body = str(d.body, 1600), sid = str(d.provider_sid, 60), at = Date.parse(d.sent_at || ''); if (!p) return fail('No project with that id.'); if (!body) return fail('A message is required.'); S.texts = S.texts || []; if (sid && S.texts.some(t => t.sid === sid)) return { skipped: true, note: 'Already saved.' };
-    const out = d.direction === 'out', c = contactOf(p), n = phoneE164(c.phone); S.texts.push(Object.assign({ id: uid('x'), projectId: p.id, dir: out ? 'out' : 'in', body, ts: isNaN(at) ? nowISO() : new Date(Math.min(at, Date.now())).toISOString(), sid, status: out ? 'sent' : 'received', by: 'Claude', read: out }, out ? { to: n, ai: true, aiName: 'Your assistant' } : { from: n })); return { saved: true };
+    const out = d.direction === 'out', c = contactOf(p), n = phoneE164(c.phone); S.texts.push(Object.assign({ id: uid('x'), projectId: p.id, dir: out ? 'out' : 'in', body, ts: isNaN(at) ? nowISO() : new Date(Math.min(at, Date.now())).toISOString(), sid, status: out ? 'sent' : 'received', by, read: out }, out ? { to: n, ai: true, aiName: 'Your assistant' } : { from: n })); return { saved: true };
   }
   if (name === 'send_email') {
     const p = P(d.project_id), subject = str(d.subject, 200), body = String(d.body == null ? '' : d.body).slice(0, 20000).trim(); if (!p) return fail('No project with that id.'); if (!subject || !body) return fail('A subject and a message are both required.');
     const c = contactOf(p); if (!isEmailish(c.email)) return fail('This client has no email address on file.'); if (S.settings.email.mode !== 'live') return fail('Email is not connected in Elevate yet. The owner connects it in Setup, then Integrations, then Gmail.');
-    const hourAgo = new Date(Date.now() - 36e5).toISOString(); if (S.messages.filter(m => m.via === 'Claude' && m.ts > hourAgo).length >= 20) return fail('Claude has sent 20 emails in the last hour, which is the limit. Try again later, or send from Elevate.');
-    const m = sendEmail(p, { subject: fill(subject, p), body: fill(body, p) }); m.via = 'Claude'; if (d.hold_for_review) m.status = 'queued';
+    const hourAgo = new Date(Date.now() - 36e5).toISOString(); if (S.messages.filter(m => m.via && m.ts > hourAgo).length >= 20) return fail('Your AI has sent 20 emails in the last hour, which is the limit. Try again later, or send from Elevate.');
+    const m = sendEmail(p, { subject: fill(subject, p), body: fill(body, p) }); m.via = by; if (d.hold_for_review) m.status = 'queued';
     return { project_id: p.id, to: m.to, subject: m.subject, sent: !d.hold_for_review, note: d.hold_for_review ? 'Waiting in Elevate: Messages. The owner presses Send now.' : 'Sent from the studio\'s address and saved in the project\'s Messages.' };
   }
   if (name === 'list_jobs_for_claude') return { jobs: S.tasks.filter(t => t.forClaude && !t.done).slice(0, 50).map(t => { const p = proj(t.projectId), c = p ? contactOf(p) : null; return { task_id: t.id, job: t.title, created: t.created, project_id: p ? p.id : '', project: p ? p.name : '', client: c ? c.name : '', stage: p ? stage(p.stage).name : '' }; }), replies_to_rewrite: S.messages.filter(m => m.reply && !m.voiced && m.status === 'queued' && !m.autoGo && proj(m.projectId)).slice(0, 20).map(m => Object.assign({ message_id: m.id, project_id: m.projectId }, replyFacts(m))), how_the_owner_writes: styleSamples(6) };
@@ -4514,6 +4533,8 @@ function refundAsk(a) {
     "campaignAgain(a)": function (a) { return (campaignAgain(a)); },
     "campaignBatch(a)": function (a) { return (campaignBatch(a)); },
     "campaignMark(a)": function (a) { return (campaignMark(a)); },
+    "cardAskOk(a)": function (a) { return (cardAskOk(a)); },
+    "cardSaved(a.p, a.card)": function (a) { return (cardSaved(a.p, a.card)); },
     "cartNudge(a)": function (a) { return (cartNudge(a)); },
     "composioEvent(a)": function (a) { return (composioEvent(a)); },
     "crewDo(a)": function (a) { return (crewDo(a)); },

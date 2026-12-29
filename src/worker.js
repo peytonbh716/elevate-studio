@@ -776,8 +776,21 @@ async function settleOrder(studioId, session, base) {
   const sd = session.shipping_details || session.collected_information?.shipping_details || null, a = sd && sd.address ? { name: sd.name, line1: sd.address.line1, line2: sd.address.line2, city: sd.address.city, state: sd.address.state, zip: sd.address.postal_code, country: sd.address.country } : null;
   return (await withStudio(studioId, base, api => api.call('orderPaid(a)', { id: md.order_id, amount: session.amount_total, ref: session.payment_intent || session.id, ship: a }))).out;
 }
+/* A card saved without a payment. Each checkout counts once: opening its return address again later must not switch automatic payments back on. */
+async function settleCard(studioId, session, base, acct) {
+  const md = session.metadata || {}, id = String(session.id || '').slice(0, 200); if (session.status !== 'complete' || md.studio_id !== studioId || md.card_only !== '1' || !md.project_id || !session.customer || !session.setup_intent) return 'ignored';
+  if ((await q('select id from paid_sessions where id=$1', [id])).length) return 'card';
+  const cfg = await studioCfg(studioId), si = await stripeReq(stripeKeyOf(cfg, acct), 'GET', '/v1/setup_intents/' + encodeURIComponent(typeof session.setup_intent === 'object' ? session.setup_intent.id : session.setup_intent) + '?expand[]=payment_method');
+  const pm = si.payment_method && typeof si.payment_method === 'object' ? si.payment_method : { id: si.payment_method }; if (si.status !== 'succeeded' || !pm.id) return 'ignored';
+  const card = pm.card ? `${pm.card.brand || 'card'} ending ${pm.card.last4 || ''}`.trim() : 'card';
+  await q('insert into autopay(studio_id, project_id, customer, pm, card, acct) values($1,$2,$3,$4,$5,$6) on conflict (studio_id, project_id) do update set customer = excluded.customer, pm = excluded.pm, card = excluded.card, acct = excluded.acct', [studioId, md.project_id, String(session.customer), String(pm.id), card, stripeAcctOf(cfg, acct)]);
+  const r = await withStudio(studioId, base, api => api.call('cardSaved(a.p, a.card)', { p: md.project_id, card }));
+  await q('insert into paid_sessions(id, studio_id) values($1,$2) on conflict do nothing', [id, studioId]).catch(() => { });
+  return r.out;
+}
 async function settleSession(studioId, session, base, acct) {
   const md = session.metadata || {};
+  if (session.mode === 'setup') return settleCard(studioId, session, base, acct);
   if (session.payment_status === 'paid' && md.studio_id === studioId && md.tip === '1' && md.project_id) {
     // A tip: the amount written down is what Stripe collected.
     return (await withStudio(studioId, base, api => api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: session.amount_total, ref: session.payment_intent || session.id }))).out;
@@ -1997,6 +2010,18 @@ app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async
   if (!/^https:\/\//.test(String(s.url || '')) && !VARS.STRIPE_API_URL) throw new HttpError(502, 'The payment service did not return a checkout page.');
   res.json({ url: s.url });
 }));
+/* Save a card, pay nothing. Stripe's own page takes the card; the consent is ticked on ours first. */
+app.post('/api/public/portal/:token/card', limit('pay', 20, 6e5), wrap(async (req, res) => {
+  const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
+  const sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req); if (!cfg.stripe) throw new HttpError(400, 'Cards are not set up for this studio yet.'); await portalOpenTo(req, token);
+  if ((req.body || {}).agree !== true) throw new HttpError(400, 'Tick the box first.');
+  const x = (await withStudio(sid, base, api => api.call('cardAskOk(a)', token))).out; if (!x) throw new HttpError(400, 'There is nothing to save a card for right now.');
+  const back = `${base}/p/${token}`, params = { mode: 'setup', 'payment_method_types[0]': 'card', customer_creation: 'always', success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back, 'metadata[studio_id]': sid, 'metadata[project_id]': x.projectId, 'metadata[card_only]': '1', 'setup_intent_data[metadata][project_id]': x.projectId };
+  if (isEmail(x.email) && !/@example\./i.test(x.email)) params.customer_email = x.email;
+  const s = await stripeReq(stripeKeyOf(cfg, x.acct), 'POST', '/v1/checkout/sessions', params);
+  if (!/^https:\/\//.test(String(s.url || '')) && !VARS.STRIPE_API_URL) throw new HttpError(502, 'The payment service did not return a checkout page.');
+  res.json({ url: s.url });
+}));
 /* A tip from the client's page, through the studio's own Stripe. Nothing here touches an invoice. */
 app.post('/api/public/portal/:token/tip', limit('pay', 20, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
@@ -2040,6 +2065,7 @@ const PEYTONBOT_RETURN = ['https://peyton-bot-ai-coach.replit.app/elevate/callba
 const assistantOf = u => { const s = String(u || '');
   if (CLAUDE_RETURN.includes(s) || (VARS.ALLOW_PRIVATE_HOOKS === '1' && /^http:\/\/localhost:\d+\/claude-test$/.test(s))) return 'Claude';
   if (s === 'https://chatgpt.com/connector_platform_oauth_redirect' || /^https:\/\/chatgpt\.com\/connector\/oauth\/[\w-]{1,120}$/.test(s)) return 'ChatGPT';
+  if (s === 'https://grok.com/connectors-oauth-exchange-code/') return 'Grok';
   if (PEYTONBOT_RETURN.includes(s)) return 'PeytonBot';
   return ''; };
 const returnOk = u => { if (assistantOf(u)) return true; let x; try { x = new URL(String(u || '')); } catch (e) { return false; }
@@ -2059,8 +2085,8 @@ app.get('/.well-known/oauth-authorization-server/mcp', (req, res) => res.json(oa
 app.get('/.well-known/oauth-protected-resource', (req, res) => res.json(resourceMeta(baseUrl(req))));
 app.get('/.well-known/oauth-protected-resource/mcp', (req, res) => res.json(resourceMeta(baseUrl(req))));
 app.post('/oauth/register', limit('oauthreg', 30, 6e5), (req, res) => {
-  const b = req.body || {}, uris = Array.isArray(b.redirect_uris) ? b.redirect_uris.map(String).slice(0, 4) : [];
-  if (!uris.length || !uris.every(returnOk)) return res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'This CRM only returns to a secure (https) web address.' });
+  const b = req.body || {}, uris = Array.isArray(b.redirect_uris) ? b.redirect_uris.map(String).slice(0, 12).filter(returnOk).slice(0, 4) : [];   // some assistants list several, a few of them for apps on a computer: the ones that are not a secure web address are left out
+  if (!uris.length) return res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'This CRM only returns to a secure (https) web address.' });
   res.status(201).set('Cache-Control', 'no-store').json({ client_id: clientMake(uris), client_name: String(b.client_name || 'Assistant').slice(0, 60), redirect_uris: uris, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] });
 });
 // The page the owner sees. It has no power by itself: it asks the two addresses below, which check the login.
