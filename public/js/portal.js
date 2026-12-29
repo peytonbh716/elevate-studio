@@ -589,6 +589,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.21.1', [
+    ['No more emails about Elevate\'s own emails', 'If a lead had the same email address you send from, Elevate could keep emailing you "New message". It now ignores its own emails.'],
+  ]],
   ['3.21.0', [
     ['Help on every page', 'Press Help at the top for the support chat, the tutorials and reporting a problem. The support chat answers questions about Elevate any time of day.'],
     ['Wedding Pro Collective', "Peyton's free group for wedding pros: marketing, pricing, sales and ads training, and a place to ask anything. The link is at the top of every page. You can take it off under Setup, Customize, Menu."],
