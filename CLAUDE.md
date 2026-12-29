@@ -1,4 +1,6 @@
-# Instructions for Claude
+# Instructions for the AI helping with this folder
+
+This applies to any assistant: Claude, Codex or another.
 
 This folder is a complete CRM for a wedding photographer or videographer. The person you are helping is probably
 not technical. Use plain words, do one step at a time, and tell them what you are about to do before you do it.
@@ -1482,3 +1484,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - `p.noAuto` keeps imported people quiet. `p.away = { in, at, unsure }` means they still pay in the old CRM: the invoices an import made for them cannot be paid here, charged, reminded about or called overdue (`awayInv` in engine.js, `payable` and `autopayDue` in ctx-extra.js). Anything new that emails, bills or chases a client has to ask `awayInv(p, inv)` first.
 - `p.signedIn = { in, at }` means they signed their contract there. `p.told` means a file said what the whole price is. Without it Elevate asks the owner and never shows them as paid in full.
 - Only the owner moves someone (`sw2.move`), after saying they turned the old payments off.
+
+## 3.24.0
+
+- **A card saved with nothing paid.** `p.cardAsk` (the studio asked) shows `cardBox` on the invoice in the client's portal; `POST /api/public/portal/:token/card`
+  opens Stripe Checkout in setup mode; `settleCard` (worker.js) stores the card and calls `cardSaved` (ctx-extra.js). Payments due on or before that day get `apSkip`, so "nothing is
+  charged today" is always true. One checkout counts once (`paid_sessions`). `cardParts`, `cardLater` and `cardLink` are in engine.js, the studio's side (`cardRow`, `card.ask`) in views-b.js.
+  Clients whose invoice is still paid in an old CRM (`awayInv`) can never be asked. A client can change a card in use from the same box.
+- **Any AI, not one.** Buttons never name an assistant until the owner has picked one (`settings.meta.ai`, `aiName`, `aiOpen`, `aiPick` in ui.js) or only one is connected.
+  Each assistant has its own row under Integrations (`CN_AI` in connections.js). What an assistant does is logged under its own name (`a.app` in `mcpCall`). New words on a screen say "your AI".
+  The step type is still stored as `claude`, and the tool is still `list_jobs_for_claude`, so saved workflows and connected assistants keep working.

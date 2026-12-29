@@ -44,6 +44,9 @@ p{margin:0}button{font:inherit;cursor:pointer}
 .after{width:min(100%,600px);text-align:center;color:var(--muted);margin-top:18px}.after b{color:var(--ink);font-weight:600}
 .help{width:min(100%,600px);text-align:center;margin-top:14px;font-size:15px;color:var(--muted)}.help a{color:var(--ink)}
 @media (max-width:520px){.steps li{grid-template-columns:38px 1fr;padding:20px 18px}.num{width:38px;height:38px;font-size:18px}.steps .btn{grid-column:2;justify-self:start;margin-top:8px}.tip{grid-column:1/-1}}
+.phone{display:none;width:min(100%,600px);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:16px}
+.phone b{font:700 20px/1.2 "Bricolage Grotesque",sans-serif}.phone p{color:var(--muted);font-size:16px;margin:4px 0 12px}.phone div{display:flex;flex-wrap:wrap;gap:10px}
+@media (max-width:820px) and (pointer:coarse){.phone{display:block}}
 </style>
 <header class="top"><span class="brand">Elevate</span><span class="beta">Beta</span></header>
 <div class="intro">
@@ -51,6 +54,11 @@ p{margin:0}button{font:inherit;cursor:pointer}
   <p>Three steps. It takes a few minutes, and you only do it once.</p>
 </div>
 <div class="video"><iframe src="https://www.loom.com/embed/fa36210ed8d546a2b6585ca9951169ef?hideEmbedTopBar=true" title="How to install Elevate" allowfullscreen loading="lazy"></iframe></div>
+<div class="phone" id="phone">
+  <b>On your phone?</b>
+  <p>Installing is much easier on a computer. Send yourself this page and open it there.</p>
+  <div><a class="btn go" id="mail-me" href="mailto:?subject=Install%20Elevate&body=Open%20this%20on%20your%20computer%20to%20install%20Elevate%3A%0A%0Ahttps%3A%2F%2Fpeytonbh716.github.io%2Felevate-studio%2F">Email me the link</a><button class="btn" type="button" id="send-me">Copy the link</button></div>
+</div>
 <ol class="steps">
   <li>
     <span class="num" aria-hidden="true">1</span>
@@ -70,7 +78,12 @@ p{margin:0}button{font:inherit;cursor:pointer}
     <details class="tip"><summary><b>See a GitHub settings page instead?</b></summary>Your GitHub is already connected to another Cloudflare account. Scroll to the bottom of that page and press <b>Uninstall</b>, then come back here and press Install Elevate again. If you have a website that updates through that connection, or this does not work, make a new GitHub account and use that instead.</details>
   </li>
 </ol>
-<p class="after">When the build says Success, Cloudflare shows your address (it ends in workers.dev). Open it and choose <b>Create your account</b>. Do it right away: the first person to do it is the owner.</p>
-<p class="help">Stuck on a step? <a href="report.html">Tell us what happened</a>.</p>
+<p class="after">When the build says Success, Cloudflare shows your address (it ends in workers.dev). Open it and choose <b>Create your account</b>. Do it right away: the first person to do it is the owner. Then press <b>Turn on automatic updates</b> on the checklist, so new versions install by themselves.</p>
+<p class="help">Stuck on a step? <a href="https://support.elevatecrm.co" target="_blank" rel="noopener">Ask the support chat</a> or <a href="report.html">tell us what happened</a>.</p>
+<script>
+(function(){var u='https://peytonbh716.github.io/elevate-studio/',b=document.getElementById('send-me');if(navigator.share)b.textContent='Send it another way';
+b.addEventListener('click',function(){if(navigator.share){navigator.share({title:'Install Elevate',url:u}).catch(function(){});return}
+navigator.clipboard.writeText(u).then(function(){b.textContent='Copied'},function(){b.textContent=u})})})();
+</script>
 </body>
 </html>

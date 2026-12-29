@@ -469,7 +469,7 @@ const IMP_SOURCES = {
   ghl: ['GoHighLevel', 'In GoHighLevel, export your opportunities and your contacts. Your pipeline stages come across too.'],
   other: ['Another CRM or a spreadsheet', 'A spreadsheet from any CRM works, as an Excel or CSV file. One row per lead, client or payment. Your statuses, deal values and extra columns come across too, and you check where everything goes before anything is added.'],
   close: ['Close CRM', 'In Close, open Leads with no filters, press the three dots at the top right of the list and choose Export. Pick Type: Leads, Format: JSON and All fields. Close emails you a link to the file. Your lead statuses become a pipeline of their own here, and your custom fields come across too.'],
-  claude: ['A file your Claude made', 'For any other CRM: ask your Claude to follow MIGRATE.md in your Elevate folder. It writes one file with your leads, clients, payments and templates, and you import it here.']
+  claude: ['A file your AI made', 'For any other CRM: ask your AI to follow MIGRATE.md from the Elevate page on GitHub. It writes one file with your leads, clients, payments and templates, and you import it here.']
 };
 let IMP = null;
 const impKv = (k, v) => `<div class="kv"><span>${esc(k)}</span><b>${v}</b></div>`;

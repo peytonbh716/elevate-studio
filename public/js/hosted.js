@@ -167,7 +167,7 @@ function hostedConnect(name) {
   if (name === 'meta') return hostedAds(c) + '<h4 style="margin:16px 0 6px">Send events to Meta (pixel)</h4>' + hostedPixel(c);
   if (name === 'ai') return `<form data-form="h.ai" class="stack tight"><div class="fgrid">${sel('Whose AI', 'ai_provider', [['anthropic', 'Claude (Anthropic)'], ['openai', 'ChatGPT (OpenAI)']], c.aiProvider || 'anthropic')}${fld('Model name (optional)', 'ai_model', c.aiModel || '', { attrs: 'placeholder="Leave empty for the usual one"' })}<label class="field full"><span>Your API key${c.ai ? ' (saved; paste a new one to replace it)' : ''}</span><input name="ai_key" id="f-ai_key" type="password" autocomplete="off" ${c.ai ? '' : 'required'}></label></div>
       <p class="small muted">An API key is made in the provider's developer console (console.anthropic.com or platform.openai.com) and is billed separately from a Claude or ChatGPT subscription. When you draft, the client's names, date, venue and the last few emails are sent to that provider. The key is kept on your own server and never shown again.</p>
-      <div class="row"><button class="btn primary">${c.ai ? 'Save' : 'Turn on AI drafting'}</button>${c.ai ? '<button type="button" class="btn danger" data-act="h.aiOff">Turn off</button>' : ''}</div></form>`;
+      <div class="row"><button class="btn primary">${c.ai ? 'Save' : 'Turn on AI drafting'}</button>${c.ai ? '<button type="button" class="btn danger" data-act="h.draftOff">Turn off</button>' : ''}</div></form>`;
   return '';
 }
 /* Reading ad spend from the studio's Meta ad account, for the Ads page. Separate from the pixel, which sends events the other way. */
@@ -240,7 +240,7 @@ ACT['h.aiOff2'] = async d => { closeModal(); try { ME.claude = await api('DELETE
 CHG['h.calWho'] = async (on, d, el) => { try { setMe(await api('POST', '/api/connect/calendly/who', { all: !!on })); toast(on ? "Your whole team's calls now come in" : 'Only calls you host come in'); } catch (e) { if (el) el.checked = !on; toast(e.message, 'bad'); } if (V.route === 'connections') render(); };
 ACT['h.calendlyOff'] = () => hostedCall(() => api('DELETE', '/api/connect/calendly'), 'Calendly disconnected');
 FORM['h.ai'] = v => hostedCall(() => api('POST', '/api/secrets', { ai_provider: v.ai_provider, ai_key: v.ai_key || '', ai_model: v.ai_model || '' }), 'AI drafting is on');
-ACT['h.aiOff'] = () => hostedCall(() => api('POST', '/api/secrets', { ai_provider: '' }), 'AI drafting is off');
+ACT['h.draftOff'] = () => hostedCall(() => api('POST', '/api/secrets', { ai_provider: '' }), 'AI drafting is off');
 async function hostedAi(prompt) { return api('POST', '/api/ai/draft', { prompt }); }
 
 /* A photo for a proposal page: shrunk in the browser to a sensible size, then stored by the server. Returns its address. */
@@ -308,7 +308,7 @@ function hostedSettingsCards() {
           <li><b>Open Stripe.</b> <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noopener">Open your Stripe keys page</a> and sign in. No Stripe account yet? <a href="https://dashboard.stripe.com/register" target="_blank" rel="noopener">Create one</a> first. It is free to open and asks for your bank details so it can pay you.</li>
           <li><b>Check you are in live mode.</b> If the page says sandbox or test mode, switch it to live.</li>
           <li><b>Create a new secret key.</b> Press <b>Create secret key</b>. Do not look for a key to reveal: Stripe does not show old ones, so you always make a new one for Elevate. When Stripe asks how you will use it, choose <b>Building your own integration</b>. Stripe may send you a code to confirm it is you.</li>
-          <li><b>Give it permissions.</b> Choose <b>Full access (except sensitive permissions)</b>. It lets Elevate take payments, and it cannot send money out of your account.<details class="small muted" style="margin-top:4px" id="stripe-make"><summary>I want to pick the permissions myself</summary>Choose custom permissions and set these four to <b>Write</b>: Checkout Sessions, PaymentIntents, Customers and PaymentMethods. If a payment is refused later, the message names the permission to add.</details></li>
+          <li><b>Give it permissions.</b> Choose <b>Full access (except sensitive permissions)</b>. It lets Elevate take payments, and it cannot send money out of your account.<details class="small muted" style="margin-top:4px" id="stripe-make"><summary>I want to pick the permissions myself</summary>Choose custom permissions and set these five to <b>Write</b>: Checkout Sessions, PaymentIntents, SetupIntents, Customers and PaymentMethods. If a payment is refused later, the message names the permission to add.</details></li>
           <li><b>Name it Elevate and press Create key.</b> Copy it right away. Stripe shows it only once. If you lose it, make a new one.</li>
           <li><b>Paste it below</b> and press Save. Clients can then pay by card.</li>
         </ol>`}

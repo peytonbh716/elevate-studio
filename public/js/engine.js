@@ -759,6 +759,12 @@ const endShort = pr => { const s = endSay(pr).split(' at '); return `${fmtD(pr.u
 const endHold = pr => (propNeedsPay(pr) ? 'sign and pay' : pr.endsAt && !propInv(pr) ? 'sign and pay the first payment' : 'sign');
 const docProp = (kind, id) => S.proposals.find(q => (kind === 'proposal' ? q.id === id : kind === 'invoice' ? q.invoiceId === id : q.contractId && (q.contractId === id || (S.contracts.find(c => c.id === id && c.kind === 'extra') || {}).parentId === q.contractId))) || null;
 // An invoice whose proposal has ended: it cannot be paid, and nobody is reminded about it. (`shut` is set by the server for someone who pays on their own link.)
+/* A card saved without paying anything (p.cardAsk = { at }: the studio asked for it). It covers what is due after today; what is already due is still paid
+   by hand, so "nothing is charged today" is always true (setAutopay in src/ctx-extra.js marks those apSkip). */
+const cardParts = p => (p ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft' && !invShut(i) && !awayInv(p, i)).flatMap(i => i.schedule.filter(x => !x.paidAt && x.due && x.amount > 0).map(x => ({ inv: i, part: x }))).sort((a, b) => a.part.due.localeCompare(b.part.due)) : []);
+const cardLater = p => cardParts(p).filter(x => x.part.due > today());
+const cardAgain = p => S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && ((i.recur && i.recur.next) || i.monthly || i.recurFrom));
+const cardLink = p => { const x = cardLater(p)[0]; return x && portalUrl(p) ? portalUrl(p) + '#invoice-' + x.inv.id : ''; };
 const invShut = inv => !!inv && (inv.shut === true || propEnded(docProp('invoice', inv.id)));
 // Signed but not paid in time: the date counts as open again. Opening the proposal again takes it back.
 const dateLetGo = p => !S.invoices.some(i => i.projectId === p.id && i.schedule.some(x => x.paidAt)) && S.proposals.some(q => q.projectId === p.id && q.endsAt && propEnded(q));
@@ -1165,7 +1171,7 @@ function dropMail(id) { const t = S.emailTpls.find(x => x.id === id); if (!t || 
 /* ---------- workflows ---------- */
 const UNIT = { minutes: 6e4, hours: 36e5, days: 864e5 };
 const TRIGGERS = { lead_created: 'A new lead arrives', stage_entered: 'A lead enters a stage', contract_sent: 'A contract is sent', contract_signed: 'A contract is signed', payment_received: 'A payment is received', appointment_booked: 'A call or session is booked', appointment_ended: 'A call or session ends', form_submitted: 'A form is submitted', invoice_sent: 'An invoice is sent', proposal_accepted: 'A proposal is accepted', message_received: 'The client sends a message', payment_failed: 'A payment fails', appointment_cancelled: 'A call or session is cancelled', appointment_rescheduled: 'A call or session is moved', appointment_noshow: 'Someone is marked as a no-show', appointment_showed: 'Someone is marked as showed up', tag_added: 'A tag is added to the contact', marked_lost: 'A lead is marked lost', no_reply: 'A lead has not replied for some days', before_date: 'A date is coming up', recording_ready: 'A new recording is ready', group_call: 'A group call is starting', manual: 'Started by hand' };
-const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for Claude', form: 'Send questionnaire', send: 'Send a link, file or document', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
+const STEP_TYPES = { email: 'Send email', task: 'Create task', text: 'Send text message', claude: 'Leave a job for your AI', form: 'Send questionnaire', send: 'Send a link, file or document', stage: 'Move to stage', tag: 'Tag the contact', meta: 'Send event to Meta', app: 'Do something in another app' };
 // Steps the workflow map adds. A workflow has no limit on steps, and an "If / else" step sends the client down one of two paths.
 const STEP_MORE = { quote: 'Create a proposal', if: 'If / else', wait: 'Wait', until: 'Wait until something happens', note: 'Add a note', untag: 'Remove a tag', list: 'Add to the email list', start: 'Start another workflow', stop: 'End this workflow' };
 const STEP_ALL = Object.assign({}, STEP_TYPES, STEP_MORE);
@@ -1343,7 +1349,7 @@ function stepText(s) {
   if (s.type === 'app') return (s.appName || 'Another app') + ': ' + (s.toolName || 'no action chosen yet');
   if (s.type === 'meta') return 'Send to Meta: ' + (s.metaCustom != null ? metaName(s.metaCustom) || 'custom event' : s.metaEvent || 'Lead');
   if (s.type === 'text') return 'Text: ' + (s.title || '');
-  if (s.type === 'claude') return 'Job for Claude: ' + (s.title || '');
+  if (s.type === 'claude') return 'Job for your AI: ' + (s.title || '');
   if (s.type === 'if') return 'If ' + (((l, j) => (l.length > 3 ? l.slice(0, 2).join(j) + ', ' + (s.any ? 'or ' : 'and ') + (l.length - 2) + ' more' : l.join(j)))((s.tests || []).map(wfTestText).filter(Boolean), s.any ? ' or ' : ' and ') || 'always');
   if (s.type === 'wait') return 'Wait';
   if (s.type === 'until') return 'Wait until ' + untilText(s);
