@@ -608,7 +608,7 @@ const WHATS_NEW = [
   ]],
   ['3.23.0', [
     ['People can send files with any form', 'Add a File upload question to a form on your website or a share link. Any kind of file, and any size when you have added file storage. They land on that person\'s page.'],
-    ['Forms for people you already know', 'Awards, member check-ins, vendor details. Each answer gets a card without counting as a new lead. Open a form, then Form settings.'],
+    ['Forms for people you already know', 'Awards, member check-ins, vendor details. Each answer gets a card without counting as a new lead. Open a form, press More, then Where the leads go.'],
     ['Look around with made-up clients', 'See how everything works before you bring your own. Follow one client from first message to paid. Press Help, then Follow one client.'],
     ['Sample clients for coaches', 'Accounts that are not for weddings now get sample clients that fit.'],
   ]],
