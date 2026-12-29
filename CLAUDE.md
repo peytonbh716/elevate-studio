@@ -1249,9 +1249,9 @@ user to look for one first. `/api/secrets` reads a pasted calendar once and refu
 
 - A questionnaire in the portal is drawn by `cfMount` in a box of its own (`pfMount` in `public/js/portal.js`): the form's design, pages and custom CSS
   show, its custom code never runs there. The box is kept when the page redraws, so typed answers stay.
-- **File upload** questions (`type: 'file'`) work only where `cfMount` is given `onFile`, which is the client portal. Everywhere else they are left out.
-  The file goes to `/api/public/portal/:token/upload`: the link must be that client's, the questionnaire still open (`fileAsk`), the first bytes must
-  match a PDF, photo or Word file, 10 MB at most, 40 files on a project. Kept like every other file and never shown as a page. The answer holds names, split by ` | `.
+- **File upload** questions (`type: 'file'`) work on every form since 3.23.0: a form on a website, a share link and the client portal. Any kind of file, several at once,
+  up to the question's own limit (`maxMB`, 0 is any size). Above 10 MB needs Cloudflare file storage (R2); without it 10 MB is the most and the form says so.
+  Files go up in pieces to `/api/public/form/:token/file` or `/api/public/portal/:token/file`, and are kept when the form is sent (`formFilesKeep`).
 - `cfText` turns web addresses in the studio's own text into links. Never use it on what a client typed.
 - A page opened from a form on `/f/` stays inside that page's locked box, so a site with a sign-in may not work from there. In the portal it does.
 - **Finished** starts at the stage with the id `done` (`pjFin`), and everything after it (Archived) is finished too.
