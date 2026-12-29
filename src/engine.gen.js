@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.22.0";
+export const VERSION = "3.23.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -847,6 +847,7 @@ function moneyLines(bare) {
       out.push(bare ? { d, a, k } : { d, a, k, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
 let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
 function leadDated(p) {
+  if (p.notLead) return false;
   if (p.books || p.undated) return false; if (!p.imp || p.dated) return true;
   const m = S.settings.meta, l = m.imports || (m.lastImport ? [m.lastImport] : []); if (!IMPDAY || IMPDAY.l !== l || IMPDAY.n !== l.length) { IMPDAY = { l, n: l.length, by: {} }; l.forEach(x => { IMPDAY.by[x.id] = x.at ? dayOf(x.at) : ''; }); }
   return !IMPDAY.by[p.imp] || dayOf(p.created) !== IMPDAY.by[p.imp];
@@ -1432,6 +1433,12 @@ function submitLeadForm(form, answers, opt = {}) {
   if (d.email && (form.spam || {}).dup !== false) {
     const ids = new Set(contactsByEmail(d.email).map(c => c.id)), old = ids.size && S.projects.find(x => ids.has(x.contactId) && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 864e5 && S.formSends.some(s => s.projectId === x.id && s.formId === form.id && !s.part));
     if (old) { const fs = S.formSends.filter(s => s.projectId === old.id && s.formId === form.id).pop(); fillLead(old, d); formExtras(old, form, answers, d); fs.answers = answers; fs.submittedAt = nowISO(); log(old, 'form', `Sent "${form.name}" again`); return old; }
+  }
+  /* A form for people the studio already knows (members, clients, vendors): form.known. Each one makes a card of its own in the pipeline the form goes to.
+     It is never counted as a new lead, and nothing that welcomes a new lead starts. */
+  if (form.known) {
+    p = createLead(Object.assign({ source: form.name }, d, { projectName: `${d.name || 'Someone'}: ${form.name}` }), { via: form.name, pipe: form.pipe, silent: true, home: !form.pipe }); p.notLead = true; p.firstResponseAt = p.created; formExtras(p, form, answers, d);
+    S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers }); if (!opt.quiet) emit('lead.again', p, { form: form.name, known: true }); return p;
   }
   // Somebody who is already an open lead, however old, or who booked a call before filling this in: their answers go on that lead.
   // Two different people asking about two different dates from one address (a planner, say) stay two leads. With "one lead per person" off, only a call joins them.
@@ -2967,9 +2974,44 @@ function clearSamples() {
   SAMPLE_KEYS.forEach(k => { if (k === 'projects') S.projects = S.projects.filter(p => !pIds.has(p.id)); else if (k !== 'contacts') S[k] = (S[k] || []).filter(x => !gone(k, x)); });
   S.contacts = S.contacts.filter(c => !cIds.has(c.id) || S.projects.some(p => p.contactId === c.id));   // a sample person the owner has since given a project of their own stays
   S.settings.team = S.settings.team.filter(t => !/@example\.com$/.test(t.email || '')); S.projects.forEach(p => { p.team = (p.team || []).filter(id => S.settings.team.some(t => t.id === id)); });
-  S.settings.meta.sample = false; return pIds.size;
+  S.settings.meta.sample = false; delete S.settings.meta.look; delete S.settings.meta.walk; if (typeof sampleGalGone === 'function') sampleGalGone(); return pIds.size;
+}
+function sampleMark(had, hp0) {
+  SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
+  // A business that runs on a pipeline of its own gets the samples in that pipeline, each in the stage that means the same.
+  if (hp0 && typeof pipeStageFor === 'function') S.projects.forEach(p => { if (had.projects.has(p.id) || p.pipe) return; const want = p.stage, f1 = S.settings.stages.find(x => x.only === hp0.id && !x.off && x.kind === 'lead' && x.role !== 'lost') || S.settings.stages.find(x => x.only === hp0.id && !x.off); if (!f1) return; p.pipe = hp0.id; p.stage = f1.id; p.stage = pipeStageFor(p, want); S.runs.forEach(r => { if (r.projectId === p.id && r.stageId === want) r.stageId = p.stage; }); });
+}
+/* The sample clients point at the starter packages, plans and contracts. Where the owner has changed or deleted those, the samples use what is there. */
+function sampleFit(d) {
+  const has = (l, id) => l.some(x => x.id === id), one = (l, id) => (has(l, id) ? id : (l[0] || {}).id || '');
+  if (d.packageIds) d.packageIds = [...new Set(d.packageIds.map(id => one(S.packages, id)))].filter(Boolean); if (d.addonIds) d.addonIds = d.addonIds.filter(id => has(S.addons, id));
+  if (d.contractTplId) d.contractTplId = one(S.contractTpls, d.contractTplId); if (d.planTplId) d.planTplId = one(S.planTpls, d.planTplId); return d;
+}
+/* The same idea for a business that is not weddings: people who applied, had a call, and joined. */
+function addSampleCoaching() {
+  const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); }); const hp0 = typeof homePipe === 'function' ? homePipe() : null;
+  const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString(), noon = ds => new Date(pd(ds).getTime() + 12 * 36e5).toISOString(); S.settings.meta.sample = true;
+  const pk = [0, 1].map(i => (S.packages[i] || S.packages[0] || {}).id).filter(Boolean), plan = i => (S.planTpls[i] || S.planTpls[0] || {}).id;
+  const lead = (name, source, ago, respMin, o = {}) => { const ts = isoAgo(ago, o.hrs || 0), p = createLead({ name, email: name.toLowerCase().replace(' ', '.') + '@example.com', phone: '(423) 555-01' + pad(S.projects.length + 10), source, notes: o.notes || '', budget: o.budget || '', type: dflt().type }, { ts, silent: true, via: source });
+    if (respMin != null) { p.firstResponseAt = new Date(new Date(ts).getTime() + respMin * 6e4).toISOString(); S.messages.push({ id: uid('m'), projectId: p.id, dir: 'out', to: contactOf(p).email, subject: 'Got your application', body: `Hi ${first(name)},\n\nThank you for applying. A short call is the best next step.\n\n${S.settings.studio.owner}`, ts: p.firstResponseAt, auto: false, status: 'logged', read: true }); log(p, 'email', 'Email: first personal reply', p.firstResponseAt); } if (o.stage) p.stage = o.stage; return p; };
+  const offer = (p, i, planI, ago) => { const pr = newProposal(p, sampleFit({ title: `Offer for ${contactOf(p).name}`, packageIds: [pk[i] || pk[0]], planTplId: plan(planI), contractTplId: (S.contractTpls[0] || {}).id, ts: isoAgo(ago) })); sendProposal(pr, { ts: isoAgo(ago), silent: true }); return pr; };
+  const join = (p, i, planI, ago, paid, stage) => { const ts = isoAgo(ago), pr = offer(p, i, planI, ago + 1); selectProposal(pr, pk[i] || pk[0], [], { ts }); const c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId); if (c) { (c.signers || [{ name: contactOf(p).name }]).slice().forEach(g => signContract(c, { name: g.name, mode: 'typed', signerId: g.id }, { ts, silent: true })); countersign(c, { ts }); }
+    if (inv) inv.schedule.forEach((x, n) => { x.rem = { soon: true, late: true }; if (n < paid) payPart(inv, x.id, { ts: n ? noon(x.due) : ts, method: 'Card (test mode)', silent: true, receipt: false }); }); p.bookedAt = ts; p.stage = stage; p.stageAt = ts; ensureDeliverables(p); if (stage === 'delivered') p.deliverables.forEach(d => { d.done = true; d.doneAt = noon(d.due); }); return p; };
+  if (!pk.length) return sampleMark(had, hp0);
+  lead('Maya Chen', 'Instagram', 0, null, { hrs: 3, notes: 'I am fully booked but not growing. I want to raise my prices and bring in a team.' }); lead('Marcus Reed', 'YouTube', 1, null, { hrs: 2, notes: 'Watched your videos for a year. Ready to get help.' });
+  lead('Priya Nair', 'Meta ads', 2, 22, { stage: 'responded' }); lead('Owen Price', 'Referral', 4, 60, { stage: 'responded' });
+  const call = lead('Sofia Alvarez', 'Meta ads', 5, 15, { stage: 'consult', notes: 'Runs a studio with two staff. Wants steadier leads.' }), tm = addDays(today(), 1); S.appts.push({ id: uid('a'), typeId: (S.settings.sessionTypes[0] || {}).id || 'st1', title: (S.settings.sessionTypes[0] || {}).name || 'Intro call', projectId: call.id, name: 'Sofia Alvarez', email: contactOf(call).email, start: tm + 'T11:00', end: tm + 'T11:30', status: 'confirmed', notes: '', location: 'Video call' });
+  lead('Theo Marsh', 'Instagram', 7, 40, { stage: 'showed' }); const o1 = lead('Hannah Brooks', 'YouTube', 9, 30, { stage: 'proposal' }); offer(o1, 1, 2, 2); const o2 = lead('Caleb Hart', 'Meta ads', 12, 90, { stage: 'proposal' }); offer(o2, 0, 1, 5);
+  join(lead('Ava Mitchell', 'Referral', 40, 20), 1, 3, 32, 2, 'booked'); join(lead('Ryan Cole', 'Meta ads', 70, 45), 0, 2, 62, 2, 'booked'); const late = join(lead('Nora Ellis', 'Instagram', 60, 25), 0, 1, 45, 1, 'editing'); join(lead('Sam Greer', 'YouTube', 100, 35), 1, 3, 92, 3, 'editing');
+  [['Stella Quinn', 'Referral', 200], ['Reid Palmer', 'Meta ads', 240], ['June Abbott', 'YouTube', 290]].forEach(([n, s, d], i) => join(lead(n, s, d + 8, 30), i % 2, 0, d, 1, 'delivered'));
+  [['Paige Novak', 'Meta ads', 40, 'Not the right time'], ['Alex Shaw', 'Instagram', 55, 'Over budget']].forEach(([n, s, d, why]) => { const p = lead(n, s, d, 200, { stage: 'responded' }); p.status = 'lost'; p.lostReason = why; });
+  S.messages.push({ id: uid('m'), projectId: late.id, dir: 'in', to: S.settings.studio.email, from: contactOf(late).email, subject: 'Quick question', body: 'Hi! Can we move this week\'s call to Thursday? I have a launch on Wednesday.', ts: isoAgo(0, 5), status: 'received', read: false });
+  addTask({ title: 'Read Sofia\'s application before the call', projectId: call.id, due: today() }); addTask({ title: 'Check in with Nora about her second payment', projectId: late.id, due: addDays(today(), 1) });
+  [[3, 'Software', 'Video meetings', 28], [8, 'Advertising', 'Meta ads', 900], [38, 'Advertising', 'Meta ads', 840], [20, 'Contractors', 'Video editor', 450]].forEach(([d, category, vendor, amount]) => S.expenses.push({ id: uid('x'), date: addDays(today(), -d), category, vendor, amount, projectId: '', notes: '' }));
+  S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts))); sampleMark(had, hp0);
 }
 function addSampleClients() {
+  if ((S.settings.studio || {}).kind === 'other') return addSampleCoaching(); if (!S.packages.length) S.packages = baseState().packages;
   const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); });
   const hp0 = typeof homePipe === 'function' ? homePipe() : null;   // where leads start, before the samples arrive
   const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString();
@@ -2985,9 +3027,9 @@ function addSampleClients() {
   };
   const book = (p, pkId, addons, bookedAgo, planId, paidParts, o = {}) => {
     const ts = isoAgo(bookedAgo);
-    const pr = newProposal(p, { packageIds: [pkId], addonIds: addons, planTplId: planId, contractTplId: p.services === 'photo' ? 'ct1' : 'ct2', ts: isoAgo(bookedAgo + 3) });
+    const pr = newProposal(p, sampleFit({ packageIds: [pkId], addonIds: addons, planTplId: planId, contractTplId: p.services === 'photo' ? 'ct1' : 'ct2', ts: isoAgo(bookedAgo + 3) }));
     sendProposal(pr, { ts: isoAgo(bookedAgo + 3), silent: true }); pr.viewedAt = isoAgo(bookedAgo + 2);
-    selectProposal(pr, pkId, addons, { ts });
+    selectProposal(pr, pr.packageIds[0], pr.addonIds, { ts });
     const c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId);
     inv.viewedAt = ts; (c.signers || []).slice().forEach(g => signContract(c, { name: g.name, mode: 'typed', signerId: g.id }, { ts, silent: true })); countersign(c, { ts });
     inv.schedule.forEach((part, i) => { part.rem = { soon: true, late: !o.lateReminder }; if (i < paidParts) payPart(inv, part.id, { ts: i === 0 ? ts : noon(part.due), method: i === 0 ? 'Card (test mode)' : (i % 2 ? 'Bank transfer' : 'Card (test mode)'), silent: true }); });
@@ -3004,10 +3046,10 @@ function addSampleClients() {
   const l5 = lead('Emily Carter', 'Jake Sullivan', 95, 'Whitestone Chapel', 'Kingsport, TN', 'The Knot', 'photo', 9, 55, { pk: 'pk2' }); l5.stage = 'proposal';
   const l6 = lead('Olivia Park', 'Noah Bennett', 330, 'Gray Fossil Vineyard', 'Gray, TN', 'Meta ads', 'video', 12, 300, { pk: 'pk4' }); l6.stage = 'proposal';
   const l7 = lead('Grace Howard', 'Eli Turner', 150, 'Sycamore Lodge', 'Elizabethton, TN', 'Referral', 'both', 15, 20, { pk: 'pk5' }); l7.stage = 'signed';
-  const pr5 = newProposal(l5, { packageIds: ['pk2', 'pk3'], addonIds: ['ad1', 'ad3', 'ad4'], ts: isoAgo(2) }); sendProposal(pr5, { ts: isoAgo(2), silent: true }); pr5.viewedAt = isoAgo(1, 5); pr5.status = 'viewed';
-  const pr6 = newProposal(l6, { packageIds: ['pk4', 'pk5'], addonIds: ['ad5', 'ad7'], contractTplId: 'ct2', ts: isoAgo(6) }); sendProposal(pr6, { ts: isoAgo(6), silent: true });
-  const pr7 = newProposal(l7, { packageIds: ['pk5'], addonIds: ['ad1', 'ad6'], contractTplId: 'ct2', ts: isoAgo(5) }); sendProposal(pr7, { ts: isoAgo(5), silent: true }); pr7.viewedAt = isoAgo(4);
-  selectProposal(pr7, 'pk5', ['ad1'], { ts: isoAgo(1) }); ['Grace Howard', 'Eli Turner'].forEach(n => signContract(S.contracts.find(c => c.id === pr7.contractId), { name: n, mode: 'typed' }, { ts: isoAgo(1), silent: true }));
+  const pr5 = newProposal(l5, sampleFit({ packageIds: ['pk2', 'pk3'], addonIds: ['ad1', 'ad3', 'ad4'], ts: isoAgo(2) })); sendProposal(pr5, { ts: isoAgo(2), silent: true }); pr5.viewedAt = isoAgo(1, 5); pr5.status = 'viewed';
+  const pr6 = newProposal(l6, sampleFit({ packageIds: ['pk4', 'pk5'], addonIds: ['ad5', 'ad7'], contractTplId: 'ct2', ts: isoAgo(6) })); sendProposal(pr6, { ts: isoAgo(6), silent: true });
+  const pr7 = newProposal(l7, sampleFit({ packageIds: ['pk5'], addonIds: ['ad1', 'ad6'], contractTplId: 'ct2', ts: isoAgo(5) })); sendProposal(pr7, { ts: isoAgo(5), silent: true }); pr7.viewedAt = isoAgo(4);
+  selectProposal(pr7, pr7.packageIds[0], pr7.addonIds.slice(0, 1), { ts: isoAgo(1) }); ['Grace Howard', 'Eli Turner'].forEach(n => signContract(S.contracts.find(c => c.id === pr7.contractId), { name: n, mode: 'typed' }, { ts: isoAgo(1), silent: true }));
   S.invoices.find(i => i.id === pr7.invoiceId).schedule.forEach((x, i) => { x.rem = { soon: true }; if (!i) x.due = addDays(today(), 2); });
   // consult call tomorrow
   const tm = addDays(today(), 1); S.appts.push({ id: uid('a'), typeId: 'st1', title: 'Discovery call', projectId: l4.id, name: 'Sofia Alvarez', email: contactOf(l4).email, start: tm + 'T11:00', end: tm + 'T11:30', status: 'confirmed', notes: '', location: 'Video call' });
@@ -3027,16 +3069,17 @@ function addSampleClients() {
   [['Paige Novak', 'Cole Riggs', 220, 'Meta ads', 40, 600, 'Booked another photographer'], ['Dana Whitlock', 'Alex Shaw', 180, 'The Knot', 55, 1500, 'Over budget'], ['Kara Lowell', 'Finn Abrams', 260, 'Instagram', 70, 240, 'Stopped replying']]
     .forEach(([a, b, off, src, cr, resp, why]) => { const p = lead(a, b, off, '', '', src, 'photo', cr, resp); p.status = 'lost'; p.lostReason = why; p.stage = 'responded'; });
   // questionnaire answers for the next wedding
-  const f2 = S.forms.find(f => f.id === 'fm2'); const fs = sendForm(b8, 'fm2', { ts: isoAgo(42) });
+  const f2 = S.forms.find(f => f.id === 'fm2'), fs = f2 && sendForm(b8, 'fm2', { ts: isoAgo(42) }); if (f2) {
   const ans = {}; ['4:30 PM', 'Bridal suite at the barn; Ryan and the groomsmen at the cabin next door', 'Marla Dean, (423) 555-0177', 'Yes', 'Ava\'s grandfather walking her down the aisle\nThe letter exchange before the first look\nSparkler exit', 'Ava\'s parents are divorced; please photograph them separately', 'Wildroot Florals, DJ Tanner, Glow Hair and Makeup', 'Sparkler exit at 9:45 PM', '114 Maple Court, Johnson City, TN'].forEach((v, i) => ans[f2.fields[i].id] = v);
   submitForm(fs, ans, { ts: isoAgo(35), silent: true });
+  }
   b8.timeline = draftTimeline('16:30', 'both');
   b8.shots = ['Ava with both grandmothers', 'Ava with mom, then Ava with dad (separately)', 'Both immediate families together', 'Ryan with his three brothers', 'Full wedding party', 'College friends group'].map(t => ({ id: uid('sh'), text: t, done: false }));
   b8.vendors = [{ id: uid('v'), role: 'Planner', name: 'Marla Dean', contact: '(423) 555-0177' }, { id: uid('v'), role: 'Florist', name: 'Wildroot Florals', contact: '' }, { id: uid('v'), role: 'DJ', name: 'DJ Tanner', contact: '' }];
   // runs: leave the inquiry workflow live for the two fresh leads, onboarding for upcoming weddings
   const wf1 = S.workflows[0], wf2 = S.workflows[1];
-  [l1, l2].forEach(p => startRun(wf1, p, { ts: p.created }));
-  [b8, b9, b10, b11].forEach(p => startRun(wf2, p, { ts: p.bookedAt }));
+  if (wf1) [l1, l2].forEach(p => startRun(wf1, p, { ts: p.created }));
+  if (wf2) [b8, b9, b10, b11].forEach(p => startRun(wf2, p, { ts: p.bookedAt }));
   S.messages.push({ id: uid('m'), projectId: b9.id, dir: 'in', to: S.settings.studio.email, from: contactOf(b9).email, subject: 'Message from Chloe & Ben', body: 'Hi! Quick question: can we add a second location for portraits before the ceremony? There is a little creek about ten minutes from the farm.', ts: isoAgo(0, 5), status: 'received', read: false });
   // tasks, expenses, time
   addTask({ title: 'Order heirloom album proofs for Stella & Reid', due: addDays(today(), 2) }); addTask({ title: 'Renew equipment insurance', due: addDays(today(), 9) }); addTask({ title: 'Send Sofia & Marcus the pricing guide before the call', projectId: l4.id, due: today() }); addTask({ title: 'Cull Ruby & Cal ceremony cards', due: addDays(today(), -1) });
@@ -3044,9 +3087,7 @@ function addSampleClients() {
     .forEach(([d, cat, vendor, amount]) => S.expenses.push({ id: uid('x'), date: addDays(today(), -d), category: cat, vendor, amount, projectId: '', notes: '' }));
   [[b8.id, 2, 45, 'Timeline planning call'], [b8.id, 6, 30, 'Venue walkthrough notes']].forEach(([pid, d, m, note]) => S.time.push({ id: uid('tm'), projectId: pid, date: addDays(today(), -d), minutes: m, note }));
   S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts)));
-  SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
-  // A business that runs on a pipeline of its own gets the samples in that pipeline, each in the stage that means the same.
-  if (hp0 && typeof pipeStageFor === 'function') S.projects.forEach(p => { if (had.projects.has(p.id) || p.pipe) return; const want = p.stage, f1 = S.settings.stages.find(x => x.only === hp0.id && !x.off && x.kind === 'lead' && x.role !== 'lost') || S.settings.stages.find(x => x.only === hp0.id && !x.off); if (!f1) return; p.pipe = hp0.id; p.stage = f1.id; p.stage = pipeStageFor(p, want); S.runs.forEach(r => { if (r.projectId === p.id && r.stageId === want) r.stageId = p.stage; }); });
+  sampleMark(had, hp0);
 }
 
 /* ===== src/ctx-extra.js ===== */
@@ -3206,9 +3247,11 @@ function cleanAnswers(form, raw) {
   });
   return a;
 }
-function missingRequired(form, a, files) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && (fl.type !== 'file' || files) && !a[fl.id]).map(fl => fl.label); }   // only a client's own portal can take files
+function missingRequired(form, a, files) { const path = formPath(form, a); return (path.ended ? [] : path.fields).filter(fl => fl.required && !FORM_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && (fl.type !== 'file' || files) && !a[fl.id]).map(fl => fl.label); }
 // May this portal link add a file to this question right now? Only while the questionnaire is open and really asks for one.
-function fileAsk(a) { const p = projectByToken(a.t), fs = p && S.formSends.find(x => x.id === a.send && x.projectId === p.id && x.status === 'sent'), f = fs && S.forms.find(x => x.id === fs.formId); return f && f.fields.some(x => x.id === a.field && x.type === 'file') ? { id: p.id } : null; }
+function fileAsk(a) { const p = projectByToken(a.t), fs = p && S.formSends.find(x => x.id === a.send && x.projectId === p.id && x.status === 'sent'), f = fs && S.forms.find(x => x.id === fs.formId); const q0 = f && f.fields.find(x => x.id === a.field && x.type === 'file'); return q0 ? { id: p.id, max: Number(q0.maxMB) > 0 ? Number(q0.maxMB) * 1e6 : 0 } : null; }
+// Is this question on this public form asking for a file, and how big may one be (0 is no limit)?
+function formFileAsk(a) { const f = formByToken(a.t), x = f && f.fields.find(y => y.id === a.field && y.type === 'file'); return x ? { max: Number(x.maxMB) > 0 ? Number(x.maxMB) * 1e6 : 0 } : null; }
 /* Galleries. The gallery page gets the studio's name and colors and nothing else. */
 // One gallery's design (made in the gallery builder) and the words it may fill in. Used on the server only; the page gets the finished parts.
 function galleryPage(a) { const x = (S.settings.galDesigns || []).find(y => y.id === a.design); if (!x) return null; const p = proj(a.projectId), c = p ? contactOf(p) : {}; return { site: x.live || x.site, fonts: myFonts(), words: { first: first(c.name), second: first(c.partnerName), last: c.partnerName ? '' : String(c.name || '').trim().split(/\s+/).slice(1).join(' '), date: p && p.eventDate ? fmtLong(p.eventDate) : '', studio: S.settings.studio.name } }; }
@@ -3353,7 +3396,7 @@ const formStyleNow = f => { const st = brandForm(); Object.keys(f.style || {}).f
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null; const fst = formStyleNow(f);
   return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, partAt: f.early ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
-    cur: moneySign(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => ({ priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
+    cur: moneySign(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => ({ maxMB: Number(fl.maxMB) || 0, priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
 }
@@ -3532,7 +3575,7 @@ function bookChange(d) {
 }
 function publicFormSubmit(token, raw, x) {
   const f = formByToken(token); if (!f) return { error: 'This form is no longer active.' };
-  const a = cleanAnswers(f, raw), o = x || {}, bk = formBooking(f);
+  const a = cleanAnswers(f, raw), o = x || {}, bk = formBooking(f), fl0 = o.files || []; f.fields.forEach(y => { if (y.type !== 'file') return; delete a[y.id]; const l = fl0.filter(z => z.field === y.id); if (l.length) a[y.id] = str(l.map(z => z.name).join(' | '), 5000); });   // only files that really arrived count as an answer
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
   // Someone whose details were already saved (form.early): the answers they have given since are added to that lead, also when a rule ended the form.
   if (o.part && o.resume) {
@@ -3569,16 +3612,16 @@ function publicFormSubmit(token, raw, x) {
     const p = submitLeadForm(f, keep, { join: true }), fs = S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop(); fs.part = true; fs.resume = mkToken(); web(p);
     return { resume: fs.resume };
   }
-  const miss = missingRequired(f, a); if (miss.length) return { error: 'Please answer: ' + miss.join(', ') };
+  const miss = missingRequired(f, a, true); if (miss.length) return { error: 'Please answer: ' + miss.join(', ') };
   const fake = fakeLead(); if (fake) return { error: fake };
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
   const wasEarly = !!(open && open.early), p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
-  web(p); if (p) formToList(f, a);
+  web(p); if (p) formToList(f, a); if (p && fl0.length) { const fs = S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop(); if (fs) fs.files = (fs.files || []).concat(fl0.map(z => ({ id: z.id, field: z.field, name: z.name, size: z.size }))).slice(-80); log(p, 'form', `Sent ${fl0.length} file${fl0.length === 1 ? '' : 's'} with "${f.name}"`); }
   if (p) formAfter(p, f, a, (S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop() || {}).id || f.id);
   if (p) leadFormDone(p, f);
   // ruled: one of the form's own rules chose where this person goes. They are not shown the calendar (see cfMount in forms.js).
-  const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '', ruled: !!go && formRuled(f, a) };
+  const to = formGoesTo(f, a), go = /^https?:\/\//i.test(to || '') ? to : ''; return { thanks: f.thanks, redirect: go, note: go ? formGoesNote(f, a) : '', ruled: !!go && formRuled(f, a), pid: p ? p.id : '' };
 }
 function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
@@ -3769,7 +3812,7 @@ function ownerAlerts() {
       // The lead has an owner: that person hears about it too, at their own address. Never twice to the same address.
       const cm = p.ownerId ? (S.settings.team || []).find(x => x.id === p.ownerId) : null, same = cm && (!cm.email || String(cm.email).toLowerCase() === String(to).toLowerCase());
       if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New lead for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` }); }
-    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: `Applied again: ${who}`, body: `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${link}` });
+    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: d.known ? `${d.form}: ${who}` : `Applied again: ${who}`, body: d.known ? `${who} just sent "${d.form || 'your form'}".${link}` : `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${link}` });
     else if (e.type === 'appointment.booked' && a.booked !== false) out.push({ to, subject: `Call booked: ${who}`, body: `${who} booked a time with you.${link}` });
     else if (e.type === 'appointment.cancelled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking cancelled: ${who}`, body: `${who} cancelled their ${d.session || 'booking'}${d.start ? ' on ' + fmtD(d.start.slice(0, 10)) : ''}.${link}` });
     else if (e.type === 'appointment.rescheduled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking moved: ${who}`, body: `${who} moved their ${d.session || 'booking'} to ${d.start ? fmtLong(d.start.slice(0, 10)) + ' at ' + hm12(hm(d.start.slice(11))) : 'a new time'}.${link}` });
@@ -4491,6 +4534,7 @@ function refundAsk(a) {
     "fileAsk(a)": function (a) { return (fileAsk(a)); },
     "filmOrder(a)": function (a) { return (filmOrder(a)); },
     "filmsPaid(a)": function (a) { return (filmsPaid(a)); },
+    "formFileAsk(a)": function (a) { return (formFileAsk(a)); },
     "formIn(a)": function (a) { return (formIn(a)); },
     "galleryEmail(a)": function (a) { return (galleryEmail(a)); },
     "galleryFace()": function (a) { return (galleryFace()); },
