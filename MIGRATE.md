@@ -143,3 +143,11 @@ Lead Owner comes across as a name, and `activityTypes` (id to name and field lab
 Walk the owner through: a spot check of five projects against the old CRM, uploading signed contracts for upcoming
 weddings, rebuilding their inquiry form (Tools, Forms) and pointing their website at it, then turning automation on for
 active projects.
+
+## Keeping clients safe during the move
+
+- Prefer the import file over adding people one at a time. If you add someone with `create_lead`, set `already_known` to true, or they get the first reply a new inquiry gets.
+- Give each project its `total`. Without it Elevate cannot know what is still owed, and asks the owner.
+- Booked clients who still owe money go on paying in the old CRM until the owner moves them in Elevate (Finish your switch). Do not send them payment links before that.
+- They already signed their contracts. Do not send contracts again.
+

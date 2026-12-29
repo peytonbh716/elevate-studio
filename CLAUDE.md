@@ -167,6 +167,7 @@ that way.
 | The file browser and uploader for team files | `public/js/teamfiles.js` (screens), `src/teamfiles.js` (server) |
 | What a team member sees | `public/js/crew.js` (with a login), `public/js/job.js` (by link), `public/js/jobface.js` (one job) |
 | Sales room (in person sales) | `public/js/ips.js` |
+| Moving from another CRM (guides, several files at once, Finish your switch, pasted templates) and the "What do you want Elevate for?" screen | `public/js/switch.js`, on top of `public/js/import.js` |
 | Notes on a project, opening files, the offline copy | `public/js/notes.js`, `src/notes.js`, `public/sw.js` |
 | Calls: the library, recording, transcripts, sharing, Grain and Google Meet | `public/js/calls.js`, `public/js/call-page.js`, `public/js/rec-worklet.js`, `src/calls.js` |
 | Gmail: sending (SMTP) and reading replies (IMAP) | `src/mail.js` |
@@ -1471,3 +1472,11 @@ someone may have the payment page open.
 - A link with `data-act` does not open by itself. Draw a link that leaves Elevate with `outTo()`, which marks it `data-out`.
 - `render()` keeps the sideways scroll of `SIDEWAYS` boxes when the same page is drawn again. A new box that scrolls sideways goes in that list.
 - "Made with Elevate" on client pages points to elevatecrm.co (`ELEVATE_URL`, and vendor.js).
+
+## Clients who came from another CRM
+
+A client someone brings over must never get an email, a bill, a late fee, a charge or a second contract because of the move.
+
+- `p.noAuto` keeps imported people quiet. `p.away = { in, at, unsure }` means they still pay in the old CRM: the invoices an import made for them cannot be paid here, charged, reminded about or called overdue (`awayInv` in engine.js, `payable` and `autopayDue` in ctx-extra.js). Anything new that emails, bills or chases a client has to ask `awayInv(p, inv)` first.
+- `p.signedIn = { in, at }` means they signed their contract there. `p.told` means a file said what the whole price is. Without it Elevate asks the owner and never shows them as paid in full.
+- Only the owner moves someone (`sw2.move`), after saying they turned the old payments off.
