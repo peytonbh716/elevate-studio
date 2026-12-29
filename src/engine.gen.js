@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.21.1";
+export const VERSION = "3.22.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -755,6 +755,11 @@ function invTotals(inv) {
    so the client pays one amount once, and it shows as its own line on the invoice with no tax or discount on it. Once for each payment.
    Nothing is ever added to: a payment due before the setting was switched on (from), a client with noLateFee, a payment whose fee was taken off
    (feeOff holds that due date), a client whose card is charged automatically, a payment they said is on its way (a week), or a closed proposal. */
+/* ---------- clients who are finishing in the old CRM ----------
+   p.away = { in, at, unsure }: their payments are still taken there. Until the owner moves them (public/js/switch.js), Elevate never charges them, never lets
+   them pay here, never adds a fee, and never chases them: they may already have paid somewhere Elevate cannot see. Only the invoices the import made are held this way (awayInv): a new invoice made here works like any other. unsure: the file did not say what is owed.
+   p.signedIn = { in, at }: they signed their contract there. Nobody has to sign it again. quietImp: brought over and not switched on yet. */
+const quietImp = p => !!(p && p.imp && p.noAuto), awayInv = (p, inv) => !!(p && p.away && inv && inv.imp), awayIn = p => (p && p.away ? String(p.away.in || 'your old CRM') : '');
 const lateFeesOn = inv => r2((inv.schedule || []).reduce((s, x) => s + ((x.lateFee && Number(x.lateFee.amount)) || 0), 0));
 function lateFeeCfg() {
   const x = (S.settings.payments || {}).lateFee || {}, type = x.type === 'pct' ? 'pct' : 'flat', value = Math.min(type === 'pct' ? 50 : 10000, Math.max(0, Number(x.value) || 0));
@@ -764,7 +769,7 @@ const lateFeeFor = part => { const c = lateFeeCfg(), base = r2(part.amount - ((p
 const feeSay = part => (part && part.lateFee ? ` (includes a ${money(part.lateFee.amount)} late fee)` : '');
 // The day a fee would be added to this payment if it is still open then. Empty when none is coming.
 function lateFeeDay(inv, part) {
-  const c = lateFeeCfg(), p = proj(inv.projectId); if (!c.on || !p || p.status !== 'active' || p.noLateFee || inv.status === 'draft' || part.paidAt || part.lateFee || !part.due || !(part.amount > 0) || part.due < c.from || part.feeOff === part.due) return '';
+  const c = lateFeeCfg(), p = proj(inv.projectId); if (!c.on || !p || p.status !== 'active' || p.noLateFee || inv.status === 'draft' || part.paidAt || part.lateFee || !part.due || !(part.amount > 0) || part.due < c.from || part.feeOff === part.due || awayInv(p, inv) || (quietImp(p) && inv.imp)) return '';
   return (p.autopay && p.autopay.on) || invShut(inv) ? '' : addDays(part.due, c.days);
 }
 function lateFeeAdd(inv, partId, how) {
@@ -802,7 +807,7 @@ function invStatus(inv) {
   const t = invTotals(inv);
   if (t.refunded > 0.004 && t.paid <= 0.004 && (!inv.schedule.some(x => !x.paidAt) || (proj(inv.projectId) || {}).status === 'lost')) return 'refunded';
   if (t.total > 0 && t.balance <= 0.004) return 'paid';
-  if (inv.schedule.some(x => !x.paidAt && x.due && x.due < today())) return 'overdue';
+  if (!awayInv(proj(inv.projectId), inv) && inv.schedule.some(x => !x.paidAt && x.due && x.due < today())) return 'overdue';
   if (t.paid > 0) return 'partial';
   return inv.viewedAt ? 'viewed' : 'sent';
 }
@@ -972,7 +977,7 @@ function payPart(inv, partId, opt = {}) {
   log(p, 'payment', `Payment received: ${money(part.amount)} for ${part.label} (${part.method})${part.paidBy ? ', paid by ' + part.paidBy : ''}`, opt.ts);
   if (!opt.silent) {
     const flows = opt.flows !== false && !part.flowed, sum = opt.total || part.amount, label = opt.labels || part.label, pay = { amount: money(sum) + (opt.total ? '' : feeSay(part)), label };
-    if (opt.receipt == null ? mailOn('receipt') : opt.receipt) { const m = receiptMail(p, sum, label, opt.total ? '' : feeSay(part)); sendEmail(p, m, { auto: true, why: opt.hand ? 'You asked for a receipt when you recorded a payment' : 'A payment came in, and receipts are switched on' }); }
+    if (opt.receipt == null ? mailOn('receipt') && !(opt.hand && quietImp(p)) : opt.receipt) { const m = receiptMail(p, sum, label, opt.total ? '' : feeSay(part)); sendEmail(p, m, { auto: true, why: opt.hand ? 'You asked for a receipt when you recorded a payment' : 'A payment came in, and receipts are switched on' }); }
     if (flows) emit('payment.received', p, { invoice: inv.number, payment: part.label, amount: part.amount, method: part.method, reference: part.ref, balance: invTotals(inv).balance });
     // Booked by a payment that should start nothing: they still move to the booked stage, quietly.
     const was = p.noAuto; if (!flows) p.noAuto = true; try { advance(p, 'booked'); } finally { if (was === undefined) delete p.noAuto; else p.noAuto = was; }
@@ -1563,7 +1568,7 @@ function smartWanted(td) {
     if (R.countersign.on && c.status === 'signed') add('countersign', c.id, p, `Countersign the contract for ${who(p)}`);
   }
   for (const inv of S.invoices) {
-    const p = proj(inv.projectId); if (inv.status === 'draft' || !ok(p) || invShut(inv)) continue;
+    const p = proj(inv.projectId); if (inv.status === 'draft' || !ok(p) || awayInv(p, inv) || invShut(inv)) continue;
     for (const part of inv.schedule) {
       if (part.paidAt || !part.due) continue; const dd = dayDiff(part.due, td);
       if (R.pay_upcoming.on && dd >= 0 && dd <= R.pay_upcoming.days) add('pay_upcoming', part.id, p, `Payment coming up: ${money(part.amount)} from ${who(p)} on ${fmtD(part.due)}`, part.due);
@@ -1980,7 +1985,7 @@ function tick(force) {
   }
   /* repeating invoices: when a copy is due, create it, send it, and move the date forward */
   for (const inv of S.invoices.slice()) {
-    const r = inv.recur, p = proj(inv.projectId); if (off || !r || !r.next || r.next > td || inv.status === 'draft' || !p || p.status !== 'active') continue;
+    const r = inv.recur, p = proj(inv.projectId); if (off || !r || !r.next || r.next > td || inv.status === 'draft' || !p || p.status !== 'active' || awayInv(p, inv)) continue;
     const n = newInvoice(p, { title: r.title || inv.title, items: clone(r.items || inv.items), discount: inv.discount && !r.items ? clone(inv.discount) : null, taxRate: inv.taxRate, notes: inv.notes });
     n.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(n).total, due: addDays(td, 7), paidAt: null, method: '' }]; n.recurFrom = inv.id; n.payLink = inv.payLink || '';
     sendInvoice(n); r.next = addMonths(r.next, Number(r.months) || 1); emit('invoice.sent', p, { invoice: n.number, total: invTotals(n).total });
@@ -1997,7 +2002,7 @@ function tick(force) {
   if (!off && lateFees(td)) changed = true;   // before the reminders, so the next one says the right amount
   mailCfg(); const rem = S.settings.reminders;
   if (!off) for (const inv of S.invoices) {
-    if (inv.status === 'draft' || inv.quiet || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active') continue;
+    if (inv.status === 'draft' || inv.quiet || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv)) continue;
     for (const part of inv.schedule) {
       if (part.paidAt || !part.due || part.hush) continue;
       const dd = dayDiff(part.due, td);
@@ -3061,7 +3066,7 @@ function payerSlice(x, cfg) {
   const { p, py } = x, out = {}; KEYS.forEach(k => out[k] = []);
   out.settings = publicSettings(cfg); out.settings.payerView = py.name; out.settings.payerId = py.id; out.settings.availability = Object.assign({}, out.settings.availability, { portalBook: false });
   out.contacts = [{ id: 'payer', name: py.name, partnerName: '', email: py.email, phone: '', tags: [], notes: '' }];
-  out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
+  out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
   out.contracts = S.contracts.filter(c => c.projectId === p.id && (c.payerId === py.id || c.otherId === py.id) && c.status !== 'draft').map(c => Object.assign({}, c, { body: '', audit: c.payerId === py.id ? c.audit : [], parentId: '' }));
   out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
   return out;
@@ -3121,7 +3126,7 @@ function portalSlice(token, cfg) {
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
     team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, noLateFee: !!p.noLateFee,
-    tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
+    away: p.away ? { in: awayIn(p) } : null, signedIn: p.signedIn ? { in: p.signedIn.in, at: p.signedIn.at || '' } : null, tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
   out.contracts = S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId).map(x => Object.assign({}, x, { body: '' }));
@@ -3579,7 +3584,8 @@ function apiLead(d) {
   const name = str(d.name, 120); if (name.length < 2) return { error: 'name is required' };
   const svc = str(d.services, 40).toLowerCase(), services = /both|\+/.test(svc) ? 'both' : /video|film/.test(svc) ? 'video' : 'photo';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(str(d.wedding_date, 10)) ? str(d.wedding_date, 10) : '';
-  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, { via: str(d.source, 60) || 'API' });
+  const p = createLead({ name, partnerName: str(d.partner_name, 120), email: str(d.email, 200), phone: str(d.phone, 40), eventDate: date, venue: str(d.venue, 200), services, source: str(d.source, 60) || 'Other', referrer: str(d.referrer || d.referred_by, 80), budget: str(d.budget, 60), notes: str(d.notes, 4000) }, d.already_known === true ? { via: str(d.source, 60) || 'another CRM', silent: true, home: true } : { via: str(d.source, 60) || 'API' });
+  if (d.already_known === true) { p.noAuto = true; p.imp = p.imp || 'moved'; p.firstResponseAt = p.created; }   // moved over by an assistant: as quiet as an import
   return { id: p.id, name: p.name, portal_url: portalUrl(p) };
 }
 
@@ -3588,7 +3594,7 @@ const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayM
 function payable(token, invoiceId, partId) {
   const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
-  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) };
+  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; if (awayInv(p, inv)) return { over: 'Payments for this booking are not made on this page. Contact the studio if you are not sure where to pay.' }; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) };
   const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   if (x) part.payBy = x.py.name; else delete part.payBy;
@@ -3627,7 +3633,7 @@ function setAutopay(projectId, card) { const p = proj(projectId); if (!p) return
 function autopayDue() {
   if (autoPaused()) return [];
   const td = today(), now = nowISO(), out = [];
-  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv)) return;
+  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv) || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv)) return;
     inv.schedule.forEach(x => { if (!x.paidAt && !x.apSkip && x.due && x.due <= td && x.apTry !== td && (x.apFails || 0) < 3 && !(x.apWait && x.apWait > now)) out.push({ projectId: p.id, invoiceId: inv.id, partId: x.id, attempt: x.apFails || 0, amount: Math.round(x.amount * 100), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${x.label} (${inv.number})`, card: p.autopay.card }); }); });
   return out;
 }
@@ -4096,7 +4102,7 @@ const MCP_TOOLS = [
   { name: 'list_appointments', ro: true, description: 'Calls and sessions coming up in the next N days (default 14).', inputSchema: { type: 'object', properties: { days: { type: 'integer' } } } },
   { name: 'list_unpaid', ro: true, description: 'Every payment that is due or overdue, with the client and the amount.', inputSchema: { type: 'object', properties: {} } },
   { name: 'list_workflows', ro: true, description: 'The studio\'s workflows, the stages, the email templates and the step and trigger types a new workflow can use.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'create_lead', description: 'Add a new lead to the pipeline. The studio\'s automatic reply and new-inquiry workflows run, exactly as for a website inquiry.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, partner_name: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, wedding_date: { type: 'string', description: 'YYYY-MM-DD' }, venue: { type: 'string' }, services: { type: 'string', description: 'photo, video or both' }, source: { type: 'string' }, budget: { type: 'string' }, notes: { type: 'string' } }, required: ['name'] } },
+  { name: 'create_lead', description: 'Add a new lead to the pipeline. The studio\'s automatic reply and new-inquiry workflows run, exactly as for a website inquiry. For someone who is being moved over from another CRM, or who is already a client, you must set already_known to true: then nothing is sent to them and no workflow starts.', inputSchema: { type: 'object', properties: { name: { type: 'string' }, already_known: { type: 'boolean', description: 'True for anyone who is not a brand-new inquiry, such as people moved from another CRM. Nothing is sent to them.' }, partner_name: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, wedding_date: { type: 'string', description: 'YYYY-MM-DD' }, venue: { type: 'string' }, services: { type: 'string', description: 'photo, video or both' }, source: { type: 'string' }, budget: { type: 'string' }, notes: { type: 'string' } }, required: ['name'] } },
   { name: 'move_stage', description: 'Move a lead or client to another pipeline stage. Workflows that start on that stage will run.', inputSchema: { type: 'object', properties: { project_id: { type: 'string' }, stage: { type: 'string', description: 'Stage name or id' } }, required: ['project_id', 'stage'] } },
   { name: 'add_task', description: 'Add a to-do, on a project or on its own.', inputSchema: { type: 'object', properties: { title: { type: 'string' }, project_id: { type: 'string' }, due: { type: 'string', description: 'YYYY-MM-DD' } }, required: ['title'] } },
   { name: 'complete_task', description: 'Tick a to-do as done.', inputSchema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] } },
@@ -4238,7 +4244,9 @@ function crmCall(name, d, app) {
     else if (list === 'campaigns') { if (old && old.status && old.status !== 'draft') return fail('A campaign that has been sent or scheduled cannot be changed from here.'); next.status = 'draft'; delete next.sentAt; delete next.sendAt; }
     if (list === 'projects' && !old && !contactOf({ contactId: next.contactId }).id && !S.contacts.some(c => c.id === next.contactId)) return fail('A new project needs contactId, the id of a contact. Use create_lead to add a lead and its contact together.');
     if (old) { crmKeep(list, old); if (list === 'proposals' && next.until !== undefined && next.endsAt === undefined) { const day = str(next.until, 10); delete next.until; propEndSet(old, day ? { kind: 'date', day } : {}); } Object.assign(old, next); crmNote(app, name, list, old.id, 'Changed ' + (crmName(old) || 'a record') + ' in ' + list + ': ' + Object.keys(next).slice(0, 8).join(', ')); return { ok: true, id: old.id, changed: Object.keys(next) }; }
-    const rec = Object.assign({ id: uid(CRM_PRE[list] || 'r') }, next); if (list === 'workflows') { rec.active = !!rec.active; rec.steps = Array.isArray(rec.steps) ? rec.steps : []; rec.trigger = rec.trigger && TRIGGERS[rec.trigger.type] ? rec.trigger : { type: 'manual' }; }
+    const rec = Object.assign({ id: uid(CRM_PRE[list] || 'r') }, next); if (list === 'projects' && rec.noAuto === undefined) rec.noAuto = true;   // written in by an assistant: nobody is emailed until the owner switches it on
+    if (list === 'workflows') { rec.active = !!rec.active; rec.steps = Array.isArray(rec.steps) ? rec.steps : []; rec.trigger = rec.trigger && TRIGGERS[rec.trigger.type] ? rec.trigger : { type: 'manual' }; }
+    if (list === 'projects' && rec.noAuto && !rec.imp) rec.imp = 'moved';
     a.push(rec); crmNote(app, name, list, rec.id, 'Added ' + (crmName(rec) || 'a record') + ' to ' + list); return { ok: true, id: rec.id, added: true };
   }
   return fail('Unknown tool.');

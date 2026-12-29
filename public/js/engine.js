@@ -293,6 +293,11 @@ function invTotals(inv) {
    so the client pays one amount once, and it shows as its own line on the invoice with no tax or discount on it. Once for each payment.
    Nothing is ever added to: a payment due before the setting was switched on (from), a client with noLateFee, a payment whose fee was taken off
    (feeOff holds that due date), a client whose card is charged automatically, a payment they said is on its way (a week), or a closed proposal. */
+/* ---------- clients who are finishing in the old CRM ----------
+   p.away = { in, at, unsure }: their payments are still taken there. Until the owner moves them (public/js/switch.js), Elevate never charges them, never lets
+   them pay here, never adds a fee, and never chases them: they may already have paid somewhere Elevate cannot see. Only the invoices the import made are held this way (awayInv): a new invoice made here works like any other. unsure: the file did not say what is owed.
+   p.signedIn = { in, at }: they signed their contract there. Nobody has to sign it again. quietImp: brought over and not switched on yet. */
+const quietImp = p => !!(p && p.imp && p.noAuto), awayInv = (p, inv) => !!(p && p.away && inv && inv.imp), awayIn = p => (p && p.away ? String(p.away.in || 'your old CRM') : '');
 const lateFeesOn = inv => r2((inv.schedule || []).reduce((s, x) => s + ((x.lateFee && Number(x.lateFee.amount)) || 0), 0));
 function lateFeeCfg() {
   const x = (S.settings.payments || {}).lateFee || {}, type = x.type === 'pct' ? 'pct' : 'flat', value = Math.min(type === 'pct' ? 50 : 10000, Math.max(0, Number(x.value) || 0));
@@ -302,7 +307,7 @@ const lateFeeFor = part => { const c = lateFeeCfg(), base = r2(part.amount - ((p
 const feeSay = part => (part && part.lateFee ? ` (includes a ${money(part.lateFee.amount)} late fee)` : '');
 // The day a fee would be added to this payment if it is still open then. Empty when none is coming.
 function lateFeeDay(inv, part) {
-  const c = lateFeeCfg(), p = proj(inv.projectId); if (!c.on || !p || p.status !== 'active' || p.noLateFee || inv.status === 'draft' || part.paidAt || part.lateFee || !part.due || !(part.amount > 0) || part.due < c.from || part.feeOff === part.due) return '';
+  const c = lateFeeCfg(), p = proj(inv.projectId); if (!c.on || !p || p.status !== 'active' || p.noLateFee || inv.status === 'draft' || part.paidAt || part.lateFee || !part.due || !(part.amount > 0) || part.due < c.from || part.feeOff === part.due || awayInv(p, inv) || (quietImp(p) && inv.imp)) return '';
   return (p.autopay && p.autopay.on) || invShut(inv) ? '' : addDays(part.due, c.days);
 }
 function lateFeeAdd(inv, partId, how) {
@@ -340,7 +345,7 @@ function invStatus(inv) {
   const t = invTotals(inv);
   if (t.refunded > 0.004 && t.paid <= 0.004 && (!inv.schedule.some(x => !x.paidAt) || (proj(inv.projectId) || {}).status === 'lost')) return 'refunded';
   if (t.total > 0 && t.balance <= 0.004) return 'paid';
-  if (inv.schedule.some(x => !x.paidAt && x.due && x.due < today())) return 'overdue';
+  if (!awayInv(proj(inv.projectId), inv) && inv.schedule.some(x => !x.paidAt && x.due && x.due < today())) return 'overdue';
   if (t.paid > 0) return 'partial';
   return inv.viewedAt ? 'viewed' : 'sent';
 }
@@ -510,7 +515,7 @@ function payPart(inv, partId, opt = {}) {
   log(p, 'payment', `Payment received: ${money(part.amount)} for ${part.label} (${part.method})${part.paidBy ? ', paid by ' + part.paidBy : ''}`, opt.ts);
   if (!opt.silent) {
     const flows = opt.flows !== false && !part.flowed, sum = opt.total || part.amount, label = opt.labels || part.label, pay = { amount: money(sum) + (opt.total ? '' : feeSay(part)), label };
-    if (opt.receipt == null ? mailOn('receipt') : opt.receipt) { const m = receiptMail(p, sum, label, opt.total ? '' : feeSay(part)); sendEmail(p, m, { auto: true, why: opt.hand ? 'You asked for a receipt when you recorded a payment' : 'A payment came in, and receipts are switched on' }); }
+    if (opt.receipt == null ? mailOn('receipt') && !(opt.hand && quietImp(p)) : opt.receipt) { const m = receiptMail(p, sum, label, opt.total ? '' : feeSay(part)); sendEmail(p, m, { auto: true, why: opt.hand ? 'You asked for a receipt when you recorded a payment' : 'A payment came in, and receipts are switched on' }); }
     if (flows) emit('payment.received', p, { invoice: inv.number, payment: part.label, amount: part.amount, method: part.method, reference: part.ref, balance: invTotals(inv).balance });
     // Booked by a payment that should start nothing: they still move to the booked stage, quietly.
     const was = p.noAuto; if (!flows) p.noAuto = true; try { advance(p, 'booked'); } finally { if (was === undefined) delete p.noAuto; else p.noAuto = was; }
@@ -1101,7 +1106,7 @@ function smartWanted(td) {
     if (R.countersign.on && c.status === 'signed') add('countersign', c.id, p, `Countersign the contract for ${who(p)}`);
   }
   for (const inv of S.invoices) {
-    const p = proj(inv.projectId); if (inv.status === 'draft' || !ok(p) || invShut(inv)) continue;
+    const p = proj(inv.projectId); if (inv.status === 'draft' || !ok(p) || awayInv(p, inv) || invShut(inv)) continue;
     for (const part of inv.schedule) {
       if (part.paidAt || !part.due) continue; const dd = dayDiff(part.due, td);
       if (R.pay_upcoming.on && dd >= 0 && dd <= R.pay_upcoming.days) add('pay_upcoming', part.id, p, `Payment coming up: ${money(part.amount)} from ${who(p)} on ${fmtD(part.due)}`, part.due);
@@ -1518,7 +1523,7 @@ function tick(force) {
   }
   /* repeating invoices: when a copy is due, create it, send it, and move the date forward */
   for (const inv of S.invoices.slice()) {
-    const r = inv.recur, p = proj(inv.projectId); if (off || !r || !r.next || r.next > td || inv.status === 'draft' || !p || p.status !== 'active') continue;
+    const r = inv.recur, p = proj(inv.projectId); if (off || !r || !r.next || r.next > td || inv.status === 'draft' || !p || p.status !== 'active' || awayInv(p, inv)) continue;
     const n = newInvoice(p, { title: r.title || inv.title, items: clone(r.items || inv.items), discount: inv.discount && !r.items ? clone(inv.discount) : null, taxRate: inv.taxRate, notes: inv.notes });
     n.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(n).total, due: addDays(td, 7), paidAt: null, method: '' }]; n.recurFrom = inv.id; n.payLink = inv.payLink || '';
     sendInvoice(n); r.next = addMonths(r.next, Number(r.months) || 1); emit('invoice.sent', p, { invoice: n.number, total: invTotals(n).total });
@@ -1535,7 +1540,7 @@ function tick(force) {
   if (!off && lateFees(td)) changed = true;   // before the reminders, so the next one says the right amount
   mailCfg(); const rem = S.settings.reminders;
   if (!off) for (const inv of S.invoices) {
-    if (inv.status === 'draft' || inv.quiet || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active') continue;
+    if (inv.status === 'draft' || inv.quiet || invShut(inv)) continue; const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv)) continue;
     for (const part of inv.schedule) {
       if (part.paidAt || !part.due || part.hush) continue;
       const dd = dayDiff(part.due, td);
