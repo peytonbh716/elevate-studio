@@ -1461,3 +1461,13 @@ someone may have the payment page open.
 - `bookSales(ctx)`: an event that counts as a sales call, or whose workflow moves people to a call booked stage, is matched to the open lead before a client.
 - `plain` now only means "not a sales call in the numbers" and keeps a workflow with no event type named from running.
 - `meta` key `busydays:<studio>` holds event days with the version of `projects` they came from, so the booking page need not read the leads.
+
+## Help, the free community, sideways scrolling (3.21.0)
+
+- `HELP_URL` (the support chat) and `CLUB_URL` (Peyton's free Skool group, Wedding Pro Collective) are in ui.js, drawn by `topLinks()` on every page, in the phone's More list,
+  on Setup, in search and in the Help window. They are plain links: never add the studio's or a client's details to them.
+- Only the owner sees the community (`clubOn`), and can take it off with `custom.noClub`. `meta.club` is 'joined' or 'no' once the Home card was pressed or hidden. The first-run
+  screen (`welcomeClub`) and the Home card are for wedding businesses only (`clubFits`). Clients never see any of it.
+- A link with `data-act` does not open by itself. Draw a link that leaves Elevate with `outTo()`, which marks it `data-out`.
+- `render()` keeps the sideways scroll of `SIDEWAYS` boxes when the same page is drawn again. A new box that scrolls sideways goes in that list.
+- "Made with Elevate" on client pages points to elevatecrm.co (`ELEVATE_URL`, and vendor.js).
