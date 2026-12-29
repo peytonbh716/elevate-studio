@@ -112,7 +112,7 @@ function hostedFormLinks(f) {
 
 /* ---------- files on a project ---------- */
 const FILES = {};   // project id -> list, once loaded
-const fileSize = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const fileSize = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 // Deleting a project also deletes its uploaded files and any saved card, so nothing about that client is left behind.
 function filesPurge(pid) { delete FILES[pid]; api('DELETE', '/api/files/project/' + encodeURIComponent(pid)).catch(() => { }); }
 async function filesLoad(pid) { try { FILES[pid] = (await api('GET', '/api/files?project=' + encodeURIComponent(pid))).files; } catch (e) { FILES[pid] = []; } if ((V.route === 'project' && V.id === pid) || (pid === 'hub' && V.route === 'hub')) render(); }

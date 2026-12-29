@@ -385,6 +385,7 @@ function moneyLines(bare) {
       out.push(bare ? { d, a, k } : { d, a, k, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
 let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
 function leadDated(p) {
+  if (p.notLead) return false;
   if (p.books || p.undated) return false; if (!p.imp || p.dated) return true;
   const m = S.settings.meta, l = m.imports || (m.lastImport ? [m.lastImport] : []); if (!IMPDAY || IMPDAY.l !== l || IMPDAY.n !== l.length) { IMPDAY = { l, n: l.length, by: {} }; l.forEach(x => { IMPDAY.by[x.id] = x.at ? dayOf(x.at) : ''; }); }
   return !IMPDAY.by[p.imp] || dayOf(p.created) !== IMPDAY.by[p.imp];
@@ -970,6 +971,12 @@ function submitLeadForm(form, answers, opt = {}) {
   if (d.email && (form.spam || {}).dup !== false) {
     const ids = new Set(contactsByEmail(d.email).map(c => c.id)), old = ids.size && S.projects.find(x => ids.has(x.contactId) && x.status === 'active' && Date.now() - new Date(x.created).getTime() < 864e5 && S.formSends.some(s => s.projectId === x.id && s.formId === form.id && !s.part));
     if (old) { const fs = S.formSends.filter(s => s.projectId === old.id && s.formId === form.id).pop(); fillLead(old, d); formExtras(old, form, answers, d); fs.answers = answers; fs.submittedAt = nowISO(); log(old, 'form', `Sent "${form.name}" again`); return old; }
+  }
+  /* A form for people the studio already knows (members, clients, vendors): form.known. Each one makes a card of its own in the pipeline the form goes to.
+     It is never counted as a new lead, and nothing that welcomes a new lead starts. */
+  if (form.known) {
+    p = createLead(Object.assign({ source: form.name }, d, { projectName: `${d.name || 'Someone'}: ${form.name}` }), { via: form.name, pipe: form.pipe, silent: true, home: !form.pipe }); p.notLead = true; p.firstResponseAt = p.created; formExtras(p, form, answers, d);
+    S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers }); if (!opt.quiet) emit('lead.again', p, { form: form.name, known: true }); return p;
   }
   // Somebody who is already an open lead, however old, or who booked a call before filling this in: their answers go on that lead.
   // Two different people asking about two different dates from one address (a planner, say) stay two leads. With "one lead per person" off, only a call joins them.

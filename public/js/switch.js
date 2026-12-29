@@ -42,7 +42,7 @@ function pickForm(first) {
     <div class="modal-foot"><button type="button" class="btn" data-act="pick.all" ${first ? 'data-first="1"' : ''} id="pick-all">Show me everything</button><button class="btn primary" id="pick-go">${first ? 'Continue' : 'Save'}</button></div></form>`;
 }
 function welcomePick() { openModal('What do you want Elevate for?', pickForm(true) + '<p class="small muted" style="margin-top:10px">You can turn any of these on or off later, under Setup, Customize, Menu.</p>', { noFocus: true, wide: true }); }
-const pickNext = () => { commit(); if (clubOn() && clubFits() && !S.settings.meta.club) welcomeClub(); else welcomeTour(true); };
+const pickNext = () => { commit(); if (clubOn() && clubFits() && !S.settings.meta.club) welcomeClub(); else welcomeStart(); };
 const pickFrom = v => { const m = S.settings.meta; if (!FROM.some(x => x[0] === v)) return; m.from = v; if (v === 'none') m.impSkip = true; else delete m.impSkip; };
 FORM['pick.first'] = v => { pickFrom(v.from); pickApply(v.on || []); pickNext(); };
 FORM['pick.save'] = v => { pickApply(v.on || []); closeModal(); toast('Your menu is updated'); commit(); };

@@ -136,7 +136,9 @@ const MIGRATIONS = [
   // Added in 3.6.0: which of a studio's websites a domain shows ('' is the first one).
   { v: 25, sql: SITE_SQL4 },
   // Added in 3.7.0: which of a studio's Stripe accounts a saved card belongs to ('' is the first one). A card only works in the account it was saved in.
-  { v: 26, sql: ['select 1'], columns: [['autopay', 'acct', "text not null default ''"]] }
+  { v: 26, sql: ['select 1'], columns: [['autopay', 'acct', "text not null default ''"]] },
+  // Added in 3.23.0: files of any size sent with a form. "obj" is where a file sits in the file storage ('' is the database); form_files are uploads on their way.
+  { v: 27, sql: ["create table if not exists form_files(id text primary key, studio_id text not null, token text not null, field text not null, name text not null, size integer not null, k text not null, part integer not null, up_id text not null default '', parts text not null default '{}', ready integer not null default 0, project_id text not null default '', created_at text not null)", 'create index if not exists form_files_studio on form_files(studio_id, created_at)'], columns: [['files', 'obj', "text not null default ''"]] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -1832,8 +1834,13 @@ const filesOf = async (studio, project, sharedOnly) => (await q(`select id, proj
    can draw or play them, and everything (PDF and Word too) keeps the attachment header. The app reads those and draws them itself. */
 const SEE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav' };
 async function sendFile(res, studio, id, project, given, req) {
-  const f = (await q('select id, project_id, name, url, shared from files where id=$1 and studio_id=$2', [id, studio]))[0];
+  const f = (await q('select id, project_id, name, url, shared, obj from files where id=$1 and studio_id=$2', [id, studio]))[0];
   if (!f || f.url || (project && (f.project_id !== project || !f.shared) && !(f.project_id === 'guides' && (given || []).includes(f.id)))) throw new HttpError(404, 'That file is not available.');
+  if (f.obj) {   // a big file, sent straight from the file storage
+    const range = req && req.get('range'), o = VARS.GALLERY && await VARS.GALLERY.get(f.obj, range ? { range: req.raw.headers } : undefined); if (!o) throw new HttpError(404, 'That file is not in the storage any more.');
+    const kind = (req && req.query.see === '1' && SEE_TYPES[(/\.([a-z0-9]+)$/i.exec(f.name) || [])[1]?.toLowerCase()]) || 'application/octet-stream', h = { 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store', 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff', 'Content-Length': String(range && o.range ? o.range.length : o.size) };
+    if (range && o.range) { res.status(206); h['Content-Range'] = `bytes ${o.range.offset}-${o.range.offset + o.range.length - 1}/${o.size}`; } return res.set(h).sendBytes(o.body, kind);
+  }
   const parts = await q('select data from file_chunks where file_id=$1 order by n', [f.id]);
   const bytes = Buffer.concat(parts.map(p => Buffer.from(p.data instanceof ArrayBuffer ? new Uint8Array(p.data) : p.data)));
   res.set({ 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name)}`, 'Cache-Control': 'private, no-store' });
@@ -1852,10 +1859,12 @@ async function keepFile(studio, project, name, buf) {
   catch (e) { await q('delete from file_chunks where file_id=$1', [id]); await q('delete from files where id=$1', [id]); throw e; }
   return id;
 }
+// Taking big files out of the file storage, before their rows go.
+const fileObjs = async (sql, params) => { const l = (await q(`select obj from files where obj<>'' and ${sql}`, params)).map(x => x.obj); for (let i = 0; VARS.GALLERY && i < l.length; i += 900) await VARS.GALLERY.delete(l.slice(i, i + 900)); };
 app.post('/api/files', auth, staff, sameSite, raw({ limit: FILE_MAX }), wrap(async (req, res) => {
   const studio = req.user.studio_id, project = String(req.query.project || '').slice(0, 60), name = fileName(req.query.name), buf = req.body;
   if (!project || !name || !buf || !buf.length) throw new HttpError(400, 'Choose a file to upload.'); await seeGate(req, project);
-  const used = Number(((await q('select coalesce(sum(size), 0) as n from files where studio_id=$1', [studio]))[0] || {}).n) || 0;
+  const used = Number(((await q("select coalesce(sum(size), 0) as n from files where studio_id=$1 and obj=''", [studio]))[0] || {}).n) || 0;
   if (used + buf.length > FILE_QUOTA) throw new HttpError(400, 'Your file storage is full. Delete some files, or add large files as links instead.');
   await keepFile(studio, project, name, buf);
   res.json({ files: await filesOf(studio, project) });
@@ -1872,12 +1881,13 @@ app.post('/api/files/:id/share', auth, staff, sameSite, wrap(async (req, res) =>
 // A project was deleted: remove its uploaded files and its saved card too.
 app.delete('/api/files/project/:pid', auth, staff, sameSite, wrap(async (req, res) => {
   const sid = req.user.studio_id, pid = String(req.params.pid).slice(0, 60); await seeGate(req, pid, true);
+  await fileObjs('studio_id=$1 and project_id=$2', [sid, pid]);
   await q('delete from file_chunks where file_id in (select id from files where studio_id=$1 and project_id=$2)', [sid, pid]); await q('delete from files where studio_id=$1 and project_id=$2', [sid, pid]);
   await q('delete from autopay where studio_id=$1 and project_id=$2', [sid, pid]); await NOTES.purge(sid, pid); await CALLS.purge(sid, pid); await TEAMF.purge(sid, pid); res.json({ ok: true });
 }));
 app.delete('/api/files/:id', auth, staff, sameSite, wrap(async (req, res) => {
   const f = (await q('select project_id from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]))[0]; if (!f) throw new HttpError(404, 'That file is not available.'); await seeGate(req, f.project_id);
-  await q('delete from file_chunks where file_id=$1', [req.params.id]); await q('delete from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); res.json({ files: await filesOf(req.user.studio_id, f.project_id) });
+  await fileObjs('id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); await q('delete from file_chunks where file_id=$1', [req.params.id]); await q('delete from files where id=$1 and studio_id=$2', [req.params.id, req.user.studio_id]); res.json({ files: await filesOf(req.user.studio_id, f.project_id) });
 }));
 
 /* ---------- pages a client or website visitor uses, no login ---------- */
@@ -1930,7 +1940,7 @@ const CLIENT_FILE = { pdf: b => b.subarray(0, 1024).toString('latin1').includes(
 app.post('/api/public/portal/:token/upload', limit('pup', 40, 36e5), raw({ limit: FILE_MAX }), wrap(async (req, res) => {
   const buf = req.body, name = fileName(req.query.name), kind = CLIENT_FILE[(/\.([a-z0-9]+)$/i.exec(name) || [])[1]?.toLowerCase()], r = await portal(req, (api, token) => api.call('fileAsk(a)', { t: token, send: String(req.query.send || '').slice(0, 60), field: String(req.query.field || '').slice(0, 60) }));
   if (!r.out.out) throw new HttpError(404, 'This questionnaire is not taking files any more.'); if (!buf || !buf.length || !kind || !kind(Buffer.from(buf))) throw new HttpError(400, 'Choose a PDF, a photo or a Word file.');
-  const studio = studioOfToken(req.params.token), [n] = await q('select coalesce(sum(size), 0) as s, coalesce(sum(case when project_id=$2 then 1 else 0 end), 0) as c from files where studio_id=$1', [studio, r.out.out.id]);
+  const studio = studioOfToken(req.params.token), [n] = await q("select coalesce(sum(case when obj='' then size else 0 end), 0) as s, coalesce(sum(case when project_id=$2 then 1 else 0 end), 0) as c from files where studio_id=$1", [studio, r.out.out.id]);
   if (Number(n.c) >= 40 || Number(n.s) + buf.length > FILE_QUOTA) throw new HttpError(400, 'There is no room for more files here. Email it to the studio instead.');
   await keepFile(studio, r.out.out.id, name, Buffer.from(buf)); res.json({ name });
 }));
@@ -2498,7 +2508,7 @@ async function restoreBackup(sid, day) {
 }
 app.get('/api/status', auth, owner, wrap(async (req, res) => {
   const sid = req.user.studio_id, day = new Date(Date.now() - 864e5).toISOString();
-  const [secretRows, [d], [f], [a], [h], [u], metaRows, bk] = await qAll([[SECRETS_SQL, [sid]], ['select coalesce(sum(length(body)), 0) as n from docs where studio_id=$1', [sid]], ['select coalesce(sum(size), 0) as n from files where studio_id=$1', [sid]], ['select coalesce(sum(size), 0) as n from assets where studio_id=$1', [sid]],
+  const [secretRows, [d], [f], [a], [h], [u], metaRows, bk] = await qAll([[SECRETS_SQL, [sid]], ['select coalesce(sum(length(body)), 0) as n from docs where studio_id=$1', [sid]], ["select coalesce(sum(size), 0) as n from files where studio_id=$1 and obj=''", [sid]], ['select coalesce(sum(size), 0) as n from assets where studio_id=$1', [sid]],
     ['select count(*) as n from hook_log where studio_id=$1 and at > $2 and (status < 200 or status > 299)', [sid, day]], ['select totp_on from users where id=$1', [req.user.id]], ["select key, val from meta where key in ('updated_at', 'cron_at')"], [BACKUPS_SQL, [sid]]]);
   const cfg = await studioCfg(sid, secretRows), meta = Object.fromEntries(metaRows.map(r => [r.key, r.val]));
   res.json({ version: VERSION, update: await updateFor(), git: { copy: GIT.copy, ci: GIT.ci, on: GIT.on, repo: GIT.repo, branch: GIT.branch, flow: GIT.ci && !GIT.on ? GIT.flow : '' }, updateCheck: !!String(VARS.UPDATE_URL || '').trim(), checkedAt: ((await latestKnown()) || {}).at || '', updatedAt: meta.updated_at || '', cronAt: meta.cron_at || '', https: req.secure, keyOutside: KEY_OUTSIDE, twoStep: !!u.totp_on,
@@ -2585,7 +2595,7 @@ app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res
 async function formOpen(token, base) {
   const see = api => api.call('publicFormView(a)', token), sid = studioOfToken(token);
   const r = (await peekStudio('id', sid, base, ['settings', 'forms', 'workflows'], see).catch(() => null)) || (await withStudio(sid, base, see).catch(() => ({ out: null }))); if (!r.out) return null;
-  const ph = r.out.lookup && r.cfg.twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(token, ph); return r.out;
+  const ph = r.out.lookup && r.cfg.twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(token, ph); if (!VARS.GALLERY) r.out.form.fields.forEach(f => { if (f.type === 'file') f.maxMB = Math.min(f.maxMB || 10, 10); }); return r.out;   // with no file storage, 10 MB is the most, and the form says so
 }
 /* The form page in one piece: the page, its two scripts and the form itself, so a visitor waits for one answer instead of four.
    It is served in the same locked box as before (the first app.use). If anything goes wrong the plain page is sent, which asks for the form by itself. */
@@ -2635,6 +2645,50 @@ app.post('/api/public/form/:token/more', limit('formmore', 120, 6e5), wrap(async
   const r = await withStudio(studioOfToken(token), baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: token, answers, x: { web: webOf(req, api.cfg, b.web), bot: false, part: true, peek: false, resume } }));
   if (r.out.error) throw new HttpError(400, r.out.error); res.json({ resume: r.out.resume || '' });
 }));
+/* ---------- files sent with a form ----------
+   Any kind of file, and any size where the studio has file storage (R2). Without it, 10 MB each in the database. A file goes up in pieces as soon as it is
+   chosen, straight through to storage; nothing large is held here. Each upload has a key of its own that only the visitor's page knows. Until the form is
+   sent the file belongs to nobody and the studio never sees it; sending the form puts it on that person's project, and what is left over is deleted after a
+   day. Files are only ever sent back as downloads, to someone signed in to the studio. */
+const FUP_MB = 1048576, FUP_PART = 16 * FUP_MB, FUP_PART_MAX = 90 * FUP_MB, FUP_PARTS = 9900, FUP_MAX = FUP_PART_MAX * FUP_PARTS, FUP_DAY = 1e12, FUP_FILES = 40;
+async function formFileStart(sid, token, field, b, max, pid) {
+  const name = fileName(b.name), size = Math.round(Number(b.size)); if (!name || !(size > 0)) throw new HttpError(400, 'That file is empty.');
+  const big = !!VARS.GALLERY, top = Math.min(big ? FUP_MAX : FILE_MAX, max > 0 ? max : Infinity); if (size > top) throw new HttpError(413, `${name} is too big. The most here is ${top >= 1e9 ? Math.round(top / 1e9).toLocaleString('en-US') + ' GB' : Math.round(top / 1e6) + ' MB'}.`);
+  const [n] = await q('select coalesce(sum(size), 0) as s, count(*) as c from form_files where studio_id=$1 and created_at > $2', [sid, new Date(Date.now() - 864e5).toISOString()]); if (Number(n.s) + size > FUP_DAY || Number(n.c) > 5000) throw new HttpError(429, 'This form has taken in a lot of files today. Try again tomorrow, or email the file.');
+  if (!big) { const used = Number(((await q("select coalesce(sum(size), 0) as n from files where studio_id=$1 and obj=''", [sid]))[0] || {}).n) || 0; if (used + size > FILE_QUOTA) throw new HttpError(400, 'There is no room for more files here. Email it instead.'); }
+  const id = newId('f'), k = rid(32), part = big ? Math.min(FUP_PART_MAX, Math.max(FUP_PART, Math.ceil(size / FUP_PARTS / FUP_MB) * FUP_MB)) : FILE_MAX, whole = size <= part, up = whole ? '' : (await VARS.GALLERY.createMultipartUpload(`${sid}/files/${id}`, { httpMetadata: { contentType: 'application/octet-stream' } })).uploadId;
+  await q('insert into form_files(id, studio_id, token, field, name, size, k, part, up_id, project_id, created_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, sid, token, field, name, size, k, part, up, pid || '', new Date().toISOString()]); return { id, k, part, whole, name };
+}
+const formFile = async (id, k) => { const f = (await q('select * from form_files where id=$1', [String(id || '').slice(0, 60)]))[0]; if (!f || !sameText(f.k, String(k || ''))) throw new HttpError(404, 'That upload was not found. Choose the file again.'); return f; };
+async function formFileDone(f, obj) { await q("insert into files(id, studio_id, project_id, name, size, obj) values($1,$2,$3,$4,$5,$6) on conflict (id) do update set size=excluded.size, obj=excluded.obj", [f.id, f.studio_id, f.project_id || 'form-upload', f.name, f.size, obj]); if (f.project_id) await q('delete from form_files where id=$1', [f.id]); else await q('update form_files set ready=1 where id=$1', [f.id]); }
+app.post('/api/public/form/:token/file', limit('fup', 200, 36e5), wrap(async (req, res) => {
+  const token = req.params.token, b = req.body || {}, field = String(b.field || '').slice(0, 60); if (!tokenOk(token)) throw new HttpError(404, 'This form is not available.');
+  if (!formStampRead(token, b.stamp) && !(VARS.FORM_STAMP_OFF === '1' && req.get('x-form-stamp') !== 'on')) throw new HttpError(400, 'This page is out of date. Reload it and try again.');
+  const sid = studioOfToken(token), ask = (await withStudio(sid, baseUrl(req), api => api.call('formFileAsk(a)', { t: token, field }))).out; if (!ask) throw new HttpError(404, 'This form is not taking files.'); res.status(201).json(await formFileStart(sid, token, field, b, ask.max));
+}));
+app.post('/api/public/form/:token/file/:id/part/:n', limit('fpart', 12000, 36e5), wrap(async (req, res) => {
+  const f = await formFile(req.params.id, req.query.k), n = Number(req.params.n), last = Math.max(1, Math.ceil(f.size / f.part)), want = n === last ? f.size - f.part * (last - 1) : f.part, len = Number(req.get('content-length') || 0); if (f.ready) return res.json({ ok: true });
+  if (!Number.isInteger(n) || n < 1 || n > last || !req.raw.body || len !== want) throw new HttpError(400, 'That piece did not arrive whole.'); const key = `${f.studio_id}/files/${f.id}`;
+  if (!VARS.GALLERY) { const buf = Buffer.from(await req.raw.arrayBuffer()); if (buf.length !== f.size) throw new HttpError(400, 'That file did not arrive whole.'); await q('delete from file_chunks where file_id=$1', [f.id]); for (let i = 0, at = 0; at < buf.length; i++, at += FILE_CHUNK) await q('insert into file_chunks(file_id, n, data) values($1,$2,$3)', [f.id, i, buf.subarray(at, at + FILE_CHUNK)]); await formFileDone(f, ''); return res.json({ ok: true, done: true }); }
+  if (!f.up_id) { await VARS.GALLERY.put(key, req.raw.body, { httpMetadata: { contentType: 'application/octet-stream' } }); await formFileDone(f, key); return res.json({ ok: true, done: true }); }
+  const x = await VARS.GALLERY.resumeMultipartUpload(key, f.up_id).uploadPart(n, req.raw.body); await q("update form_files set parts=json_set(parts, '$.p' || $1, $2) where id=$3", [String(n), x.etag, f.id]); res.json({ ok: true });
+}));
+app.post('/api/public/form/:token/file/:id/done', limit('fup', 200, 36e5), wrap(async (req, res) => {
+  const f = await formFile(req.params.id, req.query.k); if (f.ready || !f.up_id) return res.json({ ok: true }); const ps = JSON.parse(f.parts || '{}'), last = Math.ceil(f.size / f.part), list = Array.from({ length: last }, (x, i) => ({ partNumber: i + 1, etag: ps['p' + (i + 1)] })), gap = list.filter(x => !x.etag).map(x => x.partNumber);
+  if (gap.length) return res.status(409).json({ error: 'Some of that file is still missing.', missing: gap.slice(0, 200) }); const key = `${f.studio_id}/files/${f.id}`; await VARS.GALLERY.resumeMultipartUpload(key, f.up_id).complete(list); await formFileDone(f, key); res.json({ ok: true });
+}));
+// Taken off again before the form was sent.
+const formFileDrop = async l => { for (const f of l) { const key = `${f.studio_id}/files/${f.id}`; if (VARS.GALLERY) { if (f.up_id && !f.ready) await VARS.GALLERY.resumeMultipartUpload(key, f.up_id).abort().catch(() => { }); await VARS.GALLERY.delete(key).catch(() => { }); } await q('delete from file_chunks where file_id=$1', [f.id]); await q("delete from files where id=$1 and project_id='form-upload'", [f.id]); await q('delete from form_files where id=$1', [f.id]); } };
+app.post('/api/public/form/:token/file/:id/off', limit('fup', 200, 36e5), wrap(async (req, res) => { const f = await formFile(req.params.id, req.query.k); if (!f.project_id) await formFileDrop([f]); res.json({ ok: true }); }));
+// The files a form being sent really has: right form, right key, all there. What the page says about them is never taken at its word.
+async function formFilesOf(token, list) { const out = []; for (const x of (Array.isArray(list) ? list : []).slice(0, FUP_FILES)) { const f = await formFile(x && x.id, x && x.k).catch(() => null); if (f && f.ready && f.token === token && !f.project_id && !out.some(y => y.id === f.id)) out.push({ id: f.id, field: f.field, name: f.name, size: Number(f.size) }); } return out; }
+const formFilesKeep = async (sid, pid, list) => { for (const f of list) { await q("update files set project_id=$1 where id=$2 and studio_id=$3 and project_id='form-upload'", [pid, f.id, sid]); await q('delete from form_files where id=$1', [f.id]); } };
+const formFilesSweep = async () => { const old = await q('select * from form_files where created_at < $1 order by created_at limit 40', [new Date(Date.now() - 26 * 36e5).toISOString()]); if (old.length) await formFileDrop(old); };
+// The same for a questionnaire on a client's own page: the file goes straight onto their project.
+app.post('/api/public/portal/:token/file', limit('pup', 200, 36e5), wrap(async (req, res) => {
+  const b = req.body || {}, field = String(b.field || '').slice(0, 60), r = await portal(req, (api, token) => api.call('fileAsk(a)', { t: token, send: String(b.send || '').slice(0, 60), field })); if (!r.out.out) throw new HttpError(404, 'This questionnaire is not taking files any more.');
+  const sid = studioOfToken(req.params.token), [n] = await q('select count(*) as c from files where studio_id=$1 and project_id=$2', [sid, r.out.out.id]); if (Number(n.c) >= 200) throw new HttpError(400, 'There is no room for more files here. Email it to the studio instead.'); res.status(201).json(await formFileStart(sid, req.params.token, field, b, r.out.out.max, r.out.out.id));
+}));
 app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res) => {
   if (!tokenOk(req.params.token)) throw new HttpError(404, 'This form is not available.');
   const b = req.body || {}, st = formStampRead(req.params.token, b.stamp), answers = b.answers && typeof b.answers === 'object' ? b.answers : {}, sid = studioOfToken(req.params.token);
@@ -2645,8 +2699,9 @@ app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res
   if (!bot && st && st.ph && typeof answers[st.ph] === 'string' && answers[st.ph].trim() && !(await phoneLookup(await studioCfg(sid), answers[st.ph]))) throw new HttpError(400, 'That phone number does not look right. Please check it.');
   // "Would a rule send them somewhere else?" is asked while the visitor waits for the calendar, and saves nothing: the quick look is enough.
   if (b.peek === true && !bot) { const p = await peekStudio('id', sid, baseUrl(req), ['settings', 'forms'], api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { bot: false, part: false, peek: true, resume: '' } })).catch(() => null); if (p && p.out) { if (p.out.error) throw new HttpError(400, p.out.error); return res.json(p.out); } }
-  const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { web: webOf(req, api.cfg, b.web), bot, part: b.part === true, peek: b.peek === true, resume: String(b.resume || '').slice(0, 80) } }));
-  if (r.out.error) throw new HttpError(400, r.out.error);
+  const files = bot ? [] : await formFilesOf(req.params.token, b.files);
+  const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { web: webOf(req, api.cfg, b.web), bot, part: b.part === true, peek: b.peek === true, resume: String(b.resume || '').slice(0, 80), files } }));
+  if (r.out.error) throw new HttpError(400, r.out.error); const pid = r.out.pid; delete r.out.pid; if (pid && files.length) await formFilesKeep(sid, pid, files);
   if (!bot && !b.part && !b.peek) await q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, req.params.token, new Date().toISOString().slice(0, 10), 'done']).catch(() => { });   // a sent form, for the Results page
   res.json(r.out);
 }));
@@ -2743,6 +2798,7 @@ async function nudgeCarts() {
 async function everyMinute(when) {
   const now = new Date(when || Date.now()), minute = now.getUTCMinutes(), pull = minute % 10 === 0 || VARS.CAL_EVERY_RUN === '1', mail = minute % 5 === 0 || VARS.MAIL_EVERY_RUN === '1';
   await nudgeCarts().catch(e => console.error('cart reminders failed', e.message));
+  await formFilesSweep().catch(e => console.error('form files', e.message));
   await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today

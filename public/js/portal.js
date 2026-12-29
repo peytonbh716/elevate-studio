@@ -353,6 +353,7 @@ function drawSig(cv) {
   sigBy(cv.dataset.g).strokes.forEach(s => { g.beginPath(); s.forEach((pt, i) => i ? g.lineTo(pt[0], pt[1]) : g.moveTo(pt[0], pt[1])); g.stroke(); });
 }
 function afterRender() {
+  if (typeof walkDraw === 'function') walkDraw();
   document.querySelectorAll('canvas.sigpad').forEach(cv => { if (cv.dataset.on) return; cv.dataset.on = 1; drawSig(cv); let cur = null;
     const pt = e => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * 600), Math.round((e.clientY - r.top) / r.height * 150)]; };
     cv.addEventListener('pointerdown', e => { e.preventDefault(); cur = [pt(e)]; sigBy(cv.dataset.g).strokes.push(cur); try { cv.setPointerCapture(e.pointerId); } catch (x) { } });
@@ -576,19 +577,25 @@ function welcomeTour(first, id, part) {
 ACT['help.open'] = d => welcomeTour(V.tutFirst, d.id, d.part);
 FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; commit(); if (WL_AUTO) { S.settings.meta.welcomed = true; closeModal(); toast('Welcome, ' + first(v.owner)); save(); return; } welcomeKind(); };
 ACT['welcome.skip'] = () => { S.settings.meta.setup = true; S.settings.meta.welcomed = true; closeModal(); save(); };
-ACT['welcome.kind'] = d => { applyKind(d.k); S.settings.meta.welcomed = true; commit(); welcomePick(); };
+ACT['welcome.kind'] = d => { applyKind(d.k); S.settings.meta.welcomed = true; if (!S.settings.meta.hints) S.settings.meta.hints = {}; commit(); welcomePick(); };
 // Second screen of the first run: the free group. One press joins (in a new tab), the other carries on. Either way the tour is next.
 function welcomeClub() {
   openModal('Join the free community', `<div class="wl-club" data-nowords><p class="wl-club-lead">You're in. Before you start, come join <b>${CLUB}</b>. It's my free group for wedding photographers and filmmakers.</p>${clubPerks()}<p class="small muted">It's free, and it opens in a new tab. Elevate stays open here.</p><p><b>Peyton Helm</b></p></div><div class="modal-foot"><button type="button" class="btn" data-act="welcome.tour">Not now</button>${outTo(CLUB_URL, 'btn primary', 'Join free', 'data-act="welcome.club" id="wl-join"')}</div>`, { noFocus: true });
 }
-ACT['welcome.club'] = () => { ACT['club.go'](); setTimeout(() => welcomeTour(true), 300); };
-ACT['welcome.tour'] = () => welcomeTour(true);
+ACT['welcome.club'] = () => { ACT['club.go'](); setTimeout(welcomeStart, 300); };
+ACT['welcome.tour'] = () => welcomeStart();
 ACT['welcome.done'] = () => { const v = document.getElementById('wl-video'); if (v && v.pause) v.pause(); closeModal(); if (S.settings.studio.owner && S.settings.studio.owner !== 'Your Name') toast('Welcome, ' + first(S.settings.studio.owner)); };
 ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 // From the search box at the top of the page: opens on that tutorial, with the whole list beside it.
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.23.0', [
+    ['People can send files with any form', 'Add a File upload question to a form on your website or a share link. Any kind of file, and any size when you have added file storage. They land on that person\'s page.'],
+    ['Forms for people you already know', 'Awards, member check-ins, vendor details. Each answer gets a card without counting as a new lead. Open a form, then Form settings.'],
+    ['Look around with made-up clients', 'See how everything works before you bring your own. Follow one client from first message to paid. Press Help, then Follow one client.'],
+    ['Sample clients for coaches', 'Accounts that are not for weddings now get sample clients that fit.'],
+  ]],
   ['3.22.0', [
     ['Moving from another CRM is now guided', 'Pick HoneyBook, Dubsado, Sprout Studio, 17hats or GoHighLevel and Elevate shows you which files to get. Choose them all at once. Open Setup, then Import.'],
     ['Clients who still pay in your old CRM are left alone', 'Elevate does not bill, remind or add fees to them, and they cannot pay twice. Move them over one at a time, when you are ready.'],
