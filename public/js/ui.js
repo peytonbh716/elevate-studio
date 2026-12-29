@@ -656,25 +656,44 @@ function searchAll(q) {
   return out.slice(0, 16).join('');
 }
 /* ---------- the + button: the things people start most ---------- */
-const QUICK = [['lead.new', 'New lead', 'Add someone who got in touch'], ['quick.task', 'New task', 'Something to remember'], ['do.pick', 'New proposal', 'Pick the client, then build it', '', 'proposal'], ['do.pick', 'Send a contract', 'Pick the client, then the contract', '', 'contract'], ['do.pick', 'New invoice', 'Pick the client, then the amount', '', 'invoice'], ['quick.go', 'Book a call', 'Open your scheduler', 'scheduler'], ['calls.rec', 'Record a call', 'Video, transcript and notes in one place'], ['quick.claude', 'Ask Claude', 'Have your Claude do it for you']];
+const QUICK = [['lead.new', 'New lead', 'Add someone who got in touch'], ['quick.task', 'New task', 'Something to remember'], ['do.pick', 'New proposal', 'Pick the client, then build it', '', 'proposal'], ['do.pick', 'Send a contract', 'Pick the client, then the contract', '', 'contract'], ['do.pick', 'New invoice', 'Pick the client, then the amount', '', 'invoice'], ['quick.go', 'Book a call', 'Open your scheduler', 'scheduler'], ['calls.rec', 'Record a call', 'Video, transcript and notes in one place'], ['quick.claude', 'Ask your AI', 'Have ChatGPT, Claude or another do it for you']];
 ACT['quick.open'] = () => openModal('What do you want to add?', `<div class="quick" id="quick">${QUICK.map(q => `<button type="button" class="quick-b" data-act="${q[0]}"${q[3] ? ` data-to="${q[3]}"` : ''}${q[4] ? ` data-kind="${q[4]}"` : ''}><b>${q[1]}</b><span class="small muted">${q[2]}</span></button>`).join('')}</div>`, { noFocus: true });
 ACT['quick.go'] = d => { closeModal(); go(d.to); };
 ACT['quick.task'] = () => openModal('New task', `<form data-form="quick.task"><div class="fgrid">${fld('What needs doing', 'title', '', { req: 1, full: 1 })}${fld('Due', 'due', today(), { type: 'date' })}</div>${foot('Add task')}</form>`);
 FORM['quick.task'] = v => { if (!String(v.title || '').trim()) return toast('Type the task.', 'bad'); addTask({ title: String(v.title).trim(), due: v.due || '', who: typeof taskWhoNew === 'function' ? taskWhoNew('') : '' }); closeModal(); toast('Task added'); commit(); };
-/* Claude does the work through the studio's own Claude (the connection on the Integrations page). There is no Claude inside
-   the CRM: a button here opens Claude in a new tab with the request already typed, so nobody pays for an API. */
-const claudeUrl = t => 'https://claude.ai/new?q=' + encodeURIComponent(t);
+/* The studio's own AI does the work, through the connection on the Integrations page. There is no AI inside the CRM: a button here opens the assistant they
+   use with the request already typed, so nobody pays for an API. Which one is their choice (settings.meta.ai), and no button names one until they have picked.
+   ask: the start of an address that takes the request. Without it the request is copied and the assistant opened, ready to paste. */
+const AIS = {
+  chatgpt: { name: 'ChatGPT', ask: 'https://chatgpt.com/?q=', home: 'https://chatgpt.com/' },
+  claude: { name: 'Claude', ask: 'https://claude.ai/new?q=', home: 'https://claude.ai/new' },
+  gemini: { name: 'Gemini', home: 'https://gemini.google.com/app' },
+  grok: { name: 'Grok', ask: 'https://grok.com/?q=', home: 'https://grok.com/' },
+  muse: { name: 'Muse', home: '' },
+  other: { name: 'Another', home: '' }
+};
+// The one they picked, else the only one that is connected.
+const aiKey = () => { const m = ((S.settings || {}).meta || {}).ai; if (AIS[m]) return m; const l = typeof ME === 'object' && ME && ME.claude && ME.claude.list || [], k = [...new Set(l.map(x => Object.keys(AIS).find(y => AIS[y].name === x.app)).filter(Boolean))]; return k.length === 1 ? k[0] : ''; };
+const aiName = (cap) => { const k = aiKey(); return k && k !== 'other' ? AIS[k].name : cap ? 'Your AI' : 'your AI'; };
+const aiUrl = t => { const x = AIS[aiKey()] || {}; return x.ask ? x.ask + encodeURIComponent(t) : ''; };
 /* The Claude app on this computer instead of a browser tab. It is chosen per computer, since the app has to be installed there. If the app does not
    come up, the same request is offered in the browser. */
 const claudeApp = () => { try { return localStorage.getItem('elevate-claude') === 'app'; } catch (e) { return false; } };
-const claudeAppBox = () => (window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? '' : `<label class="check" style="margin:12px 0 0"><input type="checkbox" data-chg="claude.app" id="claude-app" ${claudeApp() ? 'checked' : ''}><span>Open the Claude app on this computer, not the browser</span></label>`);
+const claudeAppBox = () => (aiKey() !== 'claude' || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? '' : `<label class="check" style="margin:12px 0 0"><input type="checkbox" data-chg="claude.app" id="claude-app" ${claudeApp() ? 'checked' : ''}><span>Open the Claude app on this computer, not the browser</span></label>`);
 CHG['claude.app'] = on => { try { if (on) localStorage.setItem('elevate-claude', 'app'); else localStorage.removeItem('elevate-claude'); } catch (e) { return toast('This browser does not keep that choice.', 'bad'); } toast(on ? 'Requests open in the Claude app' : 'Requests open in the browser'); };
-function claudeOpen(q) {
-  if (!claudeApp()) return window.open(claudeUrl(q), '_blank', 'noopener'); let left = false; const gone = () => { left = true; }; window.addEventListener('blur', gone, { once: true }); document.addEventListener('visibilitychange', gone, { once: true });
+function aiOpen(q) {
+  const k = aiKey(), x = AIS[k]; if (!x) return toast('Pick the AI you use first.', 'bad');
+  if (!x.ask) { const done = () => { if (x.home) window.open(x.home, '_blank', 'noopener'); toast(x.home ? `Copied. Paste it into ${x.name}.` : 'Copied. Paste it into your AI.'); }; try { navigator.clipboard.writeText(q).then(done, () => toast('Select the words and copy them.', 'bad')); } catch (e) { toast('Select the words and copy them.', 'bad'); } return; }
+  if (k !== 'claude' || !claudeApp()) return window.open(aiUrl(q), '_blank', 'noopener'); let left = false; const gone = () => { left = true; }; window.addEventListener('blur', gone, { once: true }); document.addEventListener('visibilitychange', gone, { once: true });
   const a = document.createElement('a'); a.href = 'claude://claude.ai/new?q=' + encodeURIComponent(String(q).slice(0, 13000)); a.dataset.app = '1'; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => { window.removeEventListener('blur', gone); document.removeEventListener('visibilitychange', gone); if (!left && document.hasFocus()) openModal('Did the Claude app open?', `<p>If nothing happened, the app may not be installed on this computer.</p><div class="modal-foot"><button class="btn" data-act="modal.close">It opened</button><a class="btn primary" href="${esc(claudeUrl(q))}" target="_blank" rel="noopener" data-web="1">Open it in the browser</a></div>`, { noFocus: true }); }, 2500);
+  setTimeout(() => { window.removeEventListener('blur', gone); document.removeEventListener('visibilitychange', gone); if (!left && document.hasFocus()) openModal('Did the Claude app open?', `<p>If nothing happened, the app may not be installed on this computer.</p><div class="modal-foot"><button class="btn" data-act="modal.close">It opened</button><a class="btn primary" href="${esc(aiUrl(q))}" target="_blank" rel="noopener" data-web="1">Open it in the browser</a></div>`, { noFocus: true }); }, 2500);
 }
-document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href^="https://claude.ai/new?q="]'); if (!a || a.dataset.web || !claudeApp()) return; e.preventDefault(); claudeOpen(decodeURIComponent(a.getAttribute('href').split('?q=')[1] || '')); }, true);
+ACT['ai.go'] = d => aiOpen(d.q);
+// Which assistant they use. Shown wherever a request can be sent to one.
+const aiPick = back => `<div class="ai-pick" role="group" aria-label="Which AI do you use?"><b class="small">Which AI do you use?</b><div class="row" style="gap:6px;margin-top:6px">${Object.keys(AIS).map(k => `<button type="button" class="btn sm ${aiKey() === k ? 'primary' : ''}" data-act="ai.pick" data-k="${k}" data-back="${back || ''}" aria-pressed="${aiKey() === k}">${AIS[k].name}</button>`).join('')}</div></div>`;
+ACT['ai.pick'] = d => { if (!AIS[d.k]) return; S.settings.meta.ai = d.k; commit(); if (d.back === 'site') ACT['site.claude'](); else if (d.back) ACT['claude.ask']({ topic: d.back }); };
+const aiBtnSay = () => { const x = AIS[aiKey()]; return !x ? 'Send it' : x.ask ? 'Open in ' + x.name : x.home ? 'Copy and open ' + x.name : 'Copy it'; };
+const aiAsks = l => `<div class="sb-asks">${l.map(t => `<button type="button" class="sb-ask" data-act="ai.go" data-q="${esc(t)}"><span>${esc(t)}</span><b>${esc(aiBtnSay())}</b></button>`).join('')}</div>`;
 const CLAUDE_ASKS = {
   any: ['Look at my pipeline in Elevate and tell me who I should follow up with today, and draft each message.', 'Go through my leads in Elevate and write a personal reply to everyone who has not had one.', 'Summarize this month in my Elevate CRM: new leads, calls, bookings and what is overdue.', 'Add a task in Elevate for each client whose contract is still unsigned.'],
   website: ['Add a page for my albums and prints to my Elevate website, in the same style as the rest of my site.', 'Rewrite my Elevate website home page in my own voice. Ask me five questions first.', 'Change the layout of the reviews on my Elevate website so one large review shows at a time.', 'Build me a completely custom website in Elevate from scratch. Ask me what I want first.'],
@@ -683,9 +702,9 @@ const CLAUDE_ASKS = {
   email: ['Rewrite my email templates in Elevate so they sound like me. Ask me for three emails I have written first.', 'Make a workflow in Elevate that follows up three times with leads who have not replied.'],
   gallery: ['Write the delivery email for my newest gallery in Elevate, warm and short, and show it to me first.']
 };
-const claudeAsk = (topic, label) => `<button type="button" class="btn sm claude-b" data-act="claude.ask" data-topic="${topic}">${label || 'Do it with Claude'}</button>`;
-ACT['claude.ask'] = d => { const list = (CLAUDE_ASKS[d.topic] || []).concat(d.topic && d.topic !== 'any' ? [] : []), asks = list.length ? list : CLAUDE_ASKS.any;
-  openModal('Do it with Claude', `<p>Your own Claude can do this for you inside Elevate. Pick a request, or type your own. It opens Claude with the request ready to send.</p><p class="small muted" style="margin:6px 0 12px">First time? Connect Claude once on the <a href="#connections" data-act="go" data-to="connections">Integrations</a> page (under Setup).</p><div class="sb-asks">${asks.map(t => `<a class="sb-ask" href="${esc(claudeUrl(t))}" target="_blank" rel="noopener"><span>${esc(t)}</span><b>Open in Claude</b></a>`).join('')}</div><form data-form="claude.own" class="row" style="gap:8px;flex-wrap:nowrap"><input class="inp" name="q" placeholder="Or type what you want Claude to do" aria-label="Your own request" style="flex:1;min-width:0"><button class="btn primary">Open in Claude</button></form>${claudeAppBox()}`, { noFocus: true }); };
-const claudeCard = (topic, text) => `<div class="card claude-card" style="margin-top:14px"><div class="row between"><div class="grow"><b>Do it with Claude</b><div class="small muted">${esc(text)}</div></div>${claudeAsk(topic, 'Ask Claude')}</div></div>`;
+const claudeAsk = (topic, label) => `<button type="button" class="btn sm claude-b" data-act="claude.ask" data-topic="${topic}">${label || 'Ask ' + esc(aiName())}</button>`;
+ACT['claude.ask'] = d => { const list = CLAUDE_ASKS[d.topic] || [], asks = list.length ? list : CLAUDE_ASKS.any, k = aiKey();
+  openModal('Ask ' + aiName(), `${aiPick(d.topic || 'any')}<p style="margin-top:12px">${k ? 'Pick a request, or type your own. It does the work inside Elevate.' : 'Elevate works with the AI you already have. Pick yours, then choose a request.'}</p><p class="small muted" style="margin:6px 0 12px">First time? Connect it once on the <a href="#connections" data-act="go" data-to="connections">Integrations</a> page.</p>${aiAsks(asks)}<form data-form="claude.own" class="row" style="gap:8px;flex-wrap:nowrap"><input class="inp" name="q" placeholder="Or type what you want done" aria-label="Your own request" style="flex:1;min-width:0"><button class="btn primary">${esc(aiBtnSay())}</button></form>${claudeAppBox()}`, { noFocus: true }); };
+const claudeCard = (topic, text) => `<div class="card claude-card" style="margin-top:14px"><div class="row between"><div class="grow"><b>Do it with ${esc(aiName())}</b><div class="small muted">${esc(text)}</div></div>${claudeAsk(topic)}</div></div>`;
 ACT['quick.claude'] = () => ACT['claude.ask']({ topic: 'any' });
-FORM['claude.own'] = v => { const q = String(v.q || '').trim(); if (!q) return toast('Type what you want Claude to do.', 'bad'); claudeOpen(q + ' (in my Elevate CRM)'); };
+FORM['claude.own'] = v => { const q = String(v.q || '').trim(); if (!q) return toast('Type what you want done.', 'bad'); aiOpen(q + ' (in my Elevate CRM)'); };
