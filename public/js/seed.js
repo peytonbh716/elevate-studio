@@ -190,9 +190,44 @@ function clearSamples() {
   SAMPLE_KEYS.forEach(k => { if (k === 'projects') S.projects = S.projects.filter(p => !pIds.has(p.id)); else if (k !== 'contacts') S[k] = (S[k] || []).filter(x => !gone(k, x)); });
   S.contacts = S.contacts.filter(c => !cIds.has(c.id) || S.projects.some(p => p.contactId === c.id));   // a sample person the owner has since given a project of their own stays
   S.settings.team = S.settings.team.filter(t => !/@example\.com$/.test(t.email || '')); S.projects.forEach(p => { p.team = (p.team || []).filter(id => S.settings.team.some(t => t.id === id)); });
-  S.settings.meta.sample = false; return pIds.size;
+  S.settings.meta.sample = false; delete S.settings.meta.look; delete S.settings.meta.walk; if (typeof sampleGalGone === 'function') sampleGalGone(); return pIds.size;
+}
+function sampleMark(had, hp0) {
+  SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
+  // A business that runs on a pipeline of its own gets the samples in that pipeline, each in the stage that means the same.
+  if (hp0 && typeof pipeStageFor === 'function') S.projects.forEach(p => { if (had.projects.has(p.id) || p.pipe) return; const want = p.stage, f1 = S.settings.stages.find(x => x.only === hp0.id && !x.off && x.kind === 'lead' && x.role !== 'lost') || S.settings.stages.find(x => x.only === hp0.id && !x.off); if (!f1) return; p.pipe = hp0.id; p.stage = f1.id; p.stage = pipeStageFor(p, want); S.runs.forEach(r => { if (r.projectId === p.id && r.stageId === want) r.stageId = p.stage; }); });
+}
+/* The sample clients point at the starter packages, plans and contracts. Where the owner has changed or deleted those, the samples use what is there. */
+function sampleFit(d) {
+  const has = (l, id) => l.some(x => x.id === id), one = (l, id) => (has(l, id) ? id : (l[0] || {}).id || '');
+  if (d.packageIds) d.packageIds = [...new Set(d.packageIds.map(id => one(S.packages, id)))].filter(Boolean); if (d.addonIds) d.addonIds = d.addonIds.filter(id => has(S.addons, id));
+  if (d.contractTplId) d.contractTplId = one(S.contractTpls, d.contractTplId); if (d.planTplId) d.planTplId = one(S.planTpls, d.planTplId); return d;
+}
+/* The same idea for a business that is not weddings: people who applied, had a call, and joined. */
+function addSampleCoaching() {
+  const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); }); const hp0 = typeof homePipe === 'function' ? homePipe() : null;
+  const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString(), noon = ds => new Date(pd(ds).getTime() + 12 * 36e5).toISOString(); S.settings.meta.sample = true;
+  const pk = [0, 1].map(i => (S.packages[i] || S.packages[0] || {}).id).filter(Boolean), plan = i => (S.planTpls[i] || S.planTpls[0] || {}).id;
+  const lead = (name, source, ago, respMin, o = {}) => { const ts = isoAgo(ago, o.hrs || 0), p = createLead({ name, email: name.toLowerCase().replace(' ', '.') + '@example.com', phone: '(423) 555-01' + pad(S.projects.length + 10), source, notes: o.notes || '', budget: o.budget || '', type: dflt().type }, { ts, silent: true, via: source });
+    if (respMin != null) { p.firstResponseAt = new Date(new Date(ts).getTime() + respMin * 6e4).toISOString(); S.messages.push({ id: uid('m'), projectId: p.id, dir: 'out', to: contactOf(p).email, subject: 'Got your application', body: `Hi ${first(name)},\n\nThank you for applying. A short call is the best next step.\n\n${S.settings.studio.owner}`, ts: p.firstResponseAt, auto: false, status: 'logged', read: true }); log(p, 'email', 'Email: first personal reply', p.firstResponseAt); } if (o.stage) p.stage = o.stage; return p; };
+  const offer = (p, i, planI, ago) => { const pr = newProposal(p, sampleFit({ title: `Offer for ${contactOf(p).name}`, packageIds: [pk[i] || pk[0]], planTplId: plan(planI), contractTplId: (S.contractTpls[0] || {}).id, ts: isoAgo(ago) })); sendProposal(pr, { ts: isoAgo(ago), silent: true }); return pr; };
+  const join = (p, i, planI, ago, paid, stage) => { const ts = isoAgo(ago), pr = offer(p, i, planI, ago + 1); selectProposal(pr, pk[i] || pk[0], [], { ts }); const c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId); if (c) { (c.signers || [{ name: contactOf(p).name }]).slice().forEach(g => signContract(c, { name: g.name, mode: 'typed', signerId: g.id }, { ts, silent: true })); countersign(c, { ts }); }
+    if (inv) inv.schedule.forEach((x, n) => { x.rem = { soon: true, late: true }; if (n < paid) payPart(inv, x.id, { ts: n ? noon(x.due) : ts, method: 'Card (test mode)', silent: true, receipt: false }); }); p.bookedAt = ts; p.stage = stage; p.stageAt = ts; ensureDeliverables(p); if (stage === 'delivered') p.deliverables.forEach(d => { d.done = true; d.doneAt = noon(d.due); }); return p; };
+  if (!pk.length) return sampleMark(had, hp0);
+  lead('Maya Chen', 'Instagram', 0, null, { hrs: 3, notes: 'I am fully booked but not growing. I want to raise my prices and bring in a team.' }); lead('Marcus Reed', 'YouTube', 1, null, { hrs: 2, notes: 'Watched your videos for a year. Ready to get help.' });
+  lead('Priya Nair', 'Meta ads', 2, 22, { stage: 'responded' }); lead('Owen Price', 'Referral', 4, 60, { stage: 'responded' });
+  const call = lead('Sofia Alvarez', 'Meta ads', 5, 15, { stage: 'consult', notes: 'Runs a studio with two staff. Wants steadier leads.' }), tm = addDays(today(), 1); S.appts.push({ id: uid('a'), typeId: (S.settings.sessionTypes[0] || {}).id || 'st1', title: (S.settings.sessionTypes[0] || {}).name || 'Intro call', projectId: call.id, name: 'Sofia Alvarez', email: contactOf(call).email, start: tm + 'T11:00', end: tm + 'T11:30', status: 'confirmed', notes: '', location: 'Video call' });
+  lead('Theo Marsh', 'Instagram', 7, 40, { stage: 'showed' }); const o1 = lead('Hannah Brooks', 'YouTube', 9, 30, { stage: 'proposal' }); offer(o1, 1, 2, 2); const o2 = lead('Caleb Hart', 'Meta ads', 12, 90, { stage: 'proposal' }); offer(o2, 0, 1, 5);
+  join(lead('Ava Mitchell', 'Referral', 40, 20), 1, 3, 32, 2, 'booked'); join(lead('Ryan Cole', 'Meta ads', 70, 45), 0, 2, 62, 2, 'booked'); const late = join(lead('Nora Ellis', 'Instagram', 60, 25), 0, 1, 45, 1, 'editing'); join(lead('Sam Greer', 'YouTube', 100, 35), 1, 3, 92, 3, 'editing');
+  [['Stella Quinn', 'Referral', 200], ['Reid Palmer', 'Meta ads', 240], ['June Abbott', 'YouTube', 290]].forEach(([n, s, d], i) => join(lead(n, s, d + 8, 30), i % 2, 0, d, 1, 'delivered'));
+  [['Paige Novak', 'Meta ads', 40, 'Not the right time'], ['Alex Shaw', 'Instagram', 55, 'Over budget']].forEach(([n, s, d, why]) => { const p = lead(n, s, d, 200, { stage: 'responded' }); p.status = 'lost'; p.lostReason = why; });
+  S.messages.push({ id: uid('m'), projectId: late.id, dir: 'in', to: S.settings.studio.email, from: contactOf(late).email, subject: 'Quick question', body: 'Hi! Can we move this week\'s call to Thursday? I have a launch on Wednesday.', ts: isoAgo(0, 5), status: 'received', read: false });
+  addTask({ title: 'Read Sofia\'s application before the call', projectId: call.id, due: today() }); addTask({ title: 'Check in with Nora about her second payment', projectId: late.id, due: addDays(today(), 1) });
+  [[3, 'Software', 'Video meetings', 28], [8, 'Advertising', 'Meta ads', 900], [38, 'Advertising', 'Meta ads', 840], [20, 'Contractors', 'Video editor', 450]].forEach(([d, category, vendor, amount]) => S.expenses.push({ id: uid('x'), date: addDays(today(), -d), category, vendor, amount, projectId: '', notes: '' }));
+  S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts))); sampleMark(had, hp0);
 }
 function addSampleClients() {
+  if ((S.settings.studio || {}).kind === 'other') return addSampleCoaching(); if (!S.packages.length) S.packages = baseState().packages;
   const had = {}; SAMPLE_KEYS.forEach(k => { had[k] = new Set((S[k] || []).map(x => x.id)); });
   const hp0 = typeof homePipe === 'function' ? homePipe() : null;   // where leads start, before the samples arrive
   const isoAgo = (d, h = 0) => new Date(Date.now() - d * 864e5 - h * 36e5).toISOString();
@@ -208,9 +243,9 @@ function addSampleClients() {
   };
   const book = (p, pkId, addons, bookedAgo, planId, paidParts, o = {}) => {
     const ts = isoAgo(bookedAgo);
-    const pr = newProposal(p, { packageIds: [pkId], addonIds: addons, planTplId: planId, contractTplId: p.services === 'photo' ? 'ct1' : 'ct2', ts: isoAgo(bookedAgo + 3) });
+    const pr = newProposal(p, sampleFit({ packageIds: [pkId], addonIds: addons, planTplId: planId, contractTplId: p.services === 'photo' ? 'ct1' : 'ct2', ts: isoAgo(bookedAgo + 3) }));
     sendProposal(pr, { ts: isoAgo(bookedAgo + 3), silent: true }); pr.viewedAt = isoAgo(bookedAgo + 2);
-    selectProposal(pr, pkId, addons, { ts });
+    selectProposal(pr, pr.packageIds[0], pr.addonIds, { ts });
     const c = S.contracts.find(x => x.id === pr.contractId), inv = S.invoices.find(x => x.id === pr.invoiceId);
     inv.viewedAt = ts; (c.signers || []).slice().forEach(g => signContract(c, { name: g.name, mode: 'typed', signerId: g.id }, { ts, silent: true })); countersign(c, { ts });
     inv.schedule.forEach((part, i) => { part.rem = { soon: true, late: !o.lateReminder }; if (i < paidParts) payPart(inv, part.id, { ts: i === 0 ? ts : noon(part.due), method: i === 0 ? 'Card (test mode)' : (i % 2 ? 'Bank transfer' : 'Card (test mode)'), silent: true }); });
@@ -227,10 +262,10 @@ function addSampleClients() {
   const l5 = lead('Emily Carter', 'Jake Sullivan', 95, 'Whitestone Chapel', 'Kingsport, TN', 'The Knot', 'photo', 9, 55, { pk: 'pk2' }); l5.stage = 'proposal';
   const l6 = lead('Olivia Park', 'Noah Bennett', 330, 'Gray Fossil Vineyard', 'Gray, TN', 'Meta ads', 'video', 12, 300, { pk: 'pk4' }); l6.stage = 'proposal';
   const l7 = lead('Grace Howard', 'Eli Turner', 150, 'Sycamore Lodge', 'Elizabethton, TN', 'Referral', 'both', 15, 20, { pk: 'pk5' }); l7.stage = 'signed';
-  const pr5 = newProposal(l5, { packageIds: ['pk2', 'pk3'], addonIds: ['ad1', 'ad3', 'ad4'], ts: isoAgo(2) }); sendProposal(pr5, { ts: isoAgo(2), silent: true }); pr5.viewedAt = isoAgo(1, 5); pr5.status = 'viewed';
-  const pr6 = newProposal(l6, { packageIds: ['pk4', 'pk5'], addonIds: ['ad5', 'ad7'], contractTplId: 'ct2', ts: isoAgo(6) }); sendProposal(pr6, { ts: isoAgo(6), silent: true });
-  const pr7 = newProposal(l7, { packageIds: ['pk5'], addonIds: ['ad1', 'ad6'], contractTplId: 'ct2', ts: isoAgo(5) }); sendProposal(pr7, { ts: isoAgo(5), silent: true }); pr7.viewedAt = isoAgo(4);
-  selectProposal(pr7, 'pk5', ['ad1'], { ts: isoAgo(1) }); ['Grace Howard', 'Eli Turner'].forEach(n => signContract(S.contracts.find(c => c.id === pr7.contractId), { name: n, mode: 'typed' }, { ts: isoAgo(1), silent: true }));
+  const pr5 = newProposal(l5, sampleFit({ packageIds: ['pk2', 'pk3'], addonIds: ['ad1', 'ad3', 'ad4'], ts: isoAgo(2) })); sendProposal(pr5, { ts: isoAgo(2), silent: true }); pr5.viewedAt = isoAgo(1, 5); pr5.status = 'viewed';
+  const pr6 = newProposal(l6, sampleFit({ packageIds: ['pk4', 'pk5'], addonIds: ['ad5', 'ad7'], contractTplId: 'ct2', ts: isoAgo(6) })); sendProposal(pr6, { ts: isoAgo(6), silent: true });
+  const pr7 = newProposal(l7, sampleFit({ packageIds: ['pk5'], addonIds: ['ad1', 'ad6'], contractTplId: 'ct2', ts: isoAgo(5) })); sendProposal(pr7, { ts: isoAgo(5), silent: true }); pr7.viewedAt = isoAgo(4);
+  selectProposal(pr7, pr7.packageIds[0], pr7.addonIds.slice(0, 1), { ts: isoAgo(1) }); ['Grace Howard', 'Eli Turner'].forEach(n => signContract(S.contracts.find(c => c.id === pr7.contractId), { name: n, mode: 'typed' }, { ts: isoAgo(1), silent: true }));
   S.invoices.find(i => i.id === pr7.invoiceId).schedule.forEach((x, i) => { x.rem = { soon: true }; if (!i) x.due = addDays(today(), 2); });
   // consult call tomorrow
   const tm = addDays(today(), 1); S.appts.push({ id: uid('a'), typeId: 'st1', title: 'Discovery call', projectId: l4.id, name: 'Sofia Alvarez', email: contactOf(l4).email, start: tm + 'T11:00', end: tm + 'T11:30', status: 'confirmed', notes: '', location: 'Video call' });
@@ -250,16 +285,17 @@ function addSampleClients() {
   [['Paige Novak', 'Cole Riggs', 220, 'Meta ads', 40, 600, 'Booked another photographer'], ['Dana Whitlock', 'Alex Shaw', 180, 'The Knot', 55, 1500, 'Over budget'], ['Kara Lowell', 'Finn Abrams', 260, 'Instagram', 70, 240, 'Stopped replying']]
     .forEach(([a, b, off, src, cr, resp, why]) => { const p = lead(a, b, off, '', '', src, 'photo', cr, resp); p.status = 'lost'; p.lostReason = why; p.stage = 'responded'; });
   // questionnaire answers for the next wedding
-  const f2 = S.forms.find(f => f.id === 'fm2'); const fs = sendForm(b8, 'fm2', { ts: isoAgo(42) });
+  const f2 = S.forms.find(f => f.id === 'fm2'), fs = f2 && sendForm(b8, 'fm2', { ts: isoAgo(42) }); if (f2) {
   const ans = {}; ['4:30 PM', 'Bridal suite at the barn; Ryan and the groomsmen at the cabin next door', 'Marla Dean, (423) 555-0177', 'Yes', 'Ava\'s grandfather walking her down the aisle\nThe letter exchange before the first look\nSparkler exit', 'Ava\'s parents are divorced; please photograph them separately', 'Wildroot Florals, DJ Tanner, Glow Hair and Makeup', 'Sparkler exit at 9:45 PM', '114 Maple Court, Johnson City, TN'].forEach((v, i) => ans[f2.fields[i].id] = v);
   submitForm(fs, ans, { ts: isoAgo(35), silent: true });
+  }
   b8.timeline = draftTimeline('16:30', 'both');
   b8.shots = ['Ava with both grandmothers', 'Ava with mom, then Ava with dad (separately)', 'Both immediate families together', 'Ryan with his three brothers', 'Full wedding party', 'College friends group'].map(t => ({ id: uid('sh'), text: t, done: false }));
   b8.vendors = [{ id: uid('v'), role: 'Planner', name: 'Marla Dean', contact: '(423) 555-0177' }, { id: uid('v'), role: 'Florist', name: 'Wildroot Florals', contact: '' }, { id: uid('v'), role: 'DJ', name: 'DJ Tanner', contact: '' }];
   // runs: leave the inquiry workflow live for the two fresh leads, onboarding for upcoming weddings
   const wf1 = S.workflows[0], wf2 = S.workflows[1];
-  [l1, l2].forEach(p => startRun(wf1, p, { ts: p.created }));
-  [b8, b9, b10, b11].forEach(p => startRun(wf2, p, { ts: p.bookedAt }));
+  if (wf1) [l1, l2].forEach(p => startRun(wf1, p, { ts: p.created }));
+  if (wf2) [b8, b9, b10, b11].forEach(p => startRun(wf2, p, { ts: p.bookedAt }));
   S.messages.push({ id: uid('m'), projectId: b9.id, dir: 'in', to: S.settings.studio.email, from: contactOf(b9).email, subject: 'Message from Chloe & Ben', body: 'Hi! Quick question: can we add a second location for portraits before the ceremony? There is a little creek about ten minutes from the farm.', ts: isoAgo(0, 5), status: 'received', read: false });
   // tasks, expenses, time
   addTask({ title: 'Order heirloom album proofs for Stella & Reid', due: addDays(today(), 2) }); addTask({ title: 'Renew equipment insurance', due: addDays(today(), 9) }); addTask({ title: 'Send Sofia & Marcus the pricing guide before the call', projectId: l4.id, due: today() }); addTask({ title: 'Cull Ruby & Cal ceremony cards', due: addDays(today(), -1) });
@@ -267,7 +303,5 @@ function addSampleClients() {
     .forEach(([d, cat, vendor, amount]) => S.expenses.push({ id: uid('x'), date: addDays(today(), -d), category: cat, vendor, amount, projectId: '', notes: '' }));
   [[b8.id, 2, 45, 'Timeline planning call'], [b8.id, 6, 30, 'Venue walkthrough notes']].forEach(([pid, d, m, note]) => S.time.push({ id: uid('tm'), projectId: pid, date: addDays(today(), -d), minutes: m, note }));
   S.projects.forEach(p => p.activity.sort((a, b) => b.ts.localeCompare(a.ts)));
-  SAMPLE_KEYS.forEach(k => (S[k] || []).forEach(x => { if (!had[k].has(x.id)) x.sample = true; }));   // so removing the samples never touches anything else
-  // A business that runs on a pipeline of its own gets the samples in that pipeline, each in the stage that means the same.
-  if (hp0 && typeof pipeStageFor === 'function') S.projects.forEach(p => { if (had.projects.has(p.id) || p.pipe) return; const want = p.stage, f1 = S.settings.stages.find(x => x.only === hp0.id && !x.off && x.kind === 'lead' && x.role !== 'lost') || S.settings.stages.find(x => x.only === hp0.id && !x.off); if (!f1) return; p.pipe = hp0.id; p.stage = f1.id; p.stage = pipeStageFor(p, want); S.runs.forEach(r => { if (r.projectId === p.id && r.stageId === want) r.stageId = p.stage; }); });
+  sampleMark(had, hp0);
 }

@@ -49,7 +49,7 @@
       render();
     };
     // A file for a "File upload" question goes to the studio's own server, onto this client's project.
-    pfFile = fs => async (x, fl) => { const r = await fetch(`${base}/upload?send=${encodeURIComponent(fs.id)}&field=${encodeURIComponent(fl.id)}&name=${encodeURIComponent(x.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: x }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That file did not go through. Try again.'); return j; };
+    pfFile = fs => (x, fl, say) => cfSendFile('/api/public/form/x', async () => { const r = await fetch(`${base}/file`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ send: fs.id, field: fl.id, name: x.name, size: x.size }) }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That file did not go through. Try again.'); return j; }, x, say);
     ddLoad = async (kind, id, slug) => (await pub('GET', `${base}/page/${kind}/${encodeURIComponent(id)}${slug ? '?p=' + encodeURIComponent(slug) : ''}`)).html;
     pdzLoad = async () => (await pub('GET', `${base}/page/portal/home`)).html;
     const openDoc = ACT['portal.doc'];

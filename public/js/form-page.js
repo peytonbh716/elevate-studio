@@ -60,7 +60,10 @@
     cfMount(root, form, {
       look: r.look, embed: embed, params: cfParams(location.search, { page: location.href, ref: document.referrer }), onDraw: function () { tell(); setTimeout(tell, 300); setTimeout(tell, 1500); },
       onStep: function () { say({ crmFormStep: 1 }); },
-      onSubmit: function (answers, hp, x) { return call('POST', { stamp: r.stamp || '', web: webOwn(), answers: answers, website_url: hp, part: !!(x && x.part), peek: !!(x && x.peek), resume: (x && x.resume) || '' }, !!(x && x.part && x.resume), !!(x && x.leaving)); },
+      onSubmit: function (answers, hp, x) { return call('POST', { stamp: r.stamp || '', web: webOwn(), answers: answers, website_url: hp, part: !!(x && x.part), peek: !!(x && x.peek), files: (x && x.files) || [], resume: (x && x.resume) || '' }, !!(x && x.part && x.resume), !!(x && x.leaving)); },
+      // Files go up as soon as they are chosen, in pieces. The form then says which ones are its own.
+      onFile: function (file, fl, say) { return cfSendFile(url, async function () { var q = await fetch(url + '/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stamp: r.stamp || '', field: fl.id, name: file.name, size: file.size }) }), j = await q.json().catch(function () { return {}; }); if (!q.ok) throw new Error(j.error || 'That file did not go through. Try again.'); return j; }, file, say); },
+      onUnfile: function (x) { if (x.id) fetch(url + '/file/' + encodeURIComponent(x.id) + '/off?k=' + encodeURIComponent(x.k), { method: 'POST' }).catch(function () { }); },
       // Without the page around it answering (the form was put in a frame by hand), the calendar step is skipped.
       onCalendar: !bk ? null : function (answers, opt) {
         if (!hosted) return Promise.resolve(true);

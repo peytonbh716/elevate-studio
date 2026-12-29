@@ -575,7 +575,7 @@ CHG['data.import'] = (v, d, el) => { const file = el.files && el.files[0]; if (!
 ACT['data.clearSample'] = () => confirmModal('Remove sample data', 'This removes the sample clients and what came with them: their invoices, emails, tasks and the sample expenses. Anything you added yourself stays, and so do your templates, prices, workflows and settings.', 'data.clearSample2', {}, 'Remove the samples');
 ACT['data.clearSample2'] = () => { const n = clearSamples(), kept = S.projects.length; closeModal(); toast(kept ? `Samples removed. Your ${kept} own ${kept === 1 ? 'lead is' : 'leads are'} still here.` : 'Sample data removed'); go('dashboard'); commit(); };
 // The sample data are built here in the browser, including their first round of automation, so the server only has to store them.
-ACT['data.loadSample'] = () => { addSampleClients(); if (HOSTED) { tick(true); EVENTS.length = 0; } toast('Sample data loaded'); commit(); };
+ACT['data.loadSample'] = () => { addSampleClients(); if (HOSTED) { tick(true); EVENTS.length = 0; } S.settings.meta.look = true; toast('Sample data loaded'); commit(); if (typeof sampleGalMake === 'function') sampleGalMake(); };
 ACT['data.reset'] = () => confirmModal('Reset everything', 'This erases all leads, clients, files, templates and settings and starts again with the sample studio. Download a backup first if you might want this data.', 'data.reset2', {}, 'Erase and reset');
 ACT['data.reset2'] = () => { S = baseState(); addSampleClients(); closeModal(); go('dashboard'); commit(); };
 

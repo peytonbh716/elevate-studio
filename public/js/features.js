@@ -5,6 +5,8 @@
 const wfAny = f => S.workflows.some(w => f(w) || (w.steps || []).some(s => f(w, s)));
 const typAny = f => S.settings.sessionTypes.some(f), formAny = f => S.forms.some(f), has = k => typeof ME === 'object' && !!ME && !!ME.config && !!ME.config[k];
 const FEATS = [
+  ['Getting leads', 'Let people send files with a form', 'Any kind of file, any size. They land on that person\'s page.', 'go', 'data-to="forms"', () => formAny(f => (f.fields || []).some(x => x.type === 'file')), 'forms', 'upload attachment document proof pdf video file'],
+  ['Setting up', 'Look around with made-up clients', 'Follow one from first message to paid. Nobody is emailed.', 'walk.help', '', () => !!((S.settings.meta || {}).walk || {}).done, '', 'demo sample try test tour walkthrough example guided'],
   ['Setting up', 'Move from HoneyBook, Dubsado or another CRM', 'It shows you which files to get, and nobody is emailed or billed.', 'start.imp', '', () => (S.settings.meta.imports || []).length > 0, '', 'switch import migrate honeybook dubsado sprout studio 17hats gohighlevel ghl move over transfer'],
   ['Setting up', 'Finish your switch', 'See who still pays in your old CRM, and move them when you are ready.', 'sw2.go', '', () => S.projects.some(p => p.moved), '', 'payment plan old crm moved balance honeybook'],
   ['Setting up', 'Bring your email and contract templates', 'Paste them from your old CRM. The codes for names and dates change by themselves.', 'tp.open', '', () => false, 'templates', 'paste convert smart fields merge tokens canned emails'],
@@ -110,6 +112,7 @@ document.addEventListener('input', e => { if (e.target.id !== 'feat-q') return; 
 /* One quiet line at the top of a page: something it can do that is not in use yet. Closing it shows the next one another day; a person who closes three in a row on a page is left alone there. */
 const TIP_KEY = 'elevate-tips', tipSeen = () => { try { return JSON.parse(localStorage.getItem(TIP_KEY)) || {}; } catch (e) { return {}; } };
 function pageTip(route) {
+  const hint = typeof pageHint === 'function' ? pageHint(route) : ''; if (hint) return hint;   // the first time on a page (tour.js)
   // One tip at a time, on Home only, and not while someone is still getting set up. "What it can do" lists everything.
   if (route !== 'dashboard' || V.dashEdit || S.projects.filter(p => !p.sample).length < 3 || (typeof ME === 'object' && ME && ME.user && ME.user.role && ME.user.role !== 'owner')) return '';
   const seen = tipSeen(), mine = FEATS.filter(f => featOk(f)); if (!mine.length || Object.keys(seen).filter(k => k.indexOf('day:') < 0).length >= 12 || seen['day:' + route] === today()) return '';

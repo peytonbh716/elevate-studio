@@ -92,7 +92,18 @@ const cfUrl = u => /^https?:\/\/[^\s"'<>]+$/i.test(String(u || '').trim()) ? Str
 // Text the studio wrote, with its web addresses made into links: a plain https:// address, or [words](https://address). In the builder it stays as typed.
 const cfText = (s, o) => o && o.pick ? cfEsc(s) : cfEsc(s).replace(/\[([^\]\n]{1,120})\]\((https?:\/\/[^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)\)|(https?:\/\/[^\s<>]+)/gi, (all, words, to, bare) => {
   let u = to || bare, tail = ''; if (bare) { const m = /(?:&#39;|&quot;|&gt;|[.,!?;:)\]])+$/.exec(bare); if (m) { tail = m[0]; u = bare.slice(0, -tail.length); } } return `<a class="cf-a" href="${u}" target="_blank" rel="noopener">${words || u}</a>${tail}`; });
-const CF_FILES = '.pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx', cfFileList = v => String(v || '').split(' | ').filter(Boolean);
+/* How big one file may be, in words. maxMB: 0 or nothing is no limit. */
+const cfFileMax = fl => { const m = Number(fl.maxMB) || 0; return m ? `Any kind of file, up to ${m >= 1000 ? Math.round(m / 100) / 10 + ' GB' : m + ' MB'} each` : 'Any kind of file, any size'; };
+/* Sends one file in pieces, a few at once, and tries a piece again when the connection drops. start() asks for a place to put it; say(0 to 1) is how far it is. */
+async function cfSendFile(base, start, file, say) {
+  const f = await start(), n = Math.max(1, Math.ceil(file.size / f.part)), got = new Array(n + 1).fill(0), at = `${base}/file/${encodeURIComponent(f.id)}`, k = '?k=' + encodeURIComponent(f.k), tell = () => { if (say) say(Math.min(1, got.reduce((a, b) => a + b, 0) / file.size)); };
+  const one = i => new Promise((ok, no) => { const x = new XMLHttpRequest(), b = file.slice((i - 1) * f.part, Math.min(file.size, i * f.part)); x.open('POST', `${at}/part/${i}${k}`); x.upload.onprogress = e => { got[i] = e.loaded; tell(); }; x.onload = () => { if (x.status >= 200 && x.status < 300) { got[i] = b.size; tell(); return ok(); } let m = ''; try { m = JSON.parse(x.responseText).error; } catch (e) { /* no words came back */ } no(Object.assign(new Error(m || 'That file did not go through. Try again.'), { stop: x.status >= 400 && x.status < 500 && x.status !== 408 && x.status !== 429 })); }; x.onerror = x.ontimeout = () => no(new Error('The connection dropped. Check your internet and try again.')); x.send(b); });
+  const send = async i => { for (let t = 0; ; t++) { try { return await one(i); } catch (e) { got[i] = 0; if (e.stop || t >= 5) throw e; await new Promise(r => setTimeout(r, Math.min(20000, 1000 * 2 ** t))); } } };
+  let next = 1; const work = async () => { while (next <= n) await send(next++); }; await Promise.all([work(), work(), work()].slice(0, n));
+  if (!f.whole) for (let t = 0; ; t++) { const r = await fetch(`${at}/done${k}`, { method: 'POST' }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}; if (r && r.ok) break; if (t > 4) throw new Error(j.error || 'That file did not go through. Try again.'); for (const i of j.missing || []) await send(i); await new Promise(x => setTimeout(x, 1000 * (t + 1))); }
+  return { name: f.name, id: f.id, k: f.k };
+}
+const cfFileList = v => String(v || '').split(' | ').filter(Boolean);
 const cfFileRows = v => cfFileList(v).map((n, i) => `<li><span>${cfEsc(n)}</span><button type="button" data-unfile="${i}" aria-label="Take off ${cfEsc(n)}">✕</button></li>`).join('');
 const cfColor = c => /^[#a-zA-Z0-9(),.%\s-]{1,80}$/.test(String(c || '')) ? String(c) : '';
 
@@ -241,7 +252,7 @@ function cfFieldHTML(fl, val, opt) {
   if (fl.type === 'divider') return wrap('<hr class="cf-hr">');
   if (fl.type === 'image') return wrap(cfUrl(fl.src) ? `<img class="cf-img" src="${cfEsc(cfUrl(fl.src))}" alt="${cfEsc(fl.label)}">` : (o.pick ? '<span class="cf-help">Image: add its address</span>' : ''));
   if (fl.type === 'button') return wrap(cfUrl(fl.url) || o.pick ? `<a class="cf-lbtn"${o.pick ? '' : ` href="${cfEsc(cfUrl(fl.url))}" target="_blank" rel="noopener"`}>${cfEsc(fl.label || 'Open')}</a>${o.pick && !cfUrl(fl.url) ? '<span class="cf-help">Add where it goes, on the left</span>' : ''}` : '');
-  if (fl.type === 'file') return wrap(`${label}<div class="cf-file"><ul>${cfFileRows(v)}</ul><label class="cf-lbtn cf-up" for="${id}_f">Choose a file</label><input type="file" id="${id}_f" data-upload="${cfEsc(fl.id)}" accept="${CF_FILES}" multiple${o.pick ? ' disabled' : ''}><input type="hidden" id="${id}" name="${id}" value="${cfEsc(v)}"><span class="cf-help" role="status">PDF, photo or Word file, up to 10 MB each</span></div>${help}`);
+  if (fl.type === 'file') return wrap(`${label}<div class="cf-file"><ul>${cfFileRows(v)}</ul><label class="cf-lbtn cf-up" for="${id}_f">Choose files</label><input type="file" id="${id}_f" data-upload="${cfEsc(fl.id)}" multiple${o.pick ? ' disabled' : ''}><input type="hidden" id="${id}" name="${id}" value="${cfEsc(v)}"><span class="cf-help" role="status">${cfFileMax(fl)}</span></div>${help}`);
   if (fl.type === 'textarea') return wrap(`${label}<textarea class="cf-input" id="${id}" name="${id}"${ph}${req}>${cfEsc(v)}</textarea>${help}`);
   if (fl.type === 'select') return wrap(`${label}<select class="cf-input" id="${id}" name="${id}"${req}><option value="">${cfEsc(fl.placeholder || 'Choose one')}</option>${(fl.options || []).map(x => `<option value="${cfEsc(x)}"${String(x) === String(v) ? ' selected' : ''}>${cfEsc(x)}${fl.priced && Number((fl.prices || [])[(fl.options || []).indexOf(x)]) && cfShows(o.cfForm || {}) ? ' (' + cfEsc(cfMoney(fl.prices[(fl.options || []).indexOf(x)], o.cfForm)) + ')' : ''}</option>`).join('')}</select>${help}`);
   if (fl.type === 'radio' || fl.type === 'checks') {
@@ -416,7 +427,7 @@ function cfMount(host, form, opt) {
       if (book === 'gate' && !booked) { let ruled = false; try { const pk = await o.onSubmit(a, hp, { peek: true }); ruled = !!(pk && pk.ruled); } catch (x) { /* could not ask: show the calendar */ } if (!ruled) { if (!(await calendar(f, a, true))) return; booked = true; } }
       btn.disabled = true; await earlyStop();   // the finished form goes to the lead that was just started
       try {
-        const r = await o.onSubmit(a, hp, resume ? { resume: resume } : {}); if (r && r.keep) { btn.disabled = false; return; }
+        const r = await o.onSubmit(a, hp, Object.assign({ files: sentFiles() }, resume ? { resume: resume } : {})); if (r && r.keep) { btn.disabled = false; return; }
         if (o.onSaved) o.onSaved(a, r || {});
         // Someone a rule sends elsewhere (not a fit, say) goes straight there and is never shown the calendar.
         if (book === 'after' && !(r && r.ruled)) { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait"><p>One step left: pick a time that works for you.</p><button type="button" class="cf-btn" data-cal-open>Pick a time</button></div></div>`); await o.onCalendar(a, { back: false }); }
@@ -466,6 +477,7 @@ function cfMount(host, form, opt) {
   /* All questions on one page, with a calendar after them: picking an answer to the last question moves on by itself, as long as
      everything asked for is filled in. Nobody has to find the button. A typed last answer moves on once they leave the box, unless they went to
      another question to change it. */
+  const sentFiles = () => Object.keys(ups).flatMap(id => ups[id]).filter(x => x && x.id).map(x => ({ id: x.id, k: x.k }));
   const lastPick = e => { const t = e.target, f = t && t.closest && t.closest('form.cf-form'); if (!f || busy || !book || book === 'middle' || t.type === 'checkbox' || t.type === 'file' || t.type === 'hidden' || !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !t.value) return; const typed = !(t.type === 'radio' || t.tagName === 'SELECT');
     if (o.paged && pg < cfPages(form).length - 1) return; const qs = Array.from(f.querySelectorAll('.cf-pg:not([hidden]) .cf-field, .cf-grid > .cf-field')).filter(x => !/cf-t-(hidden|heading|paragraph|statement|image|button|divider)/.test(x.className) && !x.hidden && x.offsetParent !== null);
     if (!qs.length || qs[qs.length - 1] !== t.closest('.cf-field')) return; const a = cfRead(f, form); if (cfMissing(form, a, o.paged ? pg : null).length) return;
@@ -479,10 +491,14 @@ function cfMount(host, form, opt) {
     const list = root.querySelectorAll('.cf-pg:not([hidden]) .cf-st:not([hidden]) .cf-opts .cf-opt input'), t = list[e.key.toUpperCase().charCodeAt(0) - 65]; if (t && host.offsetParent !== null) { e.preventDefault(); t.click(); } }; document.addEventListener('keydown', keys); }
   // Files are sent as soon as they are chosen; the answer keeps their names. The form waits for them.
   const fileSet = (box, list) => { box.querySelector('input[type=hidden]').value = list.join(' | '); box.querySelector('ul').innerHTML = cfFileRows(list.join(' | ')); const er = box.closest('form').querySelector('.cf-error'); if (er) er.hidden = true; if (o.onDraw) o.onDraw(root); };
-  const files = async e => { const t = e.target; if (!t || !t.dataset || !t.dataset.upload || !o.onFile) return; e.stopPropagation(); const box = t.closest('.cf-file'), say = box.querySelector('[role=status]'), btn = t.form && t.form.querySelector('.cf-btn'), got = Array.from(t.files || []), fl = form.fields.find(x => x.id === t.dataset.upload); t.value = ''; if (!got.length || !fl) return;
-    if (btn) btn.disabled = true; t.disabled = true; let bad = ''; for (const x of got.slice(0, 10)) { if (x.size > 10e6) { bad = `${x.name} is larger than 10 MB.`; continue; } say.textContent = `Sending ${x.name}`; try { const r = await o.onFile(x, fl), now = cfFileList(box.querySelector('input[type=hidden]').value); fileSet(box, now.concat((r && r.name) || x.name)); } catch (y) { bad = y.message || 'That file did not go through. Try again.'; } }
-    t.disabled = false; if (btn) btn.disabled = false; say.textContent = bad || 'PDF, photo or Word file, up to 10 MB each'; };
-  root.addEventListener('change', files); root.addEventListener('click', e => { const u = e.target.closest && e.target.closest('[data-unfile]'); if (!u || o.pick) return; e.preventDefault(); const box = u.closest('.cf-file'), l = cfFileList(box.querySelector('input[type=hidden]').value); l.splice(Number(u.dataset.unfile), 1); fileSet(box, l); });
+  const ups = {}; let going = 0;   // question id -> what arrived, in the order it is listed; and how many are still on their way
+  const files = async e => { const t = e.target; if (!t || !t.dataset || !t.dataset.upload || !o.onFile) return; e.stopPropagation(); const box = t.closest('.cf-file'), say = box.querySelector('[role=status]'), got = Array.from(t.files || []), fl = form.fields.find(x => x.id === t.dataset.upload); t.value = ''; if (!got.length || !fl) return;
+    const btns = () => root.querySelectorAll('.cf-btn'); going++; btns().forEach(b => { b.disabled = true; }); t.disabled = true; let bad = ''; const max = (Number(fl.maxMB) || 0) * 1e6;
+    for (const [i, x] of got.slice(0, 40).entries()) { const pre = got.length > 1 ? `${i + 1} of ${got.length}: ` : ''; if (!x.size) { bad = `${x.name} is empty.`; continue; } if (max && x.size > max) { bad = `${x.name} is too big. ${cfFileMax(fl)}.`; continue; } say.textContent = `${pre}Sending ${x.name}`;
+      try { const r = await o.onFile(x, fl, p => { say.textContent = `${pre}Sending ${x.name}, ${Math.floor(p * 100)}%`; }), now = cfFileList(box.querySelector('input[type=hidden]').value); (ups[fl.id] = ups[fl.id] || []).push(r || {}); fileSet(box, now.concat((r && r.name) || x.name)); } catch (y) { bad = y.message || 'That file did not go through. Try again.'; } }
+    going--; t.disabled = false; if (!going) btns().forEach(b => { b.disabled = false; }); say.textContent = bad || cfFileMax(fl); };
+  const upLeave = e => { if (going) { e.preventDefault(); e.returnValue = ''; } }; if (o.onFile && !o.pick && typeof window !== 'undefined') window.addEventListener('beforeunload', upLeave);
+  root.addEventListener('change', files); root.addEventListener('click', e => { const u = e.target.closest && e.target.closest('[data-unfile]'); if (!u || o.pick) return; e.preventDefault(); const box = u.closest('.cf-file'), l = cfFileList(box.querySelector('input[type=hidden]').value); const n = Number(u.dataset.unfile), id = box.querySelector('input[type=file]').dataset.upload, list = ups[id] || [], was = l.length - list.length, off = n >= was ? list.splice(n - was, 1)[0] : null; l.splice(n, 1); fileSet(box, l); if (off && o.onUnfile) o.onUnfile(off); });
   root.addEventListener('change', change); if (!steps && !o.pick && book) root.addEventListener('focusout', e => { const t = e.target; if (t && t.type !== 'radio' && t.tagName !== 'SELECT') lastPick(e); });   // back in the last box and out again, without a change
   root.addEventListener('submit', submit); root.addEventListener('click', click); root.__cf = { submit, click, change };
   return root;
