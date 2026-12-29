@@ -3,7 +3,7 @@
 Installed with the one-click button? Then there is no folder, and none of this page applies: the copy on the owner's
 GitHub updates itself every night once the owner has pressed "Turn on automatic updates" under Setup, then Status.
 
-These steps are for Claude (or anyone comfortable with a terminal). The owner's clients, projects, settings and
+These steps are for an AI that can run commands (or anyone comfortable with a terminal). The owner's clients, projects, settings and
 connections all live in their Cloudflare database. Updating replaces the program, not the data.
 
 The owner knows a new version exists because the CRM tells them: a line across the top, and Setup, then Status.
