@@ -167,6 +167,8 @@ that way.
 | The file browser and uploader for team files | `public/js/teamfiles.js` (screens), `src/teamfiles.js` (server) |
 | What a team member sees | `public/js/crew.js` (with a login), `public/js/job.js` (by link), `public/js/jobface.js` (one job) |
 | Sales room (in person sales) | `public/js/ips.js` |
+| Files sent with a form (public forms and client questionnaires) | `cfSendFile` in `public/js/forms.js`, "files sent with a form" in `src/worker.js`. Never trust the file names in the answers: only `formFilesOf` says what arrived |
+| Looking around with made-up clients, the "follow one client" walk and first-visit tips | `public/js/tour.js`, sample people in `public/js/seed.js` |
 | Moving from another CRM (guides, several files at once, Finish your switch, pasted templates) and the "What do you want Elevate for?" screen | `public/js/switch.js`, on top of `public/js/import.js` |
 | Notes on a project, opening files, the offline copy | `public/js/notes.js`, `src/notes.js`, `public/sw.js` |
 | Calls: the library, recording, transcripts, sharing, Grain and Google Meet | `public/js/calls.js`, `public/js/call-page.js`, `public/js/rec-worklet.js`, `src/calls.js` |
