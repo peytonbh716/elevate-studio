@@ -308,7 +308,7 @@ const activeProjects = () => S.projects.filter(p => p.status === 'active');
 const CAP = { db: null, user: null, sample: null, downloads: null, mcp: null, uid: null, storage: 'memory', col: null };
 const LS_KEY = 'studio-crm-v1';
 /* Shown at the bottom of the side rail. Set url to an https:// address to make it a link, or clear text to hide it. */
-const ELEVATE_URL = 'https://peytonbh716.github.io/elevate-studio/';   // where "Made with Elevate" on client pages points
+const ELEVATE_URL = 'https://elevatecrm.co/';   // where "Made with Elevate" on client pages points
 const CREDIT = { text: '', url: '' };   // a line under the menu and each page; empty shows nothing
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout' }), ms))]);
 async function initCaps() {

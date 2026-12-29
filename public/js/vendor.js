@@ -21,7 +21,7 @@
       (d.vendors.length ? h2('Vendors') + '<div class="list">' + d.vendors.map(function (v) { return '<div class="item"><div class="grow"><b>' + esc(v.name) + '</b><div class="small muted">' + esc(v.role) + '</div></div></div>'; }).join('') + '</div>' : '') +
       h2('Messages') + (d.notes.length ? '<div class="tx-list">' + d.notes.map(function (n) { return '<div class="tx ' + (n.by === 'vendor' ? 'out' : 'in') + '"><div class="tx-b">' + esc(n.text) + '</div><small>' + esc(n.from) + ' · ' + esc(when(n.ts)) + '</small></div>'; }).join('') + '</div>' : '') +
       '<form id="vn-form" class="stack" style="margin-top:14px"><label class="field"><span>Your name</span><input id="vn-name" required maxlength="80" autocomplete="name"></label><label class="field"><span>Message</span><textarea id="vn-text" required maxlength="2000" style="min-height:70px"></textarea></label><p id="vn-error" class="small" style="color:var(--bad)" role="alert"></p><div><button class="btn primary" id="vn-send">Post message</button></div></form>' +
-      (d.credit ? '<a class="made-with" href="https://peytonbh716.github.io/elevate-studio/" target="_blank" rel="noopener">Made with <b>Elevate</b></a>' : '');
+      (d.credit ? '<a class="made-with" href="https://elevatecrm.co/" target="_blank" rel="noopener">Made with <b>Elevate</b></a>' : '');
     try { document.getElementById('vn-name').value = localStorage.getItem('vn-name') || ''; } catch (e) { }
     document.getElementById('vn-form').addEventListener('submit', function (e) {
       e.preventDefault(); var b = document.getElementById('vn-send'), name = document.getElementById('vn-name').value; b.disabled = true;

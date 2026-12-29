@@ -237,7 +237,7 @@ function navMore(list, sec, counts) {
   return `<a href="#more" class="nav-more ${here ? 'on' : ''}" data-act="nav.more" ${here ? 'aria-current="page"' : ''}>${icon('more')}<span>More</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
 }
 ACT['nav.more'] = (d, el, e) => { if (e) e.preventDefault(); const rest = (typeof navNow === 'function' ? navNow() : NAV).slice(5);
-  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<button class="more-row" data-act="pg.go"><span>Edit this page</span><span aria-hidden="true">›</span></button>${HOSTED && typeof ACT['biz.menu'] === 'function' ? '<button class="more-row" data-act="biz.menu"><span>Switch business</span><span aria-hidden="true">›</span></button>' : ''}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
+  openModal('More', `<div class="more-list">${rest.map(([k, l, items]) => `<div class="more-sec"><span class="more-ic">${icon(k)}</span><b>${esc(l)}</b></div>${items.map(x => `<a class="more-row" href="#${x[0]}" data-act="nav.pick" data-to="${x[0]}"><span>${esc(x[1])}</span><span aria-hidden="true">›</span></a>`).join('')}`).join('')}<div class="more-sec"><span class="more-ic">${HELP_ICON}</span><b>Help and community</b></div>${outTo(HELP_URL, 'more-row', '<span>Ask the support chat</span><span aria-hidden="true">›</span>')}${clubOn() ? outTo(CLUB_URL, 'more-row', '<span>' + CLUB + ' (free)</span><span aria-hidden="true">›</span>', 'data-act="club.go"') : ''}<button class="more-row" data-act="help.tour"><span>Tutorials</span><span aria-hidden="true">›</span></button><div class="more-sec"></div><button class="more-row" data-act="pg.go"><span>Edit this page</span><span aria-hidden="true">›</span></button>${HOSTED && typeof ACT['biz.menu'] === 'function' ? '<button class="more-row" data-act="biz.menu"><span>Switch business</span><span aria-hidden="true">›</span></button>' : ''}${HOSTED ? '<button class="more-row" data-act="h.logout"><span>Log out</span><span aria-hidden="true">›</span></button>' : ''}</div>`); };
 ACT['nav.pick'] = (d, el, e) => { if (e) e.preventDefault(); closeModal(); go(d.to); };
 ACT['nav.fold'] = () => { V.navMore = !V.navMore; const b = document.querySelector('.nav-fold'), x = document.getElementById('nav-extra'); if (b && x) { const on = !x.classList.contains('open'); V.navMore = on; x.classList.toggle('open', on); b.classList.toggle('open', on); b.setAttribute('aria-expanded', on); } };
 ACT['nav.all'] = () => { S.settings.custom = S.settings.custom || {}; S.settings.custom.simple = false; toastUndo('Every section now shows in the menu.', () => { S.settings.custom.simple = true; commit(); }); commit(); };
@@ -245,12 +245,38 @@ ACT['sub.more'] = d => { V.tabMore = V.tabMore === d.sec ? '' : d.sec; render();
 // On a phone, long lists of choices stay folded until asked for: a card's extra rows (data-more) and a page's filters.
 ACT['ui.more'] = (d, el) => { const box = el.closest('[data-more]'); if (box) { const open = box.classList.toggle('open'); el.textContent = open ? 'Show less' : el.dataset.label; } };
 ACT['ui.tools'] = (d, el) => { const open = document.body.classList.toggle('tools-open'); el.textContent = open ? 'Hide filters' : (d.label || 'Filters'); if (V.route === 'pipeline') render(); };
+/* ---------- Help, and the free community ----------
+   Two links that are on every page: Help (the support chat, the tutorials, reporting a problem) and Peyton's free group for wedding pros.
+   They are plain links to other websites. Nothing about the studio is sent along. The owner can take the community off under Customize, Menu. */
+const HELP_URL = 'https://support.elevatecrm.co', CLUB_URL = 'https://www.skool.com/weddingprocollective', CLUB = 'Wedding Pro Collective';
+const isBoss = () => !HOSTED || typeof ME === 'undefined' || !ME || !ME.user || ME.user.role === 'owner';
+const clubOn = () => isBoss() && !((S.settings.custom || {}).noClub);
+const outTo = (url, cls, body, more = '') => `<a class="${cls}" href="${url}" target="_blank" rel="noopener" data-out ${more}>${body}</a>`;
+const CLUB_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.5-3.4 2.8-5.2 6-5.2s5.5 1.8 6 5.2"/><path d="M15.5 5.6a3 3 0 0 1 0 5.700M17.5 14.2c2 .6 3.2 2.3 3.5 4.8"/></svg>';
+const HELP_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.8-1.1 1.6v.3"/><path d="M12 16.8h.01"/></svg>';
+// What the group is for, in Peyton's own voice (the first-run screen).
+const clubPerks = () => `<ul class="club-list"><li><b>Free training</b> on marketing, pricing, sales and ads for wedding photographers and filmmakers.</li><li><b>Ask anything</b> about your wedding business and get answers from me and other wedding pros.</li><li><b>Help with Elevate</b> from me, the person who built it.</li></ul>`;
+const topLinks = () => `<button type="button" class="top-b" data-act="help.menu" id="help-btn" aria-haspopup="dialog" title="Help">${HELP_ICON}<span>Help</span></button>${clubOn() ? outTo(CLUB_URL, 'top-b club', CLUB_ICON + '<span>Free community</span>', `id="club-btn" data-act="club.go" title="${CLUB}"`) : ''}`;
+// The link opens by itself. This only remembers that it was pressed, so Home stops asking.
+ACT['club.go'] = () => { const m = S.settings.meta; if (m.club) return; m.club = 'joined'; save(); const c = document.getElementById('home-club'); if (c) c.remove(); };
+ACT['club.open'] = () => { window.open(CLUB_URL, '_blank', 'noopener'); ACT['club.go'](); };
+ACT['club.hide'] = () => { S.settings.meta.club = 'no'; toast('Hidden. It is still at the top of every page.'); commit(); };
+CHG['cz.club'] = on => { const c = (S.settings.custom = S.settings.custom || {}); if (on) delete c.noClub; else c.noClub = true; commit(); };
+// On a phone the card sits above the greeting, so it is seen without scrolling. On a computer it sits right under it.
+const clubFits = () => S.settings.studio.kind !== 'other';   // the first-run screen and the Home card are for wedding businesses; the link at the top is for everyone
+const homeClub = top => (clubOn() && clubFits() && !S.settings.meta.club && !!top === (typeof innerWidth === 'number' && innerWidth <= 700) ? `<section class="club-card" id="home-club" aria-label="${CLUB}"><span class="club-ic">${CLUB_ICON}</span><div class="grow"><b>Join the free ${CLUB}</b><span>Free wedding business and marketing training, a community to ask anything, and help with Elevate from Peyton.</span></div>${outTo(CLUB_URL, 'btn primary', 'Join free', 'data-act="club.go"')}<button type="button" class="btn ghost" data-act="club.hide">Hide</button></section>` : '');
+ACT['help.menu'] = () => { const row = (t, s) => `<span class="grow"><b>${t}</b><small>${s}</small></span><span aria-hidden="true">›</span>`;
+  openModal('Help', `<div class="help-menu" data-nowords>${outTo(HELP_URL, 'help-row top', row('Ask the support chat', 'Type your question and get the steps, any time of day.'), 'id="help-chat"')}<button type="button" class="help-row" data-act="help.tour">${row('Watch the tutorials', 'Short videos with the steps written out.')}</button>${clubOn() ? outTo(CLUB_URL, 'help-row', row('Ask in ' + CLUB, 'Peyton\'s free group for wedding pros. Ask about Elevate or your business.'), 'data-act="club.go"') : ''}${HOSTED ? `<button type="button" class="help-row" data-act="help.report">${row('Report a problem', 'Something looks broken? Tell us what happened.')}</button>` : ''}</div>`, { noFocus: true }); };
+// Boxes that scroll sideways (the pipeline, wide tables) stay where they were when a page is drawn again.
+const SIDEWAYS = '.kanban,.tblwrap,.pboard,.igboard,.tabs';
+function wideKeep(c) { return [...c.querySelectorAll(SIDEWAYS)].map((e, i) => [i, e.scrollLeft, e.className]).filter(x => x[1] > 0); }
+function wideBack(c, l) { if (!l.length) return; const now = [...c.querySelectorAll(SIDEWAYS)]; l.forEach(([i, x, k]) => { const e = now[i]; if (e && e.className === k) e.scrollLeft = x; }); }
 function renderShell() {
   $('#app').innerHTML = `
   <aside class="rail" id="rail"><div class="brand" id="brand"></div>
     <nav class="nav" id="nav" aria-label="Main"></nav><div class="rail-foot" id="rail-foot"></div><button type="button" class="rail-fold" id="rail-fold" data-act="rail.fold"></button></aside>
   <div class="main"><div id="banners"></div>
-    <div class="topbar"><div class="search"><input id="search" type="search" placeholder="Search, or type what you want to do" autocomplete="off" aria-label="Search everything, or type a command" title="Search or jump anywhere"><div id="search-pop" class="search-pop hide"></div></div>
+    <div class="topbar"><div class="search"><input id="search" type="search" placeholder="Search, or type what you want to do" autocomplete="off" aria-label="Search everything, or type a command" title="Search or jump anywhere"><div id="search-pop" class="search-pop hide"></div></div><div class="top-links" id="top-links"></div>
       <button class="btn primary" data-act="quick.open" id="quick-btn" aria-haspopup="dialog"><span aria-hidden="true">+</span> New</button></div>
     <main class="content" id="content"></main></div>`;
 }
@@ -267,9 +293,9 @@ function render() {
   if (typeof ensureFullNames === 'function' && S.settings && ensureFullNames()) save();
   if (typeof ensureKindPages === 'function' && S.settings && ensureKindPages()) save();
   const c = $('#content'); if (!c) return;
-  const key = [V.route, V.id, V.tab, V.mode].join('|'); const keep = key === lastKey ? c.scrollTop : 0; lastKey = key;
+  const key = [V.route, V.id, V.tab, V.mode].join('|'); const key0 = key === lastKey, keep = key0 ? c.scrollTop : 0; lastKey = key;
   // The form builder's settings panel scrolls by itself. A redraw keeps it where it was, so changing a setting does not jump to the top.
-  const side0 = V.route === 'form-edit' ? document.querySelector('.fbx .fb-side') : null, sideKeep = side0 && typeof FBX !== 'undefined' ? [FBX.tab || '', side0.scrollTop] : null;
+  const wide0 = key0 ? wideKeep(c) : [], side0 = V.route === 'form-edit' ? document.querySelector('.fbx .fb-side') : null, sideKeep = side0 && typeof FBX !== 'undefined' ? [FBX.tab || '', side0.scrollTop] : null;
   const counts = navCounts();
   { const br = (S.settings.custom || {}).brand || {}, name = S.settings.studio.name || 'Your studio', box = $('#brand');   // the Elevate logo, drawn by the theme (app.css, "the logo"), then the studio this is
     // On a hosted CRM the name is a button: one login can hold several businesses, each with its own leads, pipeline and numbers.
@@ -289,7 +315,7 @@ function render() {
     const pinA = (k, [r, l]) => `<a href="#${r}" data-act="go" data-to="${r}" class="nav-pin${V.route === r ? ' on' : ''}" ${V.route === r ? 'aria-current="page"' : ''}>${icon(k)}<span>${esc(l)}</span>${counts[r] ? `<span class="count">${counts[r]}</span>` : ''}</a>`;
     navHtml = all.map(s => (shown.has(s[0]) ? navA(navList.find(x => x[0] === s[0])) : '') + s[2].filter(x => pins.includes(x[0])).map(x => pinA(s[0], x)).join('')).join('') + '<button type="button" class="nav-edit" data-act="pg.go">' + (V.editPage ? 'Done editing' : 'Edit this page') + '</button>'; }
   $('#nav').innerHTML = navHtml + navMore(navList, sec, counts);
-  $('#nav').classList.toggle('short', simple); railDraw();
+  $('#nav').classList.toggle('short', simple); railDraw(); { const t = document.getElementById('top-links'), h = topLinks(); if (t && t.dataset.h !== String(h.length)) { t.innerHTML = h; t.dataset.h = String(h.length); } }
   // Tabs across a section work the same way: the ones used every day, then "More" for the rest.
   const tabMore = typeof tabMoreNow === 'function' ? tabMoreNow(sec[0]) : [], tabOpen = V.tabMore === sec[0], tabs0 = sec[2].filter(([r]) => !tabMore.includes(r) || tabOpen || V.route === r), tabHid = sec[2].length - tabs0.length, tabs = subTabs(sec[0], tabs0, counts);
   const noSub = V.route === 'project' || V.route === 'gallery-design' || V.route === 'post-edit' || V.route === 'doc-design' || V.route === 'form-edit' || V.route === 'workflow-edit' || V.route === 'proposal-edit';
@@ -307,7 +333,7 @@ function render() {
   c.innerHTML = (html.includes('<!--subnav-->') ? html.replace('<!--subnav-->', top) : top + html) + (CREDIT.text ? `<div class="foot-credit">${/^https:\/\//.test(CREDIT.url) ? `<a href="${esc(CREDIT.url)}" target="_blank" rel="noopener">${esc(CREDIT.text)}</a>` : esc(CREDIT.text)}</div>` : ''); c.scrollTop = keep;
   // Rows that scroll sideways on a phone always show where you are.
   c.querySelectorAll('.subnav,.subviews,.tabs,.tab-sub,.seg').forEach(r => { const x = r.querySelector('.on'); if (x && r.scrollWidth > r.clientWidth + 4) r.scrollLeft = x.offsetLeft - r.offsetLeft - (r.clientWidth - x.offsetWidth) / 2; });
-  const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2;
+  const on = c.querySelector('.tracker .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.offsetLeft - (on.parentNode.clientWidth - on.offsetWidth) / 2; wideBack(c, wide0.filter(x => !/\btabs\b/.test(x[2])));
   if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
   if (typeof homeAfter === 'function') homeAfter();
@@ -323,7 +349,7 @@ function commit() { tick(); save(); render(); }
 document.addEventListener('click', e => {
   if (e.target.id === 'modal-root') return closeModal();
   const el = e.target.closest('[data-act]'); if (!el) { $('#search-pop')?.classList.add('hide'); return; }
-  if (el.tagName === 'A' || e.target.closest('a[href^="#"]')) e.preventDefault();   // a button inside a linked card must not also follow the link
+  if ((el.tagName === 'A' && !el.hasAttribute('data-out')) || e.target.closest('a[href^="#"]')) e.preventDefault();   // a button inside a linked card must not also follow the link
   const inner = e.target.closest('input,select,textarea,label,a[target]'); if (inner && inner !== el && el.contains(inner)) return;
   const fn = ACT[el.dataset.act]; if (fn) undoable(el.dataset.act, el, () => busyWhile(el, fn(el.dataset, el, e)));
 });
@@ -380,6 +406,8 @@ const DO_LIST = [
   ['Change my password or 2-step sign-in', 'set.open', 'data-s="security"', 'password 2-step two-step security login sign-in signin authenticator', 'Opens Settings, Security'],
   ['Add a teammate', 'set.open', 'data-s="team"', 'team teammate staff assistant second shooter associate employee login logins invite', 'Opens Settings, Team'],
   ['See what changed in this version', 'help.news', '', 'new whats changed update updates version release news', 'Opens the list of changes'],
+  ['Get help', 'help.menu', '', 'help support chat bot question questions stuck problem issue broken bug contact answer', 'Support chat, tutorials and the community'],
+  ['Open the free community', 'club.open', '', 'community skool group collective wedding pro peyton coaching education marketing training course', 'Wedding Pro Collective, free'],
   ['Watch the tutorial', 'help.tour', '', 'help tutorial tutorials how learn guide lost stuck', 'Opens the tutorials']
 ];
 const DO_SKIP = new Set('a an the my me i to do how can want need please for of on in up new make create add send set get it is this that with and or from change edit open show go'.split(' '));
