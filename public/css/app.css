@@ -1972,3 +1972,16 @@ body[data-bkb],body[data-bkb].public{background-image:none!important;background-
 /* Rows with several buttons on a phone: the words keep a readable width and the buttons go under them */
 @media (max-width:820px){#content .list>.item{flex-wrap:wrap} #content .list>.item>.grow{min-width:min(100%,210px)} #content .list>.item>.check+.grow{min-width:min(calc(100% - 44px),210px)} #content .list>.item.nowrap{flex-wrap:nowrap} #calls-q{flex:1 1 100%}}
 .days-ahead select{min-width:92px} .days-ahead input{flex:0 1 72px}
+
+/* ---------- moving from another CRM, and choosing what Elevate is for (switch.js) ---------- */
+.moveto h4,.pick h4{margin:18px 0 8px} .moveto>:first-child,.pick>:first-child{margin-top:0}
+.pick-core{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2)}
+.pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px} .pick-one{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);cursor:pointer} .pick-one input{margin-top:3px;flex:none} .pick-one b,.pick-one small{display:block} .pick-one small{color:var(--muted);margin-top:2px} .pick-one:has(input:checked){border-color:var(--accent-text);background:var(--surface-2)}
+.pick-from{display:flex;flex-wrap:wrap;gap:8px} .pick-chip{position:relative;cursor:pointer} .pick-chip input{position:absolute;opacity:0;inset:0} .pick-chip span{display:block;padding:8px 14px;border:1px solid var(--line);border-radius:999px} .pick-chip input:checked+span{border-color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent-text);font-weight:600} .pick-chip input:focus-visible+span{outline:2px solid var(--accent-text);outline-offset:2px}
+.sw-steps{margin:18px 0 0;padding-left:22px;display:grid;gap:18px} .sw-steps>li::marker{font-weight:700}
+.sw-file{margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md);display:grid;gap:6px}
+.sw-path{display:flex;flex-wrap:wrap;align-items:center;gap:6px} .sw-path i{font-style:normal;color:var(--muted)} .sw-key{padding:3px 10px;border:1px solid var(--line-2,var(--line));border-radius:6px;background:var(--surface-2);font-size:14px}
+.sw-drop{position:relative;display:grid;place-items:center;text-align:center;margin:10px 0 6px;padding:26px 14px;border:2px dashed var(--line-2,var(--line));border-radius:var(--r-md);cursor:pointer} .sw-drop.on,.sw-drop:hover,.sw-drop:focus-within{border-color:var(--accent-text);background:var(--surface-2)} .sw-drop input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%} .sw-drop span{display:grid;gap:2px} .sw-drop small{color:var(--muted)}
+.moveto .linkish{text-decoration:underline}
+@media (max-width:560px){.pick-grid{grid-template-columns:1fr}}
+#away-note,#away-ask,#signed-note{display:flex;gap:14px;align-items:center;flex-wrap:wrap} #away-note>.grow,#away-ask>.grow,#signed-note>.grow{flex:1 1 240px}
