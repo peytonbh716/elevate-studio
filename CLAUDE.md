@@ -1538,3 +1538,8 @@ A client someone brings over must never get an email, a bill, a late fee, a char
   Pages know them by `settings.guest` (with `payerView` also set, which hides what is the client's own). `?look=1` opens their page without counting as opened. Emails to them carry `py`, so `notTheirs` keeps them off the clients' page.
   The Day-of page (`/v/`) is still there: one shared link with a message board. The link of a payer (`p.payers`) is for someone who signs a payment agreement.
 - **An invoice without a package is called "Services".** `ensureTitles` renames the old "Photography services" ones. The payment block makes no promise that anything is secure; it says where the button goes.
+
+## 3.28.1
+
+- **Leaving a window by accident** goes through `modalLeave` (ui.js): a click outside, Escape and Back. It asks when something typed in a form is not saved (`LEAVE_W.typed`). The Close button and a finished save use `closeModal`. A click counts as outside only when the press began and ended there, so highlighting text never closes a window. Any new pop-up with its own background needs the same rule (`outside` in gallery.js).
+- **The email that goes with a document** is kept as a draft too (`drDocKeep`, `drDocBack` in drafts.js), one per document. `drHolds` says when a draft has it, so nothing is asked.
