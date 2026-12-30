@@ -110,7 +110,7 @@ function leadCall(p, met) {
 /* The numbers for one set of leads, by what their stages mean. */
 function pipeNumbers(list) {
   const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled' && salesAppt(a)).map(a => a.projectId)), out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
-  list.forEach(p => { const c = leadCall(p, met); if (c.call) out.booked++; if (c.took) out.taken++; if (c.miss) out.missed++; if (c.won && c.took) out.wonCall++; if (c.won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++; });
+  list.forEach(p => { const c = leadCall(p, met); if (c.call) out.booked++; if (c.took) out.taken++; if (c.miss) out.missed++; if (c.won && c.took) out.wonCall++; if (c.won) { out.won++; out.value += projMoney(p).count || p.estValue || 0; } if (p.status === 'lost') out.lost++; });
   return out;
 }
 /* Calls that never went through the scheduler here: booked in another tool before an import, or a card moved by hand to "Call booked".
@@ -284,9 +284,9 @@ function conflictsFor(p) {
 }
 function projMoney(p) {
   const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft');
-  if (invs.length) return invs.reduce((a, i) => { const t = invTotals(i); a.total += t.total; a.paid += t.paid; a.balance += t.balance; return a; }, { total: 0, paid: 0, balance: 0, est: false });
+  if (invs.length) return invs.reduce((a, i) => { const t = invTotals(i); a.total += t.total; a.paid += t.paid; a.balance += t.balance; a.count += t.total - invCut(i); return a; }, { total: 0, paid: 0, balance: 0, count: 0, est: false });
   const pk = pkg(p.packageId); const v = p.estValue || (pk ? pk.price : 0);
-  return { total: v, paid: 0, balance: v, est: true };
+  return { total: v, paid: 0, balance: v, count: v, est: true };
 }
 
 /* ---------- invoices ---------- */
@@ -297,6 +297,22 @@ function invTotals(inv) {
   // Money given back comes off what was paid. It does not make the client owe it again: what is still to pay stays as it was.
   const got = r2(inv.schedule.filter(x => x.paidAt).reduce((s, x) => s + x.amount, 0)), refunded = r2(inv.schedule.reduce((s, x) => s + refunds(x), 0));
   return { sub: r2(sub), disc: r2(disc), tax, fees, total, paid: r2(got - refunded), refunded, balance: r2(total - got) };
+}
+/* ---------- lines that are not income ----------
+   A line with noCount (a card fee passed on to the client, say) is billed and paid like any other, and left out of the studio's own numbers.
+   The client never sees the mark (noMark in ctx-extra.js). What a client owes and has paid always stays the full amount: total, paid, balance.
+   Reports, goals and booked value read projMoney().count and payments()[].count instead. The left-out part is spread over the payments by size,
+   after any discount and with its tax, and rounded so that the parts add up to the whole. Late fees have no line, so they always count. */
+function cutShare(inv) {
+  const l = inv.items || [], v = i => (Number(i.qty) || 0) * (Number(i.price) || 0); if (!l.some(i => i.noCount)) return 0;
+  const sub = l.reduce((s, i) => s + v(i), 0), cut = l.reduce((s, i) => s + (i.noCount ? v(i) : 0), 0); return sub > 0 ? Math.min(1, Math.max(0, cut / sub)) : 0;
+}
+const invCut = inv => { const s = cutShare(inv); if (!s) return 0; const t = invTotals(inv); return r2((t.total - t.fees) * s); };
+// The part of one payment (or of money given back from it) that is left out.
+function partCut(inv, part, back) {
+  const s = cutShare(inv); if (!s) return 0; const own = x => (Number(x.amount) || 0) - ((x.lateFee && Number(x.lateFee.amount)) || 0); let run = 0, was = 0, cut = 0;
+  for (const x of inv.schedule) { was = run; run += own(x); if (x === part || x.id === part.id) { cut = r2(r2(run * s) - r2(was * s)); break; } }
+  return back == null ? cut : part.amount > 0 ? r2(back * cut / part.amount) : 0;
 }
 /* ---------- late fees ----------
    settings.payments.lateFee = { on, type: 'flat' | 'pct', value, days, from }. The fee is added to the late payment itself (part.lateFee = { amount, at, how }),
@@ -388,11 +404,12 @@ function nextInvNumber() { const n = (S.settings.invoiceSeq || 1000) + 1; S.sett
 /* Money and leads from an old CRM do not always say when. Those are kept, and left out of every "this month" and "this year" number:
    guessing a date (above all today's) makes six years of income look like one good month. All time still counts them. */
 const payDated = (inv, x) => !x.undated && !(inv.imp && x.label === 'Paid before import' && !x.dated);
-// Every payment as one line: its day, amount and where it stands. The money chart and the yearly goal read this, here and on the server.
+// Every payment as one line: its day, amount and where it stands. Money received is what counts (see noCount above); money still owed is the full amount.
+// The money chart and the yearly goal read this, here and on the server.
 function moneyLines(bare) {
   const td = today(), now = nowISO(), out = []; S.invoices.forEach(inv => { if (inv.status === 'draft') return; const p = proj(inv.projectId);
-    inv.schedule.forEach(x => { const a = Number(x.amount) || 0; if (!a) return; let d, k; if (x.paidAt) { if (!payDated(inv, x)) return; d = dayOf(x.paidAt); k = 'paid'; (x.refunds || []).forEach(r => { const y = { d: dayOf(r.at), a: -r.amount, k: 'paid' }; out.push(bare ? y : Object.assign(y, { who: p ? p.name : '', t: 'Refund: ' + (x.label || ''), inv: inv.id })); }); } else { if (!p || p.status === 'lost' || !x.due) return; d = x.due; k = x.apWait && x.apWait > now ? 'wait' : d < td ? 'late' : 'next'; }
-      out.push(bare ? { d, a, k } : { d, a, k, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
+    inv.schedule.forEach(x => { let a = Number(x.amount) || 0, c = 0; if (!a) return; let d, k; if (x.paidAt) { if (!payDated(inv, x)) return; d = dayOf(x.paidAt); k = 'paid'; c = partCut(inv, x); a = r2(a - c); (x.refunds || []).forEach(r => { const y = { d: dayOf(r.at), a: -r2(r.amount - partCut(inv, x, r.amount)), k: 'paid' }; out.push(bare ? y : Object.assign(y, { who: p ? p.name : '', t: 'Refund: ' + (x.label || ''), inv: inv.id })); }); } else { if (!p || p.status === 'lost' || !x.due) return; d = x.due; k = x.apWait && x.apWait > now ? 'wait' : d < td ? 'late' : 'next'; }
+      if (!a) return; out.push(bare ? { d, a, k } : { d, a, k, c, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
 let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
 function leadDated(p) {
   if (p.notLead) return false;
@@ -434,7 +451,7 @@ const nameKey = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 const typeNamed = (t, title) => { const k = nameKey(title); return !!k && [t.name].concat(String(t.calName || '').split(',')).some(n => nameKey(n) === k); };
 const apptIs = (a, id) => (a.typeId ? a.typeId === id : (t => !!t && typeNamed(t, a.title))(((S.settings || {}).sessionTypes || []).find(t => t.id === id)));
 // A plan can cost more or less than the listed price (adj: 5 is 5% more, -3 is 3% less). It is its own line on the invoice, so the client sees why.
-function planLine(inv, plan) { inv.items = inv.items.filter(i => !i.planAdj); const n = Number(plan && plan.adj) || 0; if (!n || inv.custom) return; const sub = inv.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0), amt = r2(sub * n / 100); if (amt) inv.items.push({ desc: `${plan.name} (${n > 0 ? '+' : ''}${n}%)`, qty: 1, price: amt, planAdj: true }); }
+function planLine(inv, plan) { const off = inv.items.some(i => i.planAdj && i.noCount); inv.items = inv.items.filter(i => !i.planAdj); const n = Number(plan && plan.adj) || 0; if (!n || inv.custom) return; const sub = inv.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0), amt = r2(sub * n / 100); if (amt) inv.items.push({ desc: `${plan.name} (${n > 0 ? '+' : ''}${n}%)`, qty: 1, price: amt, planAdj: true, ...(off ? { noCount: true } : {}) }); }
 // What each copy of a repeating invoice comes to.
 const recurTotal = inv => (inv.recur && inv.recur.items ? r2(inv.recur.items.reduce((n, x) => n + x.qty * x.price, 0) * (1 + (Number(inv.taxRate) || 0) / 100)) : invBase(inv));
 // What the items come to, without any late fee.
@@ -813,7 +830,7 @@ function proposalContract(pr, p, inv, opt = {}) {
    (held = the proposal's id) and can be changed until it goes out. The client gets one page at a time: welcome, invoice, agreement, payment, thank
    you. Nothing is owed until the agreement is signed. Every page reads the same invoice, so the numbers always match. */
 const finalInv = pr => (pr && pr.final && S.invoices.find(i => i.id === pr.invoiceId)) || null;
-const finalItems = (pk, adds) => [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: Number(pk.price) || 0, pkgId: pk.id }].concat(adds.map(a => ({ desc: a.name, qty: 1, price: Number(a.price) || 0, addId: a.id })));
+const finalItems = (pk, adds) => [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: Number(pk.price) || 0, pkgId: pk.id }].concat(adds.map(a => ({ desc: a.name, qty: 1, price: Number(a.price) || 0, addId: a.id, ...(a.noCount ? { noCount: true } : {}) })));
 function finalMake(pr, opt = {}) {
   const p = proj(pr.projectId), sel0 = pr.selected || {}, pk = pkg(sel0.packageId || (pr.packageIds || [])[0]); if (!pk) return null; const adds = (sel0.addonIds || pr.addonIds || []).map(id => S.addons.find(a => a.id === id)).filter(Boolean);
   pr.final = true; pr.packageIds = [pk.id]; pr.addonIds = adds.map(a => a.id); pr.planIds = []; pr.selected = { packageId: pk.id, addonIds: pr.addonIds.slice() };
@@ -867,7 +884,7 @@ function selectProposal(pr, packageId, addonIds, opt = {}) {
   if (oldI) S.invoices = S.invoices.filter(i => i !== oldI);
   if (opt.planId && (pr.planIds || []).concat(pr.planTplId).includes(opt.planId) && S.planTpls.some(t => t.id === opt.planId)) { if (opt.planId !== pr.planTplId) { pr.planIds = [...new Set((pr.planIds || []).concat(pr.planTplId))]; pr.planTplId = opt.planId; } }
   pr.selected = { packageId, addonIds: addonIds || [] }; p.packageId = packageId;
-  const items = [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: pk.price, pkgId: pk.id }].concat((addonIds || []).map(id => S.addons.find(a => a.id === id)).filter(Boolean).map(a => ({ desc: a.name, qty: 1, price: a.price, addId: a.id })));
+  const items = [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: pk.price, pkgId: pk.id }].concat((addonIds || []).map(id => S.addons.find(a => a.id === id)).filter(Boolean).map(a => ({ desc: a.name, qty: 1, price: a.price, addId: a.id, ...(a.noCount ? { noCount: true } : {}) })));
   const inv = newInvoice(p, { title: pk.name, items, planTplId: pr.planTplId, ts: opt.ts }); inv.held = pr.id; pr.invoiceId = inv.id; if (pkgMonthly(pk)) inv.monthly = pkgMonthly(pk);
   // The agreement goes out now, with this invoice's figures in it. The invoice itself waits as a draft: nothing is owed until the agreement is signed.
   if (pr.autopayMust) inv.autopayMust = true;

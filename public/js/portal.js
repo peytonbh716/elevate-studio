@@ -605,6 +605,12 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.29.0', [
+    ["Leave a card fee out of your numbers", "Every line on an invoice has a new box: Don't count in my numbers. Tick it on a card fee and your reports, goal, booked value and lead sources leave it out. It works on invoices that are already paid. Your client still sees the line and pays it."],
+    ['Set it once', 'Tick the same box on an add-on in your price list, and every new invoice that uses it is already set.'],
+    ['Your tax records stay complete', 'The QuickBooks download and the payments export keep the full amounts. The export has a new column for the part that is not counted.'],
+    ['Your email draft stays put', 'Sending a contract, invoice or proposal no longer deletes the email you were still writing to that client.']
+  ]],
   ['3.28.2', [
     ['Nothing covers your page while you edit it', 'The black bar with the arrows, Copy and Hide is gone from the website, gallery and document builders. Those buttons are at the top of the panel on the right when a section is picked.'],
     ['The builder keeps every change', 'Words typed on the page and pieces you drag are saved as soon as you finish, and Undo takes back one change at a time.'],
