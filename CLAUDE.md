@@ -1534,7 +1534,7 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 ## 3.28.0
 
 - **People with access** (`p.guests`, `guestsCard` in views-b.js, `addGuest` and friends in engine.js). A planner or a parent has a link of their own and sees what is ticked: `plan` (date, place, timeline, shared files) and `money` (invoices, which they can also pay).
-  They are never payers or signers, so nothing that looks for those finds them. Every rule is on the server in src/ctx-extra.js: `guestSlice` names each thing they get, `fileReach` the files, `payable` and `portalOp` the paying. Anything not named is refused; keep it that way.
+  They are never payers or signers (full access is the exception, see 3.30.0), so nothing that looks for those finds them. Every rule is on the server in src/ctx-extra.js: `guestSlice` names each thing they get, `fileReach` the files, `payable` and `portalOp` the paying. Anything not named is refused; keep it that way.
   Pages know them by `settings.guest` (with `payerView` also set, which hides what is the client's own). `?look=1` opens their page without counting as opened. Emails to them carry `py`, so `notTheirs` keeps them off the clients' page.
   The Day-of page (`/v/`) is still there: one shared link with a message board. The link of a payer (`p.payers`) is for someone who signs a payment agreement.
 - **An invoice without a package is called "Services".** `ensureTitles` renames the old "Photography services" ones. The payment block makes no promise that anything is secure; it says where the button goes.
@@ -1559,3 +1559,16 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **The mark is private.** Every client copy of an invoice or add-on goes through `noMark` (ctx-extra.js). A new way to show an invoice to a client needs it too.
 - An add-on carries `noCount` to the lines made from it (`finalItems`, `selectProposal`, `invoice.addfrom`). Changing the add-on does not change invoices that exist.
 - **Only the email being written clears its draft** (`DR_OWN` in drafts.js). A contract, an invoice or an email to many leaves it alone.
+
+## 3.30.0
+
+- **Full access** (`sees` holds `all`; `guestFull`, `fullGuests`): a second main client with a link of their own. `projectByToken` answers for their link, so everything the client can do works there. `fullByToken(token)` says it was them: use it wherever a name or an email is written down (paidBy, the audit trail, a message's `by`, a booking, Stripe's receipt).
+- **Their page never holds the client's own link**: `portalToken` is theirs, and `portalSlice` swaps the client's link in old emails. Anything new sent to the page that can hold a link needs the same, or removing them would not close everything.
+- The password on the client's page is not asked for on their link, as with everyone in `p.guests`.
+- **A document goes out with the link of whoever is in the To box** (`guestByMail`). `docWho` picks who it starts with; `p.docsTo` remembers the last choice. Such an email is marked `py`, so it never shows on the page.
+- They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
+- Automatic emails (reminders, receipts) still go to the client only.
+
+## 3.31.0
+
+- **An alert about a lead names its form**: `formLabel(form)` (what was typed in `form.alertAs`, or the form's name without brackets) goes along on `lead.created` as `form` and on `lead.again` as `label`. `leadWords` puts "lead" after it once. Leads from anywhere else keep "New lead", with where they came from in the body.
