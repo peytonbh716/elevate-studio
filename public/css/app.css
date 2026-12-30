@@ -2005,3 +2005,6 @@ body.walking:has(#pv) #walk{z-index:2001} body.walking .pv-stage{padding-bottom:
 
 /* pipeline tabs can be dragged into another order */
 [data-ptab].dragging{opacity:.45} [data-ptab].over{box-shadow:inset 3px 0 0 var(--accent)}
+#modal-ask{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--scrim)}
+#modal-ask .ask-box{width:100%;max-width:380px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:22px} #modal-ask p{margin:6px 0 18px} #modal-ask .row{justify-content:flex-end;gap:8px}
+@media (max-width:700px){#modal-ask .row .btn{flex:1;justify-content:center}}
