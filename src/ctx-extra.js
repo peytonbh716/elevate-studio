@@ -355,7 +355,7 @@ function portalOp(token, op, meta, cfg) {
   }
   if (op.op === 'payTest') {
     if (cfg.stripe || cfg.paypal || cfg.square || !cfg.test) return 'Test payments are turned off.';
-    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (invShut(inv)) return PROP_OVER(docProp('invoice', inv.id));
+    const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (invShut(inv)) return PROP_OVER(docProp('invoice', inv.id)); if (invNoCard(inv)) return 'This invoice is not paid by card.';
     const part = inv.schedule.find(x => x.id === op.partId); if (!part) return 'That payment is not on this invoice.';
     payPart(inv, part.id, { method: 'Card (test mode)', paidBy: payer ? payer.name : '' }); return '';
   }
@@ -544,7 +544,7 @@ const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayM
 function payable(token, invoiceId, partId) {
   const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
-  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; if (awayInv(p, inv)) return { over: 'Payments for this booking are not made on this page. Contact the studio if you are not sure where to pay.' }; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) };
+  const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; if (awayInv(p, inv)) return { over: 'Payments for this booking are not made on this page. Contact the studio if you are not sure where to pay.' }; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) }; if (invNoCard(inv)) return { over: 'This invoice is not paid by card. Load the page again to see how to pay it.' };
   const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   if (x) part.payBy = x.py.name; else delete part.payBy;
@@ -596,7 +596,7 @@ function cardSaved(projectId, card) {
 function autopayDue() {
   if (autoPaused()) return [];
   const td = today(), now = nowISO(), out = [];
-  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv) || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv)) return;
+  S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv) || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv) || invNoCard(inv)) return;
     inv.schedule.forEach(x => { if (!x.paidAt && !x.apSkip && x.due && x.due <= td && x.apTry !== td && (x.apFails || 0) < 3 && !(x.apWait && x.apWait > now)) out.push({ projectId: p.id, invoiceId: inv.id, partId: x.id, attempt: x.apFails || 0, amount: Math.round(x.amount * 100), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${x.label} (${inv.number})`, card: p.autopay.card }); }); });
   return out;
 }
@@ -704,8 +704,8 @@ function inboundEmail(list) {
 // Inquiries the owner forwarded to their +lead address.
 // Answers from the owner's own website form. The same person writing twice lands on the lead they already have.
 function formIn(d) {
-  const text = str(formLines(d.j), 12000), m = S.settings.meta, r = text ? leadFromEmail({ subject: 'Website form', text, mid: d.mid ? 'form:' + str(d.mid, 200) : '' }, 'your website form', 'Website') : { error: 'No answers were found in it.' };
-  m.formIn = { at: nowISO(), n: ((m.formIn || {}).n || 0) + (r.error ? 0 : 1), err: r.error || '' }; return r;
+  const text = str(formLines(d.j), 12000), m = S.settings.meta, r = text ? leadFromEmail({ subject: 'Website form', text, raw: d.j, mid: d.mid ? 'form:' + str(d.mid, 200) : '' }, 'your website form', 'Website') : { error: 'No answers were found in it.' };
+  m.formIn = { at: nowISO(), n: ((m.formIn || {}).n || 0) + (r.error ? 0 : 1), err: r.error || '', qs: formQs(text).length ? formQs(text) : (m.formIn || {}).qs || [] }; return r;
 }
 const formSenders = () => (S.settings.leadFrom || []).map(x => String(x).toLowerCase()).filter(Boolean);
 function inboundLeads(list) { (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => { if (m.mid && S.messages.some(x => x.mid === str(m.mid, 300))) return; const r = leadFromEmail({ subject: str(m.subject, 300), text: str(m.text, 12000), mid: str(m.mid, 300) }, m.form ? 'your website form' : '', m.form ? 'Website' : ''); if (m.form && !r.error) S.settings.meta.formMailAt = nowISO(); if (r.error) addTask({ title: 'A forwarded email could not be read as a lead: ' + (str(m.subject, 100) || 'no subject'), due: today(), auto: true, notes: r.error }); }); }
