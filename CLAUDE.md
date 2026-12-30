@@ -1543,3 +1543,11 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 
 - **Leaving a window by accident** goes through `modalLeave` (ui.js): a click outside, Escape and Back. It asks when something typed in a form is not saved (`LEAVE_W.typed`). The Close button and a finished save use `closeModal`. A click counts as outside only when the press began and ended there, so highlighting text never closes a window. Any new pop-up with its own background needs the same rule (`outside` in gallery.js).
 - **The email that goes with a document** is kept as a draft too (`drDocKeep`, `drDocBack` in drafts.js), one per document. `drHolds` says when a draft has it, so nothing is asked.
+
+## 3.28.2
+
+- **Nothing is laid over the page in the builder.** The section bar (`.sb-tools`) is gone on purpose; do not bring it back. Up, Down, Copy and Hide are `cvSecRow`, first in the panel of a picked section.
+- **A change made on the page ends with `cvDone`** (or `sbKeep`): that saves it and closes the Undo step. `sbMark(1)` alone only marks the start. `cvDirty` makes the section draw again, so the screen never keeps something the draft does not have.
+- **The builder's panels wait while the mouse button is down** (`CV_DOWN`), or the button being pressed is replaced before the press ends and nothing happens.
+- **Anything that takes time to arrive** (an upload) finds its place with `sbPin(path)`, never with the path itself: pieces move, pages change, Undo replaces the draft.
+- The phone layout of the app ends at 900px. The folded menu starts at 901px. Keep the two together.
