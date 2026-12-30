@@ -180,7 +180,7 @@ function createLead(d, opt = {}) {
   S.projects.push(p);
   log(p, 'lead', `New lead via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent && replyCfg().on) p.replyDue = nowISO();   // a first reply is drafted once the rest of what they sent is saved
-  if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source }); trigger('lead_created', p); }
+  if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source, ...(opt.form ? { form: opt.form } : {}) }); trigger('lead_created', p); }
   return p;
 }
 // A lead in a pipeline of its own stays on that pipeline's stages. An automatic move to a stage the pipeline does not use
@@ -573,7 +573,7 @@ const docStyle = x => { const s = (x && (x.live || x.site)) || {}, l = s.pal || 
 
 /* ---------- contracts ---------- */
 // Both people sign unless the template, the proposal or the contract says only the main client does.
-function contractSigners(p, who) { const c = contactOf(p), l = [{ id: uid('sg'), name: c.name || 'Client', sig: null, role: 'client' }]; if (who !== 'one' && c.partnerName) l.push({ id: uid('sg'), name: c.partnerName, sig: null, role: 'partner' }); return l; }
+function contractSigners(p, who) { const c = contactOf(p), g = /^g:/.test(who || '') ? fullGuests(p).find(x => x.id === who.slice(2)) : null; if (g) return [{ id: uid('sg'), name: g.name, sig: null, role: 'other' }]; const l = [{ id: uid('sg'), name: c.name || 'Client', sig: null, role: 'client' }]; if (who !== 'one' && c.partnerName) l.push({ id: uid('sg'), name: c.partnerName, sig: null, role: 'partner' }); return l; }
 /* Blanks: a studio's own fields in one contract, written {{my.ID}}. Each says who fills it in (who: studio, client, or other: one more person who signs),
    whether it must be filled (req), whether the client can change what is already there (ro), and a hint (ph). Typed once, it shows in every spot.
    auto: what it starts with. 'package', 'price' and 'plan', or 'f:' and the name of any detail Elevate fills in ('f:partner.email'). */
@@ -644,7 +644,7 @@ function sendContract(c, opt = {}) {
   c.bodyFinal = blankFill(fill(c.body, p, { __invs: docInvs(p, c) }), c, b => !blankOpen(b)); c.status = 'sent'; c.sentAt = opt.ts || nowISO();
   if (c.otherId && !opt.ts) { delete c.mailId; if (!otherWaits(c)) mailOther(c); }
   const py = c.payerId ? payerOf(p, c.payerId) : null;
-  c.audit.push({ ts: c.sentAt, event: (opt.word === 'shared by link' ? 'Link shared with ' : opt.word === 'marked as sent' ? 'Marked as sent to ' : 'Sent to ') + (py ? py.email || py.name : contactOf(p).email || 'client') });
+  c.audit.push({ ts: c.sentAt, event: (opt.word === 'shared by link' ? 'Link shared with ' : opt.word === 'marked as sent' ? 'Marked as sent to ' : 'Sent to ') + (py ? py.email || py.name : opt.to || contactOf(p).email || 'client') });
   log(p, 'contract', `${DOC_KIND[c.kind] || 'Contract'} ${opt.word || 'sent'}: ${c.title}`, opt.ts);
   PENDING.push(sha256(c.bodyFinal).then(h => { if (h) { c.hash = h; save(); } })); if (PENDING.length > 50) PENDING.splice(0, 25);
 }
@@ -661,7 +661,7 @@ function signContract(c, sig, opt = {}) {
   if (held && !opt.silent && !otherWaits(c)) { const y = payerOf(p, c.otherId), m = mailOther(c); if (y) log(p, 'contract', m ? `${c.title}: emailed to ${y.name} to sign` : `${c.title}: ${y.name} can sign now. Copy their link under Someone else paying.`, ts); }
   if (!list || !list.some(s => !s.sig)) c.bodyFinal = String(c.bodyFinal || '').replace(/\{\{my\.\w+\}\}/g, '');
   if (typed.length) PENDING.push(sha256(c.bodyFinal).then(h => { if (h) { c.hash = h; save(); } }));
-  c.audit.push({ ts, event: `Signed by ${sig.name} (${sig.mode === 'drawn' ? 'drawn signature' : 'typed signature'})${opt.ip ? ' from IP ' + opt.ip : ''}` });
+  c.audit.push({ ts, event: `Signed by ${sig.name} (${sig.mode === 'drawn' ? 'drawn signature' : 'typed signature'})${opt.ip ? ' from IP ' + opt.ip : ''}${opt.link ? ', on ' + opt.link + "'s own link" : ''}` });
   log(p, 'contract', `${DOC_KIND[c.kind] || 'Contract'} signed by ${sig.name}`, ts);
   const settle = () => { const main = c.kind === 'extra' ? S.contracts.find(x => x.id === c.parentId) : c.kind ? null : c, pr = main && S.proposals.find(x => x.contractId === main.id); if (pr && bundleDone(main)) acceptProposal(pr, { ts: opt.silent ? ts : '' }); };   // a proposal is accepted when its agreement is signed, not before
   if (list && list.some(s => !s.sig)) return settle();
@@ -683,15 +683,19 @@ const DOC_KIND = { extra: 'Document', amendment: 'Amendment', addendum: 'Addendu
 /* Email between the studio and somebody else who pays or signs is not the clients' business, and it holds that person's private link: whoever opens it
    can sign as them. It never shows on the clients' own page. (py: written for that person. The rest finds the ones sent before it was marked.) */
 function notTheirs(m, p) {
-  if (m.py) return true; const l = ((p && p.payers) || []).concat((p && p.guests) || []); if (!l.length) return false; const c = contactOf(p), low = v => String(v || '').trim().toLowerCase(), own = [c.email, c.partnerEmail].concat(c.also || []).map(low), at = low(m.dir === 'in' ? m.from : m.to), text = String(m.body || '') + String(m.html || '');
+  if (m.py) return true; if (m.by) return false; const l = ((p && p.payers) || []).concat((p && p.guests) || []); if (!l.length) return false; const c = contactOf(p), low = v => String(v || '').trim().toLowerCase(), own = [c.email, c.partnerEmail].concat(c.also || []).map(low), at = low(m.dir === 'in' ? m.from : m.to), text = String(m.body || '') + String(m.html || '');
   return l.some(y => (y.token && text.includes(y.token)) || (y.email && low(y.email) === at && !own.includes(at)));
 }
 const payerOf = (p, id) => ((p && p.payers) || []).find(x => x.id === id) || null;
 /* People with access to a client's page (p.guests): a link of their own that shows only what is ticked (sees: plan, money). They are not payers and not
-   signers, so nothing that looks for either ever finds them. */
+   signers, so nothing that looks for either ever finds them.
+   'all' is full access: a second main client (the person at a company who signs and pays). Their link is their own, and the server treats it as the client's
+   (projectByToken in ctx-extra.js): they see it all, sign, pay, write and answer. Taking them off closes their link and leaves the client's alone. */
 const GUEST_MAX = 12, GUEST_SEES = [['plan', 'schedule and files'], ['money', 'invoices']];
-const guestOf = (p, id) => ((p && p.guests) || []).find(x => x.id === id) || null, guestSees = (g, k) => !!g && Array.isArray(g.sees) && g.sees.includes(k), guestSays = g => GUEST_SEES.filter(x => guestSees(g, x[0])).map(x => x[1]).join(', ') || 'nothing';
-const guestLink = g => (typeof PORTAL_BASE === 'string' && g && g.token ? PORTAL_BASE + '/p/' + g.token : ''), guestBits = d => ({ name: String(d.name || '').trim().slice(0, 120), email: String(d.email || '').trim().slice(0, 200), relation: String(d.relation || '').trim().slice(0, 60), sees: GUEST_SEES.map(x => x[0]).filter(k => (d.sees || []).includes(k)) });
+const guestOf = (p, id) => ((p && p.guests) || []).find(x => x.id === id) || null, guestSees = (g, k) => !!g && Array.isArray(g.sees) && g.sees.includes(k), guestFull = g => guestSees(g, 'all'), fullGuests = p => ((p && p.guests) || []).filter(guestFull), guestSays = g => guestFull(g) ? 'everything the client sees, and can sign' : GUEST_SEES.filter(x => guestSees(g, x[0])).map(x => x[1]).join(', ') || 'nothing';
+const guestLink = g => (typeof PORTAL_BASE === 'string' && g && g.token ? PORTAL_BASE + '/p/' + g.token : ''), guestBits = d => ({ name: String(d.name || '').trim().slice(0, 120), email: String(d.email || '').trim().slice(0, 200), relation: String(d.relation || '').trim().slice(0, 60), sees: (d.sees || []).includes('all') ? ['all'].concat(GUEST_SEES.map(x => x[0])) : GUEST_SEES.map(x => x[0]).filter(k => (d.sees || []).includes(k)) });
+// Someone with full access by their email: a document sent to that address carries their own link.
+const guestByMail = (p, e) => { e = String(e || '').trim().toLowerCase(); return (e && fullGuests(p).find(g => String(g.email || '').toLowerCase() === e)) || null; };
 function addGuest(p, d) { const g = Object.assign({ id: uid('gu') }, guestBits(d), { token: typeof mkToken === 'function' ? mkToken() : '', created: nowISO() }); p.guests = (p.guests || []).concat(g); log(p, 'note', `${g.name} was given access: ${guestSays(g)}`); return g; }
 function changeGuest(p, g, d) { const was = guestSays(g); Object.assign(g, guestBits(d)); if (guestSays(g) !== was) log(p, 'note', `${g.name} now sees: ${guestSays(g)}`); return g; }
 function removeGuest(p, id) { const g = guestOf(p, id); if (!g) return; p.guests = p.guests.filter(x => x.id !== id); log(p, 'note', `${g.name} no longer has access. Their link stopped working.`); }
@@ -949,6 +953,9 @@ function fillLead(p, d) {
   if (d.referrer && !p.referrer) p.referrer = String(d.referrer).trim().slice(0, 80);
   if (d.notes && !String(p.notes || '').includes(d.notes)) p.notes = p.notes ? p.notes + '\n\n' + d.notes : d.notes;
 }
+// What the studio's own emails call the leads from a form ("New Ads Call App lead"): what was typed for it, or else its name without the brackets.
+const formLabel = f => String((f && (String(f.alertAs || '').trim() || String(f.name || '').replace(/[()\[\]]/g, ' '))) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+const leadWords = l => (!l ? 'lead' : /\bleads?$/i.test(l) ? l.replace(/s$/i, '') : l + ' lead');
 function formExtras(p, form, answers, d) {
   Object.keys(d).forEach(k => { if (k.startsWith('cf_')) p[k] = d[k]; });   // answers copied into the studio's own fields
   // Hidden fields (ad tracking and other values read from the page address) are kept with the lead.
@@ -1024,7 +1031,7 @@ function submitLeadForm(form, answers, opt = {}) {
      It is never counted as a new lead, and nothing that welcomes a new lead starts. */
   if (form.known) {
     p = createLead(Object.assign({ source: form.name }, d, { projectName: `${d.name || 'Someone'}: ${form.name}` }), { via: form.name, pipe: form.pipe, silent: true, home: !form.pipe }); p.notLead = true; p.firstResponseAt = p.created; formExtras(p, form, answers, d);
-    S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers }); if (!opt.quiet) emit('lead.again', p, { form: form.name, known: true }); return p;
+    S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers }); if (!opt.quiet) emit('lead.again', p, { form: form.name, label: formLabel(form), known: true }); return p;
   }
   // Somebody who is already an open lead, however old, or who booked a call before filling this in: their answers go on that lead.
   // Two different people asking about two different dates from one address (a planner, say) stay two leads. With "one lead per person" off, only a call joins them.
@@ -1034,8 +1041,8 @@ function submitLeadForm(form, answers, opt = {}) {
   }
   if (p) {
     const booked = callAhead(p) && !S.formSends.some(s => s.projectId === p.id); fillLead(p, Object.assign({ viaForm: true }, d)); wakeLead(p, `they sent "${form.name}"`); log(p, 'form', `Answered "${form.name}"`);
-    if (!booked && Date.now() - new Date(p.created).getTime() > 6 * 36e5) { p.againAt = nowISO(); if (!opt.quiet) emit('lead.again', p, { form: form.name }); }
-  } else p = createLead(Object.assign({ source: 'Website form' }, d), { via: form.name, pipe: form.pipe });
+    if (!booked && Date.now() - new Date(p.created).getTime() > 6 * 36e5) { p.againAt = nowISO(); if (!opt.quiet) emit('lead.again', p, { form: form.name, label: formLabel(form) }); }
+  } else p = createLead(Object.assign({ source: 'Website form' }, d), { via: form.name, form: formLabel(form), pipe: form.pipe });
   formExtras(p, form, answers, d);
   S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers });
   return p;
@@ -1096,10 +1103,11 @@ async function deliverGmail(msg) {
   catch (e) { msg.status = 'failed'; msg.error = gmailErrorText(e); }
   return msg;
 }
-function receiveMessage(p, body) {
+// by: someone with full access who wrote it on their own link. It shows on the shared page like anything the client writes.
+function receiveMessage(p, body, by) {
   const c = contactOf(p);
-  S.messages.push({ id: uid('m'), projectId: p.id, dir: 'in', to: S.settings.studio.email, from: c.email, subject: 'Message from ' + coupleName(c), body, ts: nowISO(), status: 'received', read: false });
-  log(p, 'email', 'New message from client');
+  S.messages.push({ id: uid('m'), projectId: p.id, dir: 'in', to: S.settings.studio.email, from: (by && by.email) || c.email, subject: 'Message from ' + (by ? by.name : coupleName(c)), body, ts: nowISO(), status: 'received', read: false, ...(by ? { by: by.id } : {}) });
+  log(p, 'email', 'New message from ' + (by ? by.name : 'client'));
 }
 
 /* ---------- tasks ---------- */

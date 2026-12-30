@@ -32,7 +32,7 @@ ACT['portal.share'] = d => { const p = proj(d.id); if (!p || !p.portalToken) ret
     <label class="field full"><span>Name in the link</span><input class="inp" id="ps-name" name="slug" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(slugFor(p))}" value="${esc(((p.slugs || [])[0] || {}).c ? p.slugs[0].s.replace(/-[a-z0-9]{6}$/, '') : ((p.slugs || [])[0] || {}).s || '')}"><small id="ps-say">${slugSay(p, '')}</small></label>
     ${fld('Password (optional)', 'pw', p.portalPw || '', { id: 'ps-pw', attrs: 'maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="No password"', help: 'They type it once on each device. It is asked for on every link to this page, including contracts and invoices you email. Empty it to take it off.' })}
     <div class="row"><button type="button" class="btn sm" data-act="portal.pwMake" id="ps-make">Make one up</button></div>
-    <p class="small muted" id="ps-guests">This link is only for the client: whoever has it can sign as them. For ${kw('a planner or a parent', 'an assistant or anyone else')}, <button type="button" class="linkbtn" data-act="guest.go" data-id="${p.id}">give them a link of their own</button>.</p>
+    <p class="small muted" id="ps-guests">This link is only for the client: whoever has it can sign as them. For ${kw('a planner, a parent or a second person who signs or pays', 'an assistant or a second person who signs or pays')}, <button type="button" class="linkbtn" data-act="guest.go" data-id="${p.id}">give them a link of their own</button>.</p>
     <div class="modal-foot"><button class="btn" name="go" value="save">Save</button><button class="btn primary" name="go" value="mail" id="ps-mail">Save and write the email</button></div></form>`, { noFocus: true }); };
 // What the link will look like. With a password it can be only their names. Without one a short code goes on the end, so nobody opens it by guessing.
 const slugSay = (p, pw) => `Links you already sent keep working. ${pw || p.portalPw ? 'With a password on, the link can be just their names.' : 'A short code is added at the end, so nobody can open it by guessing names. Set a password below to leave the code off.'}`;
@@ -156,7 +156,7 @@ function portalFonts(st) {
 function portalCover(p, c, pv) {
   const st = S.settings.studio, ct = contactOf(p), td = today(), days = p.eventDate ? dayDiff(p.eventDate, td) : null, f = v => esc(fill(v, p)).replace(/\n/g, '<br>');
   const kind = ['photo', 'split', 'plain'].includes(c.cover) ? c.cover : 'band', img = kind === 'photo' || kind === 'split' ? portalPhoto(c.src) : '';
-  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}">${img ? `<img class="ph-img" src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${pv ? (S.invoices.length && !S.settings.guest ? 'Payments from ' : 'For ') + esc(pv) + ' · ' : ''}${p.eventDate ? esc(fmtLong(p.eventDate)) : ''}${p.venue ? (p.eventDate ? ' · ' : '') + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
+  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}">${img ? `<img class="ph-img" src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${S.settings.viewer ? 'For ' + esc(S.settings.viewer.name) + (p.eventDate || p.venue ? ' · ' : '') : ''}${pv ? (S.invoices.length && !S.settings.guest ? 'Payments from ' : 'For ') + esc(pv) + ' · ' : ''}${p.eventDate ? esc(fmtLong(p.eventDate)) : ''}${p.venue ? (p.eventDate ? ' · ' : '') + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
 }
 // Every section of a client's page, each drawn on its own. The simple page puts them in cards; a design puts them where the studio placed them.
 function portalSecs(p) {
@@ -605,6 +605,14 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.31.0', [
+    ['New lead emails name the form', 'The subject now says which form someone came from, such as "New Contact form lead: Sam". So does the notification on your phone. To use your own words, open the form, press More, and fill in "What your emails call these leads".']
+  ]],
+  ['3.30.0', [
+    ['Two people with full access', 'When someone else signs and pays, such as a manager at a company, give them full access. Open the client, then Documents and payments, then People with access. They get a link of their own and can do everything the client can. Remove them and only their link closes.'],
+    ['Pick who signs and who gets it', 'People with full access show up under "Who signs?" on a contract or proposal. When you send a document, choose who it goes to and Elevate uses their own link.'],
+    ['You can see who did what', 'A message, a payment or a signature made on their link carries their name.']
+  ]],
   ['3.29.0', [
     ["Leave a card fee out of your numbers", "Every line on an invoice has a new box: Don't count in my numbers. Tick it on a card fee and your reports, goal, booked value and lead sources leave it out. It works on invoices that are already paid. Your client still sees the line and pays it."],
     ['Set it once', 'Tick the same box on an add-on in your price list, and every new invoice that uses it is already set.'],
