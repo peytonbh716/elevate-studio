@@ -33,7 +33,7 @@ function drDocKeep() {
 // What was written comes back. If the usual words changed since (a new price or date), it says so, because the draft still has the old ones.
 function drDocBack() {
   const f = drDocForm(); if (!f || f._was) return; f._was = drDocNow(f); const d = drGet('doc', drDocId(f)); if (!d) return;
-  const x = d.data, stale = x.was && !drSame(x.was.body, f._was.body), b = f.querySelector('textarea[name=body]'); f.elements.subject.value = x.subject; if (f.elements.to && x.to) f.elements.to.value = x.to; b.value = x.body; rtPull(b.id); f.dataset.typed = '1';
+  const x = d.data, stale = x.was && !drSame(x.was.body, f._was.body), b = f.querySelector('textarea[name=body]'); f.elements.subject.value = x.subject; if (f.elements.to && x.to) { f.elements.to.value = x.to; docWhoSync(f); } b.value = x.body; rtPull(b.id); f.dataset.typed = '1';
   f.insertAdjacentHTML('afterbegin', `<p class="small muted dr-line" id="dr-doc">Your unsent draft from ${esc(drAgo(d))} is back.${stale ? ' <b>The usual words have changed since, so check any amounts and dates.</b>' : ''} <button type="button" class="linkbtn" data-act="dr.docClear">Start over</button></p>`);
 }
 ACT['dr.docClear'] = () => { const f = drDocForm(); if (!f || !f._was) return; drDrop('doc', drDocId(f)); const b = f.querySelector('textarea[name=body]'); f.elements.subject.value = f._was.subject; if (f.elements.to) f.elements.to.value = f._was.to; b.value = f._was.body; rtPull(b.id); delete f.dataset.typed; LEAVE_W.typed = false; const l = document.getElementById('dr-doc'); if (l) l.remove(); };
