@@ -161,7 +161,7 @@ function createLead(d, opt = {}) {
     id: uid('p'), contactId: c.id, name: d.projectName || `${coupleName(c)}${d.type && d.type !== 'Event' ? ' ' + d.type : ''}`, type: d.type || df.type,
     stage: 'inquiry', status: 'active', eventDate: d.eventDate || '', venue: d.venue || '', city: d.city || '', source: d.source || df.source || 'Other', ...(d.referrer ? { referrer: String(d.referrer).trim().slice(0, 80) } : {}), services: d.services || df.services,
     budget: d.budget || '', packageId: d.packageId || '', estValue: Number(d.estValue) || 0, notes: d.notes || '', team: [], created: opt.ts || nowISO(), stageAt: opt.ts || nowISO(),
-    firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : ''
+    firstResponseAt: null, bookedAt: null, timeline: [], shots: [], vendors: [], deliverables: [], activity: [], portalToken: typeof mkToken === 'function' ? mkToken() : '', ...(d.tracking && Object.keys(d.tracking).length ? { tracking: d.tracking } : {})
   };
   if (p.portalToken) setPortalName(p, slugFor(p));
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
@@ -761,7 +761,10 @@ const docProp = (kind, id) => S.proposals.find(q => (kind === 'proposal' ? q.id 
 // An invoice whose proposal has ended: it cannot be paid, and nobody is reminded about it. (`shut` is set by the server for someone who pays on their own link.)
 /* A card saved without paying anything (p.cardAsk = { at }: the studio asked for it). It covers what is due after today; what is already due is still paid
    by hand, so "nothing is charged today" is always true (setAutopay in src/ctx-extra.js marks those apSkip). */
-const cardParts = p => (p ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft' && !invShut(i) && !awayInv(p, i)).flatMap(i => i.schedule.filter(x => !x.paidAt && x.due && x.amount > 0).map(x => ({ inv: i, part: x }))).sort((a, b) => a.part.due.localeCompare(b.part.due)) : []);
+// Card payments switched off for one invoice (inv.noCard). It then takes no card, PayPal or Square, and a saved card is never charged for it.
+// An agreement that is paid by automatic card payments (autopayMust) wins over it.
+const invNoCard = inv => !!inv && !!inv.noCard && !inv.autopayMust;
+const cardParts = p => (p ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft' && !invShut(i) && !awayInv(p, i) && !invNoCard(i)).flatMap(i => i.schedule.filter(x => !x.paidAt && x.due && x.amount > 0).map(x => ({ inv: i, part: x }))).sort((a, b) => a.part.due.localeCompare(b.part.due)) : []);
 const cardLater = p => cardParts(p).filter(x => x.part.due > today());
 const cardAgain = p => S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && ((i.recur && i.recur.next) || i.monthly || i.recurFrom));
 const cardLink = p => { const x = cardLater(p)[0]; return x && portalUrl(p) ? portalUrl(p) + '#invoice-' + x.inv.id : ''; };
@@ -1538,7 +1541,7 @@ function tick(force) {
   for (const inv of S.invoices.slice()) {
     const r = inv.recur, p = proj(inv.projectId); if (off || !r || !r.next || r.next > td || inv.status === 'draft' || !p || p.status !== 'active' || awayInv(p, inv)) continue;
     const n = newInvoice(p, { title: r.title || inv.title, items: clone(r.items || inv.items), discount: inv.discount && !r.items ? clone(inv.discount) : null, taxRate: inv.taxRate, notes: inv.notes });
-    n.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(n).total, due: addDays(td, 7), paidAt: null, method: '' }]; n.recurFrom = inv.id; n.payLink = inv.payLink || '';
+    n.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(n).total, due: addDays(td, 7), paidAt: null, method: '' }]; n.recurFrom = inv.id; n.payLink = inv.payLink || ''; if (inv.noCard) n.noCard = true;
     sendInvoice(n); r.next = addMonths(r.next, Number(r.months) || 1); emit('invoice.sent', p, { invoice: n.number, total: invTotals(n).total });
     const tpl = S.emailTpls.find(t => t.key === 'invoice'), x = { 'invoice.number': n.number, 'payment.amount': money(invTotals(n).total), 'payment.due': fmtD(n.schedule[0].due) }; Object.assign(x, fileFields({ kind: 'invoice', id: n.id }, fill('{{portal.link}}', p)));
     if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, ask: true, why: 'A repeating invoice came due' });

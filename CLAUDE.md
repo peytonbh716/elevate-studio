@@ -1494,3 +1494,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **Any AI, not one.** Buttons never name an assistant until the owner has picked one (`settings.meta.ai`, `aiName`, `aiOpen`, `aiPick` in ui.js) or only one is connected.
   Each assistant has its own row under Integrations (`CN_AI` in connections.js). What an assistant does is logged under its own name (`a.app` in `mcpCall`). New words on a screen say "your AI".
   The step type is still stored as `claude`, and the tool is still `list_jobs_for_claude`, so saved workflows and connected assistants keep working.
+
+## 3.25.0
+
+- **Card off for one invoice.** `inv.noCard` (the switch under "How they can pay", `invPayBox` in views-b.js). Always ask `invNoCard(inv)` (engine.js), never the field: `autopayMust` wins over it.
+  It hides card, PayPal and Square in `payBlock`, `payable` refuses the checkout, `autopayDue` skips it, and `cardParts` leaves it out of saving a card. Copies of a repeating invoice keep it.
+  Older invoices have no such field, so they still take cards, also when they have their own link.
+- **Workflows on a lead's page.** `leadRuns` (views-a.js) shows whatever is running without opening anything. `run.stop` is the one way to stop a workflow for one person, with Undo; the Workflows page uses it too.
+- **What an outside form brings.** `formTrack` (auto.js) reads ad tracking from any shape of webhook, by name or out of a page address, into `p.tracking`; those lines are left out of the notes.
+  `formSource` turns the answer to "How did you find me" into `p.source`. The owner can name the question (`settings.formSource`; `-` means none). `meta.formIn.qs` keeps the questions only, never answers.
+- **Boards.** A card held near a board's edge scrolls it (views-a.js, for every `.kanban` and `.pboard`). "See all columns" on Instagram is `igFit`, kept on the device, not in the studio's settings.

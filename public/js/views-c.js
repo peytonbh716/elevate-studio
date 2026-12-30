@@ -87,7 +87,7 @@ ACT['wf.off2'] = d => { const w = d.id && S.workflows.find(x => x.id === d.id); 
 ACT['wf.allOff'] = () => wfOffAsk('');
 ACT['wf.stopAll'] = () => { const l = wfRunning(); if (l.length) confirmModal('Stop everything that is running?', `${l.length === 1 ? 'One workflow is' : l.length + ' workflows are'} part way through. None of the steps still to come will be sent. Which workflows are switched on does not change.`, 'wf.stopAll2', {}, 'Stop them'); };
 ACT['wf.stopAll2'] = () => { const n = wfStop(''); closeModal(); toast(n === 1 ? 'Stopped' : n + ' stopped'); commit(); };
-ACT['wf.stop1'] = d => { const r = S.runs.find(x => x.id === d.id); if (r) { r.status = 'stopped'; log(proj(r.projectId), 'workflow', `Workflow stopped by you: ${r.name}`); toast('Stopped for ' + projLabel(proj(r.projectId))); commit(); } };
+ACT['wf.stop1'] = d => ACT['run.stop'](d);
 ACT['wf.on2'] = d => { const w = S.workflows.find(x => x.id === d.id); if (w) w.active = true; closeModal(); toast('"' + (w ? w.name : 'Workflow') + '" is on'); commit(); wfHear(); };
 /* The emails Elevate can send a client by itself, each with a switch (AUTO_MAILS in engine.js). Off means the client gets nothing unless a workflow or the studio sends it. */
 function autoMailCard() {
@@ -398,7 +398,7 @@ function crewCard() {
   return `<div class="card" id="crew-card"><div class="card-head"><h2>${coach ? 'People you assign to clients' : 'Crew you assign to projects'}</h2><button class="btn sm" data-act="team.edit" data-id="" id="crew-add">Add a person</button></div>
     <p class="small muted" style="margin-bottom:8px">${coach ? 'Coaches, closers and assistants you put on a lead or client. They do not need a login for this.' : 'Second shooters, associates and editors you put on a project. They do not need a login for this.'}</p>
     ${team.length ? `<div class="list">${team.map(t => `<div class="item click" data-act="team.edit" data-id="${t.id}"><div class="grow"><b>${esc(t.name)}</b><div class="small muted">${esc(t.role)}${t.email ? ' · ' + esc(t.email) : ''}${t.phone ? ' · ' + esc(t.phone) : ''}</div></div><span class="btn sm ghost">Edit</span></div>`).join('')}</div>` : '<p class="small muted">Nobody yet.</p>'}
-    <p class="small muted" style="margin-top:8px">Put someone on a ${coach ? 'lead or client' : 'project'} from its page, under "Show team and workflows".${HOSTED ? '' : ' Separate logins for team members need the hosted version.'}</p></div>`;
+    <p class="small muted" style="margin-top:8px">Put someone on a ${coach ? 'lead or client' : 'project'} from its page: press "Show team".${HOSTED ? '' : ' Separate logins for team members need the hosted version.'}</p></div>`;
 }
 const SET_TABS = [['studio', 'Business'], ['payments', 'Payments'], ['email', 'Email and notifications'], ['calendar', 'Calendar'], ['team', 'Team'], ['security', 'Security'], ['data', 'Data']];
 ACT['set.tab'] = d => { V.set = d.s; render(); };
