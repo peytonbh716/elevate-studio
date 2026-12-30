@@ -351,12 +351,36 @@ function formLines(j) {
   if (!pairs.some(x => /mail|phone/i.test(x[0]) || /@/.test(x[1]))) flat(j, 0, '');
   return pairs.map(x => x[0] + ': ' + x[1]).join('\n');
 }
+/* Which ad someone came from, out of a form the studio already had. The names are written many ways (utm_source, utmSource, "UTM Source",
+   field:utm_source), and some tools only send the address of the page with everything in it. Same names as our own forms keep (CF_TRACKING). */
+const trackKey = k => { k = String(k || '').trim().replace(/^(?:field|fields|form_fields|form|data)[:._\-\[]+/i, '').replace(/[\[\]]/g, '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s.\-]+/g, '_'); const u = /^utm_?(source|medium|campaign|content|term)(?:_[0-9a-f]{4,8})?$/.exec(k); return u ? 'utm_' + u[1] : /^(fbclid|gclid|msclkid|ttclid|page_url|referrer)$/.test(k) ? k : ''; };
+function formTrack(j, text) {
+  const out = {}, urls = [], put = (k, v) => { if ((k = trackKey(k)) && !out[k] && v != null && typeof v !== 'object' && String(v).trim() && !/^(null|undefined|none|\{\{.*\}\})$/i.test(String(v).trim())) out[k] = String(v).trim().slice(0, 500); };
+  const walk = (o, d) => { if (!o || d > 6) return; if (typeof o === 'string') { if (/^https?:\/\/\S+\?\S+$/.test(o)) urls.push(o); return; } if (typeof o !== 'object') return; if (Array.isArray(o)) return o.slice(0, 80).forEach(x => walk(x, d + 1));
+    const l = ['label', 'question', 'title', 'fieldLabel', 'field_label', 'fieldName', 'name', 'key'].find(q => typeof o[q] === 'string' && trackKey(o[q])); if (l) put(o[l], ['value', 'answer', 'fieldValue', 'text'].map(q => o[q]).find(x => x != null)); Object.keys(o).slice(0, 80).forEach(k => { put(k, o[k]); walk(o[k], d + 1); }); };
+  walk(j, 0); String(text || '').split('\n').forEach(l => { const x = /^\s*([\w :.\-]{3,40}?)\s*:\s*(\S.*)$/.exec(l); if (x) put(x[1], x[2]); });
+  urls.forEach(u => { try { new URLSearchParams(u.slice(u.indexOf('?') + 1).replace(/#.*$/, '')).forEach((v, k) => { if (/^(utm|.*clid$)/i.test(k)) put(k, v); }); } catch (e) { /* not a real address */ } }); return out;
+}
+// The questions in "Question: answer" lines, without the ad tracking.
+const formQs = text => [...new Set(String(text || '').split('\n').map(l => (/^([^:]{2,160}): \S/.exec(l) || [])[1]).filter(q => q && !trackKey(q)))].slice(0, 40);
+/* What they said about how they found the studio. The owner can name the question (settings.formSource, '-' for none); otherwise it is known by its words.
+   A name already on the studio's list keeps the studio's spelling. A long story is not a source: it stays in the notes. */
+const FOUND_Q = /\b(how|where)\b.{0,24}\b(find|found|hear|heard|discover\w*|come across|came across|know about)\b|\b(heard|found) (about )?(us|me)\b|^(lead |referral )?source$|^referred by\b/i;
+function formSource(text) {
+  const own = S.settings.formSource || '', eq = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); if (own === '-') return '';
+  const lines = String(text || '').split('\n').map(l => l.replace(/\*/g, '').trim()), hit = q => { q = q.replace(/[\s:?]+$/, ''); return own ? eq(q, own.replace(/[\s:?]+$/, '')) : FOUND_Q.test(q) && !/\b(venue|each other|partner|planner|dress|location)\b/i.test(q); }; let v = '';
+  for (let i = 0; i < lines.length && !v; i++) { const x = /^([^:?]{3,160})(?:\?\s*:?|:)\s*(.*)$/.exec(lines[i]); if (!x || !hit(x[1])) continue; v = x[2]; if (!v) { const n = lines.slice(i + 1).find(Boolean) || ''; if (!/^[^:?]{3,160}[:?]/.test(n)) v = n; } }
+  v = v.replace(/\s+/g, ' ').trim(); if (!v || /^https?:/i.test(v)) return ''; return S.settings.sources.find(s => eq(s, v)) || (v.length <= 60 ? v : '');
+}
 /* Makes the lead, or adds the email to the lead that person already has. Returns { id, was } or { error }. */
 function leadFromEmail(m, via, from) {
   const d = readInquiry(m), mid = String(m.mid || '').slice(0, 300); if (mid && S.messages.some(x => x.mid === mid)) return { error: 'This email is already here.' };
   if (!d.email && !d.name && !d.phone) { return { error: 'No name, email or phone number was found in it.' }; }
   const c = d.email && S.contacts.find(x => String(x.email || '').toLowerCase() === d.email), old = c && S.projects.filter(x => x.contactId === c.id && x.status === 'active').pop();
-  const p = old || createLead({ name: d.name || d.email || d.phone, email: d.email, phone: d.phone, partnerName: d.partnerName, eventDate: d.eventDate, venue: d.venue, source: from || 'Email', notes: '' }, { via: via || 'a forwarded email' });
+  // `from` is set for a form on the studio's own website: it can carry the ad they came from and how they found the studio.
+  const track = from ? formTrack(m.raw, d.message) : {}, said = from ? formSource(d.message) : ''; if (from) d.message = d.message.split('\n').filter(l => { const x = /^\s*([\w :.\-]{3,40}?)\s*:\s*\S/.exec(l); return !(x && trackKey(x[1]) && track[trackKey(x[1])]); }).join('\n');
+  const p = old || createLead({ name: d.name || d.email || d.phone, email: d.email, phone: d.phone, partnerName: d.partnerName, eventDate: d.eventDate, venue: d.venue, source: said || from || 'Email', notes: '', tracking: track }, { via: via || 'a forwarded email' });
+  if (old && Object.keys(track).length) old.tracking = Object.assign({}, old.tracking || {}, track); if (old && said && (!old.source || ['Website', 'Website form', 'Booking page', 'Other'].includes(old.source))) old.source = said;
   S.messages.push({ id: uid('m'), projectId: p.id, dir: 'in', to: S.settings.studio.email, from: d.email, subject: (d.subject || '(no subject)').slice(0, 300), body: d.message || '(This email had no text.)', ts: nowISO(), status: 'received', read: false, via: 'email', mid });
   if (!old) { p.notes = d.message.slice(0, 2000); autoLog(p, from ? 'Made a lead from your website form' : 'Made a lead from an email', from ? 'Your form is connected to Elevate' : 'You forwarded it to Elevate'); } log(p, 'email', from ? 'Website form answers added' : 'Inquiry email added'); return { id: p.id, was: !!old };
 }
