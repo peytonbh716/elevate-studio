@@ -7,6 +7,22 @@ function projectByToken(token) { return token && S.projects.find(p => p.portalTo
 /* Someone else who pays (a parent, a relative) has a link of their own. It reaches their payment agreement and the project's
    invoices, and nothing else about the couple: no contract, messages, questionnaires, files, timeline or galleries. */
 function payerByToken(token) { const t = str(token, 200); if (t.length < 24) return null; for (const p of S.projects) { if (p.status !== 'active') continue; const py = (p.payers || []).find(x => x.token && x.token === t); if (py) return { p, py }; } return null; }
+/* Someone the studio gave access to (p.guests): a planner, a parent. Their own link shows what is ticked and nothing else. Every rule about them is here:
+   guestSlice (what they see), fileReach (the shared files), payable and portalOp (an invoice, if they see invoices). Anything not named is refused. */
+function guestByToken(token) { const t = str(token, 200); if (t.length < 24) return null; for (const p of S.projects) { if (p.status !== 'active') continue; const g = (p.guests || []).find(x => x.token && x.token === t); if (g) return { p, g }; } return null; }
+const guestPays = token => { const x = guestByToken(token); return x && guestSees(x.g, 'money') ? { p: x.p, py: x.g } : null; };
+function guestSlice(x, cfg) {
+  const { p, g } = x, out = {}, plan = guestSees(g, 'plan'), money = guestSees(g, 'money'); KEYS.forEach(k => out[k] = []); const s = publicSettings(cfg, []);
+  out.settings = Object.assign(s, { payerView: g.name, payerId: g.id, guest: { sees: ['plan', 'money'].filter(k => guestSees(g, k)), seen: !!g.seenAt }, hosts: [], availability: Object.assign({}, s.availability, { portalBook: false, own: [], external: [], blocks: [] }) });
+  s.studio.portal = Object.assign({}, s.studio.portal, { about: null, links: [], note: '' }); s.payments = money ? Object.assign({}, s.payments, { tips: false, tip: null }) : { link: '', wise: '', bank: '', stripe: false, paypal: false, square: false, test: false };
+  out.contacts = [{ id: 'guest', name: g.name, partnerName: '', email: g.email, phone: '', tags: [], notes: '' }];
+  out.projects = [{ id: p.id, contactId: 'guest', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: plan ? p.venue : '', city: plan ? p.city : '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: g.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on),
+    place: plan ? placeOf(p) : null, timeline: plan ? (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })) : [], deliverables: [] }];
+  out.invoices = money ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)) : [];
+  return out;
+}
+// Whose shared files a link may open: the client's own link, and someone who may see the schedule and files.
+function fileReach(token) { const x = guestByToken(token), p = projectByToken(token) || (x && guestSees(x.g, 'plan') ? x.p : null); return p ? { id: p.id, given: p.given || [] } : null; }
 // The password on a client's page, if the studio set one. Someone else who pays has a link of their own and is never asked for it.
 const portalPwOf = token => { const p = projectByToken(token); return p ? str(p.portalPw, 60) : ''; };
 const portalFront = () => { const s = publicSettings({}); return { studio: Object.assign({}, s.studio, { portal: { style: (s.studio.portal || {}).style || {} } }), custom: s.custom }; };
@@ -65,7 +81,7 @@ function busyDays() { return S.settings.availability.blockEventDays && DAYS_KEPT
 
 /* The slice of studio data one client may see: their own project and nothing else. */
 function portalSlice(token, cfg) {
-  const p = projectByToken(token); if (!p) { const x = payerByToken(token); return x ? payerSlice(x, cfg) : null; }
+  const p = projectByToken(token); if (!p) { const x = payerByToken(token); if (x) return payerSlice(x, cfg); const y = guestByToken(token); return y ? guestSlice(y, cfg) : null; }
   const c = contactOf(p), pid = p.id, out = {}; KEYS.forEach(k => out[k] = []);
   const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft' && x.status !== 'closed');
   const pk = new Set(proposals.flatMap(x => x.packageIds).concat(p.packageId || [])), ad = new Set(proposals.flatMap(x => x.addonIds));
@@ -313,6 +329,8 @@ const PROP_OVER = pr => `This proposal ended ${endSay(pr)}. Send a message to as
 function portalOp(token, op, meta, cfg) {
   let p = projectByToken(token), payer = null;
   // A payer's link may open and sign their own agreement and pay an invoice. Everything else on a project is the couple's.
+  // Someone given access may open their page and, if they see invoices, pay one. What they open is not the client opening it.
+  { const x = p ? null : guestByToken(token); if (x) { if (op.op === 'seen') { if (!x.g.seenAt) { x.g.seenAt = nowISO(); log(x.p, 'note', `${x.g.name} opened their page`); } return ''; } if (op.op === 'viewed') return ''; if (!guestSees(x.g, 'money') || !['payTest', 'saidPaid'].includes(op.op)) return 'That is not available on this link.'; p = x.p; payer = x.g; } }
   if (!p) { const x = payerByToken(token); if (!x) return 'This link is no longer active.'; p = x.p; payer = x.py; if (!['viewed', 'sign', 'payTest', 'saidPaid'].includes(op.op) || (payer.only && ['payTest', 'saidPaid'].includes(op.op)) || (op.op === 'viewed' && op.kind === 'proposal')) return 'That is not available on this link.'; }
   const mine = (list, id) => list.find(x => x.id === id && x.projectId === p.id && (list !== S.contracts || (payer ? x.payerId === payer.id || x.otherId === payer.id : !x.payerId)));
   if (op.op === 'viewed') {
@@ -542,7 +560,7 @@ function apiLead(d) {
 /* Payment lookups used by the card checkout. Amounts always come from here, never from the visitor. */
 const autopayHeld = p => S.invoices.some(i => i.projectId === p.id && i.autopayMust && i.status !== 'draft' && i.schedule.some(x => !x.paidAt));
 function payable(token, invoiceId, partId) {
-  const x = projectByToken(token) ? null : payerByToken(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
+  const x = projectByToken(token) ? null : payerByToken(token) || guestPays(token), p = x ? x.p : projectByToken(token); if (!p || (x && x.py.only)) return null;   // someone who only signs a document has nothing to pay
   const inv = S.invoices.find(x => x.id === invoiceId && x.projectId === p.id && x.status !== 'draft'); if (!inv) return null;
   const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; if (awayInv(p, inv)) return { over: 'Payments for this booking are not made on this page. Contact the studio if you are not sure where to pay.' }; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) }; if (invNoCard(inv)) return { over: 'This invoice is not paid by card. Load the page again to see how to pay it.' };
   const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal

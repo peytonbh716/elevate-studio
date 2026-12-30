@@ -352,7 +352,7 @@ async function seeStudio(sid, base, keys, fn, near) {
    booked date; those are written down whenever the leads are saved (busydays), and only if that note is out of date are all the leads read. */
 async function seePortal(sid, base, token, fn) {
   const [rows, [v], [m]] = await qAll([["select body from docs where studio_id=$1 and (key='projects' or key like 'projects#%') and instr(body, $2)>0", [sid, token]], ["select ver from docs where studio_id=$1 and key='projects'", [sid]], ["select val from meta where key='busydays:' || $1", [sid]]]);
-  let pid = ''; for (const r of rows) { const p = JSON.parse(r.body).find(x => x && (x.portalToken === token || (x.payers || []).some(y => y && y.token === token))); if (p) { pid = String(p.id); break; } }
+  let pid = ''; for (const r of rows) { const p = JSON.parse(r.body).find(x => x && (x.portalToken === token || (x.payers || []).concat(x.guests || []).some(y => y && y.token === token))); if (p) { pid = String(p.id); break; } }
   let kept = null; try { const k = JSON.parse((m && m.val) || 'null'); if (k && Array.isArray(k.d) && Number(k.v) === Number((v && v.ver) || 0)) kept = k.d; } catch (e) { kept = null; }
   const near = { messages: pid || token }, r = await seeStudio(sid, base, SEE.portal, async api => (!kept && api.call('!!S.settings.availability.blockEventDays') ? { all: true } : (api.call('(DAYS_KEPT = a, true)', kept), { v: await fn(api) })), Object.assign({ projects: token }, near));
   return r.out.all ? seeStudio(sid, base, SEE.portal, fn, near) : Object.assign({}, r, { out: r.out.v });
@@ -2005,7 +2005,7 @@ app.post('/api/public/portal/:token/unlock', limit('punlock', 12, 6e5), wrap(asy
   if (pw) res.cookie(lockName(token), lockKey(token, pw), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 180 * 864e5, path: '/api/public/portal/' }); res.json({ ok: true });
 }));
 // Files the studio chose to share with this client. The link's own project is the only one it can reach.
-const portalProject = async req => { const r = await portal(req, (api, token) => api.call('(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))', token), true); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
+const portalProject = async req => { const r = await portal(req, (api, token) => api.call('fileReach(a)', token), true); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
 app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); const list = await filesOf(x.studio, x.project, true), mine = x.given.length ? (await filesOf(x.studio, 'guides')).filter(f => x.given.includes(f.id)) : [];   // guides a workflow gave this client
   res.json({ files: list.concat(mine).map(f => ({ id: f.id, name: f.name, size: f.size, url: f.url })) }); }));
 app.get('/api/public/portal/:token/files/:id', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); await sendFile(res, x.studio, req.params.id, x.project, x.given); }));
