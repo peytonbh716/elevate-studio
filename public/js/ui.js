@@ -322,6 +322,7 @@ function render() {
   applyLook(S.settings && S.settings.studio && S.settings.studio.look);
   if (typeof ensureStages === 'function' && S.settings && S.settings.stages && ensureStages()) save();
   if (typeof ensureTypes === 'function' && S.settings && S.settings.sessionTypes && ensureTypes()) save();
+  if (typeof ensureTitles === 'function' && ensureTitles()) save();
   if (typeof ensureFullNames === 'function' && S.settings && ensureFullNames()) save();
   if (typeof ensureKindPages === 'function' && S.settings && ensureKindPages()) save();
   const c = $('#content'); if (!c) return;

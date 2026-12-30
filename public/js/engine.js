@@ -666,10 +666,22 @@ const DOC_KIND = { extra: 'Document', amendment: 'Amendment', addendum: 'Addendu
 /* Email between the studio and somebody else who pays or signs is not the clients' business, and it holds that person's private link: whoever opens it
    can sign as them. It never shows on the clients' own page. (py: written for that person. The rest finds the ones sent before it was marked.) */
 function notTheirs(m, p) {
-  if (m.py) return true; const l = (p && p.payers) || []; if (!l.length) return false; const c = contactOf(p), low = v => String(v || '').trim().toLowerCase(), own = [c.email, c.partnerEmail].concat(c.also || []).map(low), at = low(m.dir === 'in' ? m.from : m.to), text = String(m.body || '') + String(m.html || '');
+  if (m.py) return true; const l = ((p && p.payers) || []).concat((p && p.guests) || []); if (!l.length) return false; const c = contactOf(p), low = v => String(v || '').trim().toLowerCase(), own = [c.email, c.partnerEmail].concat(c.also || []).map(low), at = low(m.dir === 'in' ? m.from : m.to), text = String(m.body || '') + String(m.html || '');
   return l.some(y => (y.token && text.includes(y.token)) || (y.email && low(y.email) === at && !own.includes(at)));
 }
 const payerOf = (p, id) => ((p && p.payers) || []).find(x => x.id === id) || null;
+/* People with access to a client's page (p.guests): a link of their own that shows only what is ticked (sees: plan, money). They are not payers and not
+   signers, so nothing that looks for either ever finds them. */
+const GUEST_MAX = 12, GUEST_SEES = [['plan', 'schedule and files'], ['money', 'invoices']];
+const guestOf = (p, id) => ((p && p.guests) || []).find(x => x.id === id) || null, guestSees = (g, k) => !!g && Array.isArray(g.sees) && g.sees.includes(k), guestSays = g => GUEST_SEES.filter(x => guestSees(g, x[0])).map(x => x[1]).join(', ') || 'nothing';
+const guestLink = g => (typeof PORTAL_BASE === 'string' && g && g.token ? PORTAL_BASE + '/p/' + g.token : ''), guestBits = d => ({ name: String(d.name || '').trim().slice(0, 120), email: String(d.email || '').trim().slice(0, 200), relation: String(d.relation || '').trim().slice(0, 60), sees: GUEST_SEES.map(x => x[0]).filter(k => (d.sees || []).includes(k)) });
+function addGuest(p, d) { const g = Object.assign({ id: uid('gu') }, guestBits(d), { token: typeof mkToken === 'function' ? mkToken() : '', created: nowISO() }); p.guests = (p.guests || []).concat(g); log(p, 'note', `${g.name} was given access: ${guestSays(g)}`); return g; }
+function changeGuest(p, g, d) { const was = guestSays(g); Object.assign(g, guestBits(d)); if (guestSays(g) !== was) log(p, 'note', `${g.name} now sees: ${guestSays(g)}`); return g; }
+function removeGuest(p, id) { const g = guestOf(p, id); if (!g) return; p.guests = p.guests.filter(x => x.id !== id); log(p, 'note', `${g.name} no longer has access. Their link stopped working.`); }
+// Written to that person only (py), so it never shows on the clients' page, and it does not count as answering the client (bulk).
+function mailGuest(p, g, v) { if (!g.email || !guestLink(g) || !['live', 'gmail'].includes(S.settings.email.mode)) return null; const m = sendEmail(p, { to: g.email, subject: v.subject, body: `${String(v.body || '').trim()}\n\n[button:Open my page](${guestLink(g)})` }, { bulk: true }); m.py = g.id; return m; }
+// Until 3.28.0 an invoice made without a package was called "Photography services", whatever the studio does.
+function ensureTitles() { let ch = false; (S.invoices || []).forEach(i => { if (i.title === 'Photography services') { i.title = 'Services'; ch = true; } }); return ch; }
 const changesOf = c => S.contracts.filter(x => x.parentId === c.id);
 function newAmendment(parent, kind, opt = {}) {
   const p = proj(parent.projectId), add = kind === 'addendum', n = changesOf(parent).filter(x => x.kind === (add ? 'addendum' : 'amendment')).length + 1, when = parent.clientSig ? fmtD(String(parent.clientSig.ts).slice(0, 10)) : 'an earlier date', who = (signersOf(parent) || [{ name: contactOf(p).name || 'Client' }]).map(g => g.name);
@@ -1505,6 +1517,7 @@ function tick(force) {
   let changed = false; const td = today();
   if (ensureStages()) changed = true;
   if (ensureTypes()) changed = true;
+  if (ensureTitles()) changed = true;
   if (S.projects.some(p => p.status === 'active' && p.portalToken && !p.slugs)) { S.projects.forEach(p => { if (p.status === 'active' && p.portalToken && !p.slugs) setPortalName(p, slugFor(p), true); }); changed = true; }   // everyone's link gets their names; the plain one keeps working
   if (!(S.settings.mails || {}).v) { mailCfg(); changed = true; }
   if (schedFlows()) changed = true;
