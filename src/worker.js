@@ -41,7 +41,7 @@ async function nwsDay(w) {
 // Bring a project's time zone and forecast up to date when they are due. Never throws: a page still opens when the weather service is down.
 async function wxRefresh(sid, base, who) {
   try {
-    const w = (await withStudio(sid, base, api => api.call('wxWanted(a)', who))).out; if (!w) return false;
+    const w = (await seeStudio(sid, base, SEE.lead, api => api.call('wxWanted(a)', who), { projects: String(who.t || who.id || '') })).out; if (!w) return false;
     const f = await nwsDay(w).catch(e => { console.error('forecast', e.message); return { tz: '', day: null }; });
     await withStudio(sid, base, api => api.call('wxSave(a)', { id: w.id, want: w, tz: f.tz, day: f.day })); return true;
   } catch (e) { console.error('forecast', e.message); return false; }
@@ -324,16 +324,77 @@ async function withStudio(studioId, base, fn, incoming, opts) {
 /* A quick look at a studio for a public page: only the lists named, in one trip to the database, with nothing saved and no queue.
    `by` is 'id' or 'slug'. Returns null when the studio has nothing saved yet (the caller then goes the long way, withStudio).
    Only for work that reads: whatever fn changes is thrown away. */
-async function peekStudio(by, val, base, keys, fn) {
+async function peekStudio(by, val, base, keys, fn, near) {   // near: { list: a piece of text }. Of that list only the rows holding the text are read, so one client's page does not fetch everybody's
+  const nk = Object.keys(near || {}), body = nk.length ? `case ${nk.map((k, i) => `when (key='${k}' or key like '${k}#%') and instr(body, $${i + 2})=0 then '[]'`).join(' ')} else body end as body` : 'body';
   const own = by === 'slug' ? '(select id from studios where slug=$1)' : '$1', want = keys.filter(k => KEYS.includes(k));
-  const ask = () => qAll([[`select id, slug, name from studios where ${by === 'slug' ? 'slug' : 'id'}=$1`, [val]], [`select key, body, ver from docs where studio_id=${own} and (${want.map(k => `key='${k}' or key like '${k}#%'`).join(' or ')})`, [val]], [`select key, val from secrets where studio_id=${own}`, [val]]]);
+  const ask = () => qAll([[`select id, slug, name from studios where ${by === 'slug' ? 'slug' : 'id'}=$1`, [val]], [`select key, ${body}, ver from docs where studio_id=${own} and (${want.map(k => `key='${k}' or key like '${k}#%'`).join(' or ')})`, [val].concat(nk.map(k => near[k]))], [`select key, val from secrets where studio_id=${own}`, [val]]]);
   let got; const up = init(); try { got = await ask(); await up; } catch (e) { await init(); got = await ask(); }   // the very first request of a new install: the tables are being made
   const [[studio], docRows, secretRows] = got; if (!studio) throw new HttpError(404, 'Studio not found.');
-  const { text } = readDocs(docRows); if (text.settings === undefined) return null;
+  const { text, vers } = readDocs(docRows); if (text.settings === undefined) return null;
   const cfg = await studioCfg(studio.id, secretRows), { eng, zone } = makeCtx(studio, base, cfg.email);
   const tz = /"tz":"([A-Za-z0-9_+\/-]+)"/.exec(text.settings); if (tz && validZone(tz[1])) zone.tz = tz[1];
   eng.load('{' + Object.keys(text).map(k => JSON.stringify(k) + ':' + text[k]).join(',') + '}', cfg.email);
-  return { out: await fn({ cfg, studio, zone, call: (expr, args) => eng.run(expr, args) }), cfg, studio };
+  return { out: await fn({ cfg, studio, zone, call: (expr, args) => eng.run(expr, args) }), cfg, studio, vers };
+}
+/* The same quick look for every page a client or a visitor opens. Reading the whole studio (withStudio) takes seconds once there are many leads and
+   messages, and waits its turn behind everything else that studio is doing. A refusal (a wrong password, a dead link) is passed on as it is;
+   anything else that goes wrong is tried again the long way. The lists each page needs are in SEE: add to them when a page starts reading more. */
+const SEE = {
+  look: ['settings'], site: ['settings', 'forms', 'packages'], guide: ['settings', 'forms', 'packages', 'addons', 'planTpls'], agreement: ['settings', 'agreements'], orders: ['settings', 'orders'],
+  lead: ['settings', 'projects', 'contacts'], doc: ['settings', 'projects', 'contacts', 'proposals', 'contracts', 'forms', 'packages', 'addons', 'planTpls'],
+  portal: ['settings', 'projects', 'contacts', 'proposals', 'contracts', 'invoices', 'formSends', 'forms', 'packages', 'addons', 'planTpls', 'messages', 'appts']
+};
+async function seeStudio(sid, base, keys, fn, near) {
+  let r = null; try { r = await peekStudio('id', sid, base, keys, fn, near); } catch (e) { if (e instanceof HttpError) throw e; console.error('quick look', e.message); }
+  return r || withStudio(sid, base, fn);
+}
+/* One client's page: their own lead and their own messages, not the whole studio's. When the studio keeps event days free, the page also needs every
+   booked date; those are written down whenever the leads are saved (busydays), and only if that note is out of date are all the leads read. */
+async function seePortal(sid, base, token, fn) {
+  const [rows, [v], [m]] = await qAll([["select body from docs where studio_id=$1 and (key='projects' or key like 'projects#%') and instr(body, $2)>0", [sid, token]], ["select ver from docs where studio_id=$1 and key='projects'", [sid]], ["select val from meta where key='busydays:' || $1", [sid]]]);
+  let pid = ''; for (const r of rows) { const p = JSON.parse(r.body).find(x => x && (x.portalToken === token || (x.payers || []).some(y => y && y.token === token))); if (p) { pid = String(p.id); break; } }
+  let kept = null; try { const k = JSON.parse((m && m.val) || 'null'); if (k && Array.isArray(k.d) && Number(k.v) === Number((v && v.ver) || 0)) kept = k.d; } catch (e) { kept = null; }
+  const near = { messages: pid || token }, r = await seeStudio(sid, base, SEE.portal, async api => (!kept && api.call('!!S.settings.availability.blockEventDays') ? { all: true } : (api.call('(DAYS_KEPT = a, true)', kept), { v: await fn(api) })), Object.assign({ projects: token }, near));
+  return r.out.all ? seeStudio(sid, base, SEE.portal, fn, near) : Object.assign({}, r, { out: r.out.v });
+}
+/* What a published website is drawn from. Kept in memory with the versions of the lists it came from, so the next visitor costs one tiny question:
+   has anything changed? A change the owner publishes therefore shows on the very next visit. The working copy is never kept. */
+const siteKept = new Map();
+async function siteLook(sid, base, draft, which) {
+  const read = () => seeStudio(sid, base, SEE.site, api => api.call('siteData(a.d, a.w)', { d: !!draft, w: which || '' })); if (draft) return (await read()).out;
+  const k = sid + '|' + base + '|' + (which || ''), had = siteKept.get(k), mark = v => ['settings', 'forms', 'packages'].map(x => x + ':' + (v[x] || 0)).join(), told = j => { const st = als.getStore(); if (st) st.print = sha(j); return JSON.parse(j); };
+  if (had) { const v = {}; let slug = ''; (await q("select key as k, ver as v from docs where studio_id=$1 and key in ('settings','forms','packages') union all select 'slug', slug from studios where id=$1", [sid])).forEach(r => { if (r.k === 'slug') slug = r.v; else v[r.k] = r.v; }); if (had.v === mark(v) + slug) return told(had.j); }
+  const r = await read(), j = JSON.stringify(r.out); if (r.vers) { if (siteKept.size > 60) siteKept.clear(); siteKept.set(k, { v: mark(r.vers) + r.studio.slug, j }); } return told(j);
+}
+/* Finished website pages and pictures, kept at Cloudflare's edge for a studio's own domain. The database can be on another continent, and a page needs it
+   several times, so a visitor should not have to wait for it at all. A kept page is sent at once and looked over again behind the scenes. When the
+   studio saves something its website shows, a new mark (`print`) is put beside the pages, and a page with an older mark is not used.
+   Only what a website shows is ever kept: never the CRM, a portal, a form, a gallery or anything with a cookie. */
+const edgeCache = () => (typeof caches !== 'undefined' && caches.default) || null, edgeKey = (host, path) => new Request(`https://${host}/__kept/${VERSION}${path}`), markKey = host => edgeKey(host, '/__mark');
+const edgeText = (t, extra) => new Response(t, { headers: Object.assign({ 'Cache-Control': 'public, max-age=2592000' }, extra) });
+const NOT_SITE = /^\/(api|app|login|crew|healthz|js|css|help|data|vendor|lightroom|doc-designs|gallery-designs|site-demo|embed\.js|sw\.js|connect|connected|join|authorize|oauth|\.well-known|mcp|g|p|f|q|d|a|v|book|blog|job|call|cal|share|s|subscribe|unsubscribe|icon[\w.-]*)(\/|$)/;
+async function edgeServe(request, ctx, path, handle) {
+  const cache = edgeCache(), host = String(request.headers.get('host') || new URL(request.url).host).toLowerCase(), later = p => { const x = p.catch(e => console.error('edge', e.message)); if (ctx && ctx.waitUntil) ctx.waitUntil(x); return x; };
+  if (!cache || request.method !== 'GET' || /^(localhost|127\.0\.0\.1)(:|$)|workers\.dev$/.test(host)) return handle(request, {});
+  if (/^\/api\/public\/asset\/[\w.-]+$/.test(path)) {   // a picture never changes under the same address
+    const had = await cache.match(edgeKey(host, path)); if (had) return had; const r = await handle(request, {});
+    if (r.status === 200 && /immutable/.test(r.headers.get('cache-control') || '') && !r.headers.has('set-cookie')) { const c = r.clone(); later(cache.put(edgeKey(host, path), c)); } return r;
+  }
+  if (NOT_SITE.test(path)) return handle(request, {});
+  const key = edgeKey(host, path), draw = async req => {
+    const store = {}, r = await handle(req, store), keep = r.status === 200 && r.headers.get('x-site-page') === '1' && store.print && !r.headers.has('set-cookie');
+    if (!keep) { later(cache.delete(key)); return r; }
+    const h = new Headers(r.headers); h.delete('x-site-page'); const text = await r.text(), kept = new Headers(h); kept.set('x-kept-cc', h.get('cache-control') || ''); kept.set('x-kept-print', store.print); kept.set('x-kept-at', String(Date.now())); kept.set('cache-control', 'public, max-age=2592000');
+    later(Promise.all([cache.put(key, new Response(text, { headers: kept })), cache.put(markKey(host), edgeText(store.print))])); return new Response(text, { headers: h });
+  };
+  const [had, mark] = await Promise.all([cache.match(key), cache.match(markKey(host))]); if (!had || (mark && (await mark.text()) !== had.headers.get('x-kept-print'))) return draw(request);
+  if (Date.now() - Number(had.headers.get('x-kept-at')) > 20000) later(draw(new Request(request.url, { headers: { host, 'cf-connecting-ip': request.headers.get('cf-connecting-ip') || '0.0.0.0' } })));
+  const h = new Headers(had.headers); h.set('cache-control', h.get('x-kept-cc') || 'public, max-age=120'); ['x-kept-cc', 'x-kept-print', 'x-kept-at', 'age', 'expires', 'cf-cache-status'].forEach(x => h.delete(x)); return new Response(had.body, { headers: h });
+}
+// After a save: the new mark for each of the studio's own domains. Nothing is drawn here, so saving stays quick.
+async function edgeMark(studioId, print) {
+  const cache = edgeCache(); if (!cache) return; const look = {};
+  for (const r of await q('select host, site from site_domains where studio_id=$1', [studioId])) { const w = r.site || ''; if (!(w in look)) look[w] = sha(JSON.stringify(print(w))); await Promise.all([r.host, 'www.' + r.host].map(h => cache.put(markKey(h), edgeText(look[w])))); }
 }
 /* Where a lead's event is, for the workflow checks about distance. Both tables ship with Elevate, so no map service is asked.
    A place that is not in them comes back as unknown, and the check then says no. */
@@ -384,6 +445,7 @@ async function runStudio(studioId, base, fn, incoming, opts) {
      read from, so that page can skip the leads, which are by far the biggest list. A version that does not match is ignored and the leads are read. */
   const lead = changes.find(c => c.k === 'projects'), days = lead || changes.some(c => c.k === 'settings') ? JSON.stringify({ v: vers.projects || 0, d: api.call('eventDays()') }) : '';
   await commitDocs(studioId, changes, days ? [VARS.DB.prepare('insert into meta(key, val) values(?1,?2) on conflict (key) do update set val = excluded.val').bind('busydays:' + studioId, days)] : null);
+  if (changes.some(c => SEE.site.includes(c.k))) bg(edgeMark(studioId, w => api.call('siteData(a.d, a.w)', { d: false, w })));
   const alerts = cfg.email || cfg.push ? api.call('ownerAlerts()') : [];
   // The owner chooses how alerts reach them: by email, on their devices, or both (Settings, Notifications). With email switched
   // off, only an alert addressed to one teammate (a lead given to them, say) is still emailed, because that is their only copy.
@@ -1119,7 +1181,7 @@ app.post('/api/signup', sameSite, limit('signup', 8, 36e5), wrap(async (req, res
   await seedStudio(studio.id, baseUrl(req), { name, owner, email, tz }, false);   // starts empty; sample data can be loaded from the Home screen
   await signedIn(req, res, userId); res.json({ ok: true });
 }));
-async function seedStudio(id, base, who, samples) { await withStudio(id, base, api => api.call("(S = baseState(), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)", { who, samples })); }
+async function seedStudio(id, base, who, samples) { await withStudio(id, base, api => api.call("(S = baseState(), stdUnlock('Pipeline'), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)", { who, samples })); }
 /* ---------- signing in ----------
    Wrong passwords are counted in the database, so the limit holds however many copies of the server Cloudflare is running:
    8 tries for one email from one address, 40 for one email from anywhere, 60 from one address, each per 15 minutes. */
@@ -1752,7 +1814,7 @@ app.post('/api/list/test', auth, staff, sameSite, limit('testmail', 20, 36e5), w
 }));
 /* ---------- the email list's sign-up page and the unsubscribe link ---------- */
 app.get('/subscribe/:slug', page('subscribe.html')); app.get('/unsubscribe/:token', page('subscribe.html'));
-app.get('/api/public/subscribe/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => { const s = await studioBySlug(req.params.slug), r = await withStudio(s.id, baseUrl(req), api => api.call('lookInfo()')).catch(() => null); res.json({ studio: s.name, look: (r && r.out) || null }); }));
+app.get('/api/public/subscribe/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => { const s = await studioBySlug(req.params.slug), r = await seeStudio(s.id, baseUrl(req), SEE.look, api => api.call('lookInfo()')).catch(() => null); res.json({ studio: s.name, look: (r && r.out) || null }); }));
 app.post('/api/public/subscribe/:slug', limit('subscribe', 20, 36e5), wrap(async (req, res) => {
   const s = await studioBySlug(req.params.slug), b = req.body || {}; if (b.website) return res.json({ ok: true });   // a box people cannot see; only a robot fills it
   const r = await withStudio(s.id, baseUrl(req), api => api.call('subscribeOp(a)', { email: b.email, name: b.name, source: 'Sign-up form' })); if (r.out.error) throw new HttpError(400, r.out.error); res.json({ ok: true });
@@ -1763,7 +1825,7 @@ app.post('/api/public/unsubscribe/:token', limit('subscribe', 60, 36e5), wrap(as
 /* ---------- agreements with contractors (associates, second shooters, editors) ---------- */
 // The page a contractor signs on. It has no login; its link opens that one agreement and nothing else.
 app.get('/a/:token', page('agreement.html'));
-app.get('/api/public/agreement/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''); if (!tokenOk(tok)) throw new HttpError(404, 'This link is not valid.'); const r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('agreementSlice(a)', tok)).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
+app.get('/api/public/agreement/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''); if (!tokenOk(tok)) throw new HttpError(404, 'This link is not valid.'); const r = await seeStudio(studioOfToken(tok), baseUrl(req), SEE.agreement, api => api.call('agreementSlice(a)', tok)).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
 app.post('/api/public/agreement/:token/sign', limit('asign', 12, 36e5), wrap(async (req, res) => {
   const tok = String(req.params.token || ''), b = req.body || {}; if (!tokenOk(tok)) throw new HttpError(404, 'This link is not valid.');
   const r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('agreementSign(a)', { t: tok, name: b.name, mode: b.mode, strokes: b.strokes, agree: b.agree === true, ip: req.ip, agent: req.get('user-agent') })).catch(() => null);
@@ -1780,7 +1842,7 @@ app.post('/api/agreements/:id/send', auth, staff, sameSite, limit('agsend', 40, 
 
 /* ---------- the vendor page ---------- */
 app.get('/v/:token', page('vendor.html'));
-app.get('/api/public/vendor/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''); await wxRefresh(studioOfToken(tok), baseUrl(req), { t: tok }); const r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('vendorSlice(a)', tok)).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
+app.get('/api/public/vendor/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''); await wxRefresh(studioOfToken(tok), baseUrl(req), { t: tok }); const r = await seeStudio(studioOfToken(tok), baseUrl(req), SEE.lead, api => api.call('vendorSlice(a)', tok), { projects: tok }).catch(() => null); if (!r || !r.out) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
 app.post('/api/public/vendor/:token/note', limit('vnote', 30, 36e5), wrap(async (req, res) => {
   const tok = String(req.params.token || ''), b = req.body || {}, r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('vendorNote(a)', { t: tok, name: b.name, text: b.text })).catch(() => null);
   if (!r) throw new HttpError(404, 'This link is not valid.'); if (r.out.error) throw new HttpError(400, r.out.error); res.json({ ok: true });
@@ -1923,26 +1985,27 @@ const tokenOk = t => /^s[a-f0-9]{14}\.[A-Za-z0-9_-]{20,}$/.test(String(t || ''))
 const lockName = t => 'pl_' + sha(t).slice(0, 16), lockKey = (t, pw) => sha('portal|' + t + '|' + pw).slice(0, 48);
 const sameText = (a, b) => { const x = Buffer.from(sha(String(a))), y = Buffer.from(sha(String(b))); return crypto.timingSafeEqual(x, y); };
 function lockCheck(req, token, pw) { if (pw && !sameText(cookies(req)[lockName(token)] || '', lockKey(token, pw))) throw new HttpError(401, 'Enter the password for this page.'); }
-async function portalOpenTo(req, token) { const pw = (await withStudio(studioOfToken(token), baseUrl(req), api => api.call('portalPwOf(a)', token))).out; lockCheck(req, token, pw); }
-async function portal(req, fn) {
+async function portalOpenTo(req, token) { const pw = (await seeStudio(studioOfToken(token), baseUrl(req), SEE.lead, api => api.call('portalPwOf(a)', token), { projects: token })).out; lockCheck(req, token, pw); }
+// `see`: this visit only looks, so nothing is saved and the quick look is enough. Anything a client does (sign, pay, answer) goes the long way.
+async function portal(req, fn, see) {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
   const base = baseUrl(req);
-  const r = await withStudio(studioOfToken(token), base, api => { lockCheck(req, token, api.call('portalPwOf(a)', token)); const out = fn ? fn(api, token) : null; return { out, slice: api.call('portalSlice(a.t, a.c)', { t: token, c: pubCfg(api.cfg) }) }; }).catch(e => { if (e.status === 404) throw new HttpError(404, 'This link is not valid.'); throw e; });
+  const r = await (see ? (s, b, f) => seePortal(s, b, token, f) : withStudio)(studioOfToken(token), base, api => { lockCheck(req, token, api.call('portalPwOf(a)', token)); const out = fn ? fn(api, token) : null; return { out, slice: api.call('portalSlice(a.t, a.c)', { t: token, c: pubCfg(api.cfg) }) }; }).catch(e => { if (e.status === 404) throw new HttpError(404, 'This link is not valid.'); throw e; });
   if (!r.out.slice) throw new HttpError(404, 'This link is no longer active. Ask the studio for a new one.');
   return r;
 }
 app.get('/api/public/portal/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
-  try { const r = await portal(req); res.json({ state: r.out.slice }); }
-  catch (e) { if (e.status !== 401) throw e; const s = (await withStudio(studioOfToken(req.params.token), baseUrl(req), api => api.call('portalFront()'))).out; res.status(401).json({ error: e.message, locked: true, front: s }); }   // the studio's name and colors, and nothing about the client
+  try { const r = await portal(req, null, true); res.json({ state: r.out.slice }); }
+  catch (e) { if (e.status !== 401) throw e; const s = (await seeStudio(studioOfToken(req.params.token), baseUrl(req), SEE.look, api => api.call('portalFront()'))).out; res.status(401).json({ error: e.message, locked: true, front: s }); }   // the studio's name and colors, and nothing about the client
 }));
 app.post('/api/public/portal/:token/unlock', limit('punlock', 12, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
-  const pw = (await withStudio(studioOfToken(token), baseUrl(req), api => api.call('portalPwOf(a)', token))).out;
+  const pw = (await seeStudio(studioOfToken(token), baseUrl(req), SEE.lead, api => api.call('portalPwOf(a)', token), { projects: token })).out;
   if (pw && !sameText(String((req.body || {}).password || '').trim().toLowerCase(), pw.toLowerCase())) throw new HttpError(401, 'That password is not right. Check the email from your studio.');
   if (pw) res.cookie(lockName(token), lockKey(token, pw), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 180 * 864e5, path: '/api/public/portal/' }); res.json({ ok: true });
 }));
 // Files the studio chose to share with this client. The link's own project is the only one it can reach.
-const portalProject = async req => { const r = await portal(req, (api, token) => api.call('(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))', token)); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
+const portalProject = async req => { const r = await portal(req, (api, token) => api.call('(p => p ? { id: p.id, given: p.given || [] } : null)(projectByToken(a))', token), true); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
 app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); const list = await filesOf(x.studio, x.project, true), mine = x.given.length ? (await filesOf(x.studio, 'guides')).filter(f => x.given.includes(f.id)) : [];   // guides a workflow gave this client
   res.json({ files: list.concat(mine).map(f => ({ id: f.id, name: f.name, size: f.size, url: f.url })) }); }));
 app.get('/api/public/portal/:token/files/:id', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); await sendFile(res, x.studio, req.params.id, x.project, x.given); }));
@@ -1964,12 +2027,12 @@ app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (re
   res.json({ state: r.out.slice, error: r.out.out || '' });
 }));
 app.get('/api/public/portal/:token/page/:kind/:id', limit('pget', 240, 6e4), wrap(async (req, res) => {
-  const t = req.params.token; if (!tokenOk(t)) throw new HttpError(404, 'This link is not valid.'); await portalOpenTo(req, t); const x = (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPageFor(a)', { t, kind: String(req.params.kind), id: String(req.params.id) }))).out; if (!x) throw new HttpError(404, 'Not found.');
+  const t = req.params.token; if (!tokenOk(t)) throw new HttpError(404, 'This link is not valid.'); await portalOpenTo(req, t); const x = (await seeStudio(studioOfToken(t), baseUrl(req), SEE.doc, api => api.call('docPageFor(a)', { t, kind: String(req.params.kind), id: String(req.params.id) }), { projects: t })).out; if (!x) throw new HttpError(404, 'Not found.');
   res.json({ html: siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, baseUrl(req) + '/', { page: String(req.query.p || '').slice(0, 80), base: '#', sub: 'page-', doc: Object.assign(x.ctx, { live: true }), docTitle: x.title }) });
 }));
 // A pricing guide or brochure the studio shares by link. Read only, no login, nothing about any client.
 const docOpen = wrap(async (req, res) => {
-  const t = req.params.token, x = tokenOk(t) ? (await withStudio(studioOfToken(t), baseUrl(req), api => api.call('docPublic(a)', t)).catch(() => ({}))).out : null; if (!x) return res.status(404).type('html').send(NOT_FOUND);
+  const t = req.params.token, x = tokenOk(t) ? (await seeStudio(studioOfToken(t), baseUrl(req), SEE.guide, api => api.call('docPublic(a)', t)).catch(() => ({}))).out : null; if (!x) return res.status(404).type('html').send(NOT_FOUND);
   const html = siteHtml({ site: x.site, name: x.name, fonts: x.fonts }, `${baseUrl(req)}/d/${t}`, { page: String(req.params.page || ''), base: '/d/' + t, doc: Object.assign(x.ctx, { live: true, pdf: req.query.pdf === '1', stamp: formStamp(t, '') }), docTitle: x.title }); if (!html) return res.status(404).type('html').send(NOT_FOUND);
   res.set({ 'Content-Security-Policy': SITE_CSP, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).type('html').send(html);
 });
@@ -2774,17 +2837,17 @@ app.get('/api/v1/:kind(contacts|projects|payments)', limit('api', 120, 6e4), api
 app.get('/api/v1/me', limit('api', 120, 6e4), apiAuth, wrap(async (req, res) => res.json((await q('select name, slug from studios where id=$1', [req.studioId]))[0])));
 
 /* ---------- galleries (src/gallery.js). The storage bucket is optional: without it the rest of the CRM is unchanged. ---------- */
-mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: async (sid, base, draft, which) => (await withStudio(sid, base, api => api.call('siteData(a.d, a.w)', { d: !!draft, w: which || '' }))).out });
+mountSite(app, { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, studioBySlug, front: siteFront, gate: siteGate, init, checkUrl: host => VARS.SITE_CHECK_URL || 'https://' + host + '/healthz', data: siteLook });
 const GALS = mountGalleries(app, { bg, owner, social: { cfg: studioCfg, run: composioAsk, accounts: composioOn, keep: putSecret, access: accessOf, base: async () => (await getMeta('base_url')) || '', ai: aiWrite, aiOk: async sid => !!(await withStudio(sid, null, api => api.call('!!(S.settings.social && S.settings.social.aiPhotos)'))).out, get wait() { return Number(VARS.SOCIAL_WAIT_MS) || 6000; }, get always() { return VARS.UPDATE_EVERY_RUN === '1'; },
     // A note for one person: their own phone first, then everyone who runs the studio, then an email to the studio.
     notify: async (sid, who, note) => { const cfg = await studioCfg(sid), all = await q("select p.id, p.endpoint, p.p256dh, p.auth, p.user_id from push_subs p join memberships m on m.user_id = p.user_id and m.studio_id = p.studio_id where p.studio_id=$1 and m.role <> 'crew' order by p.at desc limit 20", [sid]), mine = all.filter(s => s.user_id === who); let v = null; try { v = JSON.parse(cfg.vapid); } catch (e) { v = null; }
       if (v && all.length && (await pushTo(v, mine.length ? mine : all, note)).ok) return; if (!cfg.email) return; const st = (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'))).out, base = (await getMeta('base_url')) || ''; await sendAlerts(cfg, st, [{ to: st.email, subject: note.title, body: note.body + (base ? '\n\nOpen it: ' + base + note.url : '') }]); } }, q, auth, staff, sameSite, limit, wrap, HttpError, baseUrl, page, rid, tokenOk, studioOfToken, seeSet, big: () => VARS.GALLERY || null, bucket: () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; },
   lrSlice: async sid => (await withStudio(sid, null, api => api.call('lrSlice()'))).out,
   projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
-  galleryPage: async (sid, a) => (await withStudio(sid, null, api => api.call('galleryPage(a)', a))).out,
-  studioFace: async sid => { const face = (await withStudio(sid, null, api => api.call('galleryFace()'))).out, cfg = await studioCfg(sid); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected
-  shop: { film: async (sid, base, d) => (await withStudio(sid, base, api => api.call('filmOrder(a)', d))).out, films: async (sid, d) => (await withStudio(sid, null, api => api.call('filmsPaid(a)', d))).out || [],
-    create: async (sid, base, d) => (await withStudio(sid, base, api => api.call('orderCreate(a)', d))).out, view: async (sid, d) => (await withStudio(sid, null, api => api.call('orderView(a)', d))).out, allows: async (sid, d) => (await withStudio(sid, null, api => api.call('orderAllows(a)', d))).out,
+  galleryPage: async (sid, a) => (await seeStudio(sid, null, SEE.lead, api => api.call('galleryPage(a)', a), { projects: String(a.projectId || '') })).out,
+  studioFace: async sid => { const { out: face, cfg } = await seeStudio(sid, null, SEE.look, api => api.call('galleryFace()')); if (!cfg.stripe) face.store = null; face.pays = !!cfg.stripe; return face; },   // the store needs card payments connected
+  shop: { film: async (sid, base, d) => (await withStudio(sid, base, api => api.call('filmOrder(a)', d))).out, films: async (sid, d) => (await seeStudio(sid, null, SEE.orders, api => api.call('filmsPaid(a)', d))).out || [],
+    create: async (sid, base, d) => (await withStudio(sid, base, api => api.call('orderCreate(a)', d))).out, view: async (sid, d) => (await seeStudio(sid, null, SEE.orders, api => api.call('orderView(a)', d))).out, allows: async (sid, d) => (await seeStudio(sid, null, SEE.orders, api => api.call('orderAllows(a)', d))).out,
     settle: (sid, session, base) => settleOrder(sid, session, base), session: async (sid, id) => stripeReq((await studioCfg(sid)).stripeKey, 'GET', '/v1/checkout/sessions/' + encodeURIComponent(id)),
     checkout: async (sid, o) => { const cfg = await studioCfg(sid); if (!cfg.stripe) throw new HttpError(400, 'The store is closed.');
       const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': o.currency, 'line_items[0][price_data][unit_amount]': String(o.total), 'line_items[0][price_data][product_data][name]': String(o.label).slice(0, 240), success_url: `${o.back}&paid={CHECKOUT_SESSION_ID}`, cancel_url: o.cancel, 'metadata[studio_id]': sid, 'metadata[order_id]': o.id, 'payment_intent_data[description]': String(o.label).slice(0, 240) };
@@ -2796,7 +2859,7 @@ const GALS = mountGalleries(app, { bg, owner, social: { cfg: studioCfg, run: com
 const storeNow = () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; };
 const TEAMF = mountTeamFiles(app, { q, sameSite, limit, wrap, HttpError, rid, bucket: () => VARS.GALLERY || null, userOf, accessOf, seeSet, baseUrl,
   teamOf: async (sid, email) => (await withStudio(sid, null, api => api.call('teamOf(a)', email))).out, projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
-  face: async sid => (await withStudio(sid, null, api => api.call('({ name: S.settings.studio.name, look: clientLook() })'))).out,
+  face: async sid => (await seeStudio(sid, null, SEE.look, api => api.call('({ name: S.settings.studio.name, look: clientLook() })'))).out,
   told: async (sid, a) => { if (a.n) await withStudio(sid, null, api => api.call('teamTold(a)', a)); await teamNote(sid, { title: a.n ? `${a.who} added ${a.n} file${a.n === 1 ? '' : 's'}` : a.note ? `${a.who} left a note on ${a.file}` : `${a.who}: ${a.file} is ${{ review: 'ready to look at', changes: 'back for changes', approved: 'approved' }[a.stage] || 'changed'}`, body: a.note || a.space || '', url: '/app#teamfiles-' + a.id }); },
   clearing: (sid, a) => withStudio(sid, null, api => api.call('teamClear(a)', a)),
   // The studio asked for changes or approved: the person who uploaded that version hears by email, if they have a login here.
@@ -2859,8 +2922,11 @@ export default {
     // These send a plain page, or do their first read while start-up runs beside it (peekStudio, openFast). Everything else waits for it.
     const path = new URL(request.url).pathname, soon = request.method === 'GET' && (/^\/(app|login|healthz|embed\.js|api\/state)$/.test(path) || /^\/(f|q|book|api\/public\/form|api\/public\/book)\//.test(path));
     if (soon) { const up = init().catch(e => console.error('startup', e)); if (ctx && ctx.waitUntil) ctx.waitUntil(up); return als.run({ ctx }, () => app.handle(request, env)); }
-    try { await init(); } catch (e) { console.error('startup', e); return new Response(JSON.stringify({ error: 'The database is not ready yet. Check that a D1 database is bound as DB.' }), { status: 500, headers: { 'content-type': 'application/json' } }); }
-    return als.run({ ctx }, async () => app.handle(path.startsWith('/api/public/portal/') ? await slugRequest(request) : request, env));
+    // start-up waits until something has to be asked of the database: a kept page needs nothing
+    return edgeServe(request, ctx, path, async (req, store) => {
+      try { await init(); } catch (e) { console.error('startup', e); return new Response(JSON.stringify({ error: 'The database is not ready yet. Check that a D1 database is bound as DB.' }), { status: 500, headers: { 'content-type': 'application/json' } }); }
+      return als.run(Object.assign(store, { ctx }), async () => app.handle(path.startsWith('/api/public/portal/') ? await slugRequest(req) : req, env));
+    });
   },
   async scheduled(event, env, ctx) {
     VARS = env;

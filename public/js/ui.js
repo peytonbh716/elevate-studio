@@ -193,10 +193,42 @@ function parseHash() {
 }
 // A page outside this person's role (a role the owner made in Settings, Team) opens Home instead.
 const roleStops = to => typeof roleBlocks === 'function' && (to === 'store' ? roleBlocks('money') : roleBlocks(sectionOf(to.startsWith('project-') ? 'project' : /^call-/.test(to) ? 'call' : to.replace(/^teamfiles-.*/, 'teamfiles'))[0]));
+/* ---------- back to where you were ----------
+   A lead's page and a call's page can be opened from anywhere, so their back link goes to the page they were opened from, at the spot it was
+   scrolled to. WAY.from: page -> the page it was opened from. WAY.pos: page -> how far it was scrolled. Page names only; this tab only. */
+const WAY = { from: {}, pos: {} };
+try { const w = JSON.parse(sessionStorage.getItem('way') || 'null'); if (w && w.from && w.pos) Object.assign(WAY, { from: w.from, pos: w.pos }); } catch (e) { /* private window */ }
+const hereIs = () => (V.id && ['project', 'call', 'teamfiles'].includes(V.route) ? V.route + '-' + V.id : V.route);
+const wayPage = to => /^(project|call)-/.test(to);
+// Called just before the page changes. `o.keep`: going back, or closing an editor, so where the next page was opened from stays as it was.
+function wayLeave(to, o = {}) {
+  const at = hereIs(), c = $('#content'); if (!V.route || at === to) return;
+  if (c) WAY.pos[at] = { top: c.scrollTop, wide: wideKeep(c) };
+  if (wayPage(to) && !o.keep) {
+    let from = at; const cf = V.cameFrom && V.cameFrom.to;
+    if (o.walk) from = WAY.from[at];   // Previous and Next: still the same list
+    else if (['proposal-edit', 'form-edit', 'client-view'].includes(at) && cf === to) from = null;   // an editor opened from this very page
+    else if (at === 'proposal-edit') from = cf || null;
+    for (let x = from, n = 0; x && n < 50; x = WAY.from[x], n++) if (x === to) from = null;   // already on the way here: no going round in circles
+    if (from) WAY.from[to] = from;
+  }
+  try { sessionStorage.setItem('way', JSON.stringify(WAY)); } catch (e) { /* works until the page is reloaded */ }
+}
+function wayScroll(to) { const p = WAY.pos[to], c = $('#content'); if (!p || !c) return; wideBack(c, p.wide || []); c.scrollTop = p.top || 0; }
+function wayName(to) {
+  if (to.startsWith('project-')) return projLabel(proj(to.slice(8))); if (to.startsWith('call-')) return 'Call'; if (to.startsWith('teamfiles-')) return 'Team files';
+  const own = { 'form-edit': 'Form', 'workflow-edit': 'Workflow', autolog: 'What Elevate did' }[to]; if (own) return own;
+  for (const s of (typeof navNow === 'function' ? navNow(true) : NAV)) { const x = s[2].find(y => y[0] === to); if (x) return to === (NAV.find(g => g[0] === s[0]) || s)[2][0][0] ? s[1] : x[1]; }
+  return 'Back';
+}
+// The back link itself. `other` is where it goes when the page was opened from a link or an email.
+function wayBack(other) { let to = WAY.from[hereIs()]; if (!to || roleStops(to) || (to.startsWith('project-') && !proj(to.slice(8)))) to = other; return `<a href="#${esc(to)}" data-act="way.back" data-to="${esc(to)}" class="back" id="way-back">‹ ${esc(wayName(to))}</a>`; }
+ACT['way.back'] = d => { if (d.to.startsWith('project-')) V.tabNext = (V.tabMem || {})[d.to.slice(8)] || null; go(d.to, { keep: true }); wayScroll(d.to); };
 function go(to, opt) {
   if (roleStops(to)) to = 'dashboard';
   if (V.route === 'project' && V.id) (V.tabMem = V.tabMem || {})[V.id] = V.tab;   // so the Back button returns to the tab that was open
-  if ((to === 'form-edit' || to === 'proposal-edit' || to === 'client-view') && V.route !== to) V.cameFrom = { to: V.route === 'project' ? 'project-' + V.id : V.route, tab: V.tab };
+  wayLeave(to, { keep: !!(opt && (opt.keep || opt.replace)), walk: !!(opt && opt.walk) });
+  if ((to === 'form-edit' || to === 'proposal-edit' || to === 'client-view') && V.route !== to && !(opt && opt.keep)) V.cameFrom = { to: V.route === 'project' ? 'project-' + V.id : V.route, tab: V.tab };
   document.body.classList.remove('tools-open');
   const prev = V.route + '|' + V.id;
   if (typeof czReveal === 'function') czReveal(to);   // a page that was switched off comes back the first time it is opened
@@ -211,9 +243,9 @@ function go(to, opt) {
 // Leaving an editor or a preview: back to the page it was opened from, and the editor does not stay in the Back history.
 function goBackOr(fallback, tab) { const f = V.cameFrom; V.cameFrom = null; if (f && f.to && !['form-edit', 'proposal-edit', 'client-view'].includes(f.to)) { V.tabNext = f.tab || null; go(f.to, { replace: true }); if (f.tab && V.route === 'project') { V.tab = tabKey(f.tab); render(); } return; } if (tab) V.tabNext = tab; go(fallback, { replace: true }); }
 ACT.go = d => { if ($('#modal-root').classList.contains('open')) closeModal();   // a link inside a window goes to its page, so the window steps out of the way
-  const t = d.tab && tabKey(d.tab); if (t) V.tabNext = t; go(d.to); if (t) { V.tab = t; render(); } };
+  const t = d.tab && tabKey(d.tab); if (t) V.tabNext = t; go(d.to, d.walk ? { walk: true } : undefined); if (t) { V.tab = t; render(); } };
 ACT.tab = d => { V.tab = tabKey(d.tab); render(); };
-window.addEventListener('hashchange', () => { const r = parseHash(); if (roleStops(r.route)) return go('dashboard'); if (r.route !== V.route || r.id !== V.id) { if ($('#modal-root').classList.contains('open')) closeModal(); V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio'; if (r.route === 'project') V.tab = (V.tabMem || {})[r.id] || 'overview'; render(); } });
+window.addEventListener('hashchange', () => { const r = parseHash(); if (roleStops(r.route)) return go('dashboard'); if (r.route !== V.route || r.id !== V.id) { if ($('#modal-root').classList.contains('open')) closeModal(); const to = r.id ? r.route + '-' + r.id : r.route; wayLeave(to, { keep: !!WAY.from[to] }); V.route = r.route; V.id = r.id; V.mode = r.route === 'client-view' ? 'client' : 'studio'; if (r.route === 'project') V.tab = (V.tabMem || {})[r.id] || 'overview'; render(); wayScroll(to); } });
 
 /* ---------- shell ---------- */
 function navCounts() {

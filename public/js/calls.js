@@ -27,7 +27,7 @@ ACT['calls.more'] = () => callsLoad(true);
 const callsCard = (p, list) => `<div class="card" id="calls-card" style="margin:14px 0"><div class="card-head"><h2>Calls</h2><div class="row"><button class="btn sm" data-act="calls.rec" data-pid="${p.id}">Record</button><button class="btn sm" data-act="calls.up" data-pid="${p.id}">Upload</button></div></div>${list.length ? `<div class="list">${list.map(c => callRow(c)).join('')}</div>` : '<p class="small muted">Recordings and transcripts of your calls with them.</p>'}</div>`;
 
 /* ---------- one call ---------- */
-VIEWS.call = () => `<a href="#calls" data-act="go" data-to="calls" class="back">‹ Calls</a><div id="call-host"><p class="small muted" style="margin-top:14px">Loading…</p></div>`;
+VIEWS.call = () => `${wayBack('calls')}<div id="call-host"><p class="small muted" style="margin-top:14px">Loading…</p></div>`;
 // The page is drawn once and then only changed in parts: drawing it again would stop the video.
 { const base = render; render = function () { if (V.route === 'call' && CALL.id === V.id && CALL.el && CALL.el.isConnected) return; base(); if (V.route === 'call') callOpen(V.id); else { CALL.el = null; CALL.id = ''; } }; }
 async function callOpen(id) {
