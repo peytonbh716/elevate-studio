@@ -3,7 +3,9 @@
    Everything a visitor without a login can see or do is defined here, so the rules live in one place. */
 
 const str = (v, max) => String(v == null ? '' : v).slice(0, max || 500).trim();
-function projectByToken(token) { return token && S.projects.find(p => p.portalToken === token && p.status === 'active') || null; }
+function projectByToken(token) { return token && S.projects.find(p => p.portalToken === token && p.status === 'active') || (fullByToken(token) || {}).p || null; }
+// Someone with full access (engine.js, p.guests): their own link opens the client's page and can do what the client can. fullByToken says it was them.
+const fullByToken = token => { const x = guestByToken(token); return x && guestFull(x.g) ? x : null; };
 /* Someone else who pays (a parent, a relative) has a link of their own. It reaches their payment agreement and the project's
    invoices, and nothing else about the couple: no contract, messages, questionnaires, files, timeline or galleries. */
 function payerByToken(token) { const t = str(token, 200); if (t.length < 24) return null; for (const p of S.projects) { if (p.status !== 'active') continue; const py = (p.payers || []).find(x => x.token && x.token === t); if (py) return { p, py }; } return null; }
@@ -24,7 +26,7 @@ function guestSlice(x, cfg) {
 // Whose shared files a link may open: the client's own link, and someone who may see the schedule and files.
 function fileReach(token) { const x = guestByToken(token), p = projectByToken(token) || (x && guestSees(x.g, 'plan') ? x.p : null); return p ? { id: p.id, given: p.given || [] } : null; }
 // The password on a client's page, if the studio set one. Someone else who pays has a link of their own and is never asked for it.
-const portalPwOf = token => { const p = projectByToken(token); return p ? str(p.portalPw, 60) : ''; };
+const portalPwOf = token => { const p = fullByToken(token) ? null : projectByToken(token); return p ? str(p.portalPw, 60) : ''; };
 const portalFront = () => { const s = publicSettings({}); return { studio: Object.assign({}, s.studio, { portal: { style: (s.studio.portal || {}).style || {} } }), custom: s.custom }; };
 function payerSlice(x, cfg) {
   const { p, py } = x, out = {}; KEYS.forEach(k => out[k] = []);
@@ -84,14 +86,14 @@ const noMark = o => { const drop = x => { if (!x || !x.noCount) return x; const 
 /* The slice of studio data one client may see: their own project and nothing else. */
 function portalSlice(token, cfg) {
   const p = projectByToken(token); if (!p) { const x = payerByToken(token); if (x) return payerSlice(x, cfg); const y = guestByToken(token); return y ? guestSlice(y, cfg) : null; }
-  const c = contactOf(p), pid = p.id, out = {}; KEYS.forEach(k => out[k] = []);
+  const c = contactOf(p), pid = p.id, out = {}, me = (fullByToken(token) || {}).g || null; KEYS.forEach(k => out[k] = []);
   const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft' && x.status !== 'closed');
   const pk = new Set(proposals.flatMap(x => x.packageIds).concat(p.packageId || [])), ad = new Set(proposals.flatMap(x => x.addonIds));
   const sends = S.formSends.filter(x => x.projectId === pid), fids = new Set(sends.map(x => x.formId));
   out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p); { const x = portalDesign(p); if (x) out.settings.studio.portalDz = x.id; }
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
   out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
-    team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, cardAsk: p.cardAsk ? { at: p.cardAsk.at } : null, noLateFee: !!p.noLateFee,
+    team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: me ? me.token : p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, cardAsk: p.cardAsk ? { at: p.cardAsk.at } : null, noLateFee: !!p.noLateFee,
     away: p.away ? { in: awayIn(p) } : null, signedIn: p.signedIn ? { in: p.signedIn.in, at: p.signedIn.at || '' } : null, tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
@@ -101,6 +103,8 @@ function portalSlice(token, cfg) {
   out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id)).map(noMark);
   out.messages = S.messages.filter(m => m.projectId === pid && (m.dir === 'in' || m.status === 'sent') && !notTheirs(m, p)).slice(-40);
   out.appts = busyAppts(pid); out.busyDays = busyDays();
+  // On someone else's link, the client's own link is never handed out (it is in emails sent before): taking them off has to close everything.
+  if (me) { out.settings.viewer = { name: me.name, seen: !!me.seenAt }; const ends = [p.portalToken].concat((p.slugs || []).map(y => '/p/' + y.s)).filter(Boolean), own = t => ends.reduce((s, y) => s.split(y).join(y[0] === '/' ? '/p/' + me.token : me.token), String(t)); out.messages = out.messages.map(m => Object.assign({}, m, { body: own(m.body || '') }, m.html ? { html: own(m.html) } : {})); out.proposals = out.proposals.map(q => Object.assign({}, q, { message: own(q.message || '') })); }
   return out;
 }
 function apptByToken(token) { const t = str(token, 200); return t.length > 20 && S.appts.find(a => a.token && a.token === t) || null; }
@@ -329,7 +333,8 @@ function publicFormView(token) {
 const PROP_OVER = pr => `This proposal ended ${endSay(pr)}. Send a message to ask for more time.`;
 /* One action taken by a client from their portal link. Returns an error string, or '' when it worked. */
 function portalOp(token, op, meta, cfg) {
-  let p = projectByToken(token), payer = null;
+  let p = projectByToken(token), payer = null; const fg = (fullByToken(token) || {}).g || null;   // fg: the client's page, opened on the link of someone with full access
+  if (fg && op.op === 'seen') { if (!fg.seenAt) { fg.seenAt = nowISO(); log(p, 'note', `${fg.name} opened their page`); } return ''; }
   // A payer's link may open and sign their own agreement and pay an invoice. Everything else on a project is the couple's.
   // Someone given access may open their page and, if they see invoices, pay one. What they open is not the client opening it.
   { const x = p ? null : guestByToken(token); if (x) { if (op.op === 'seen') { if (!x.g.seenAt) { x.g.seenAt = nowISO(); log(x.p, 'note', `${x.g.name} opened their page`); } return ''; } if (op.op === 'viewed') return ''; if (!guestSees(x.g, 'money') || !['payTest', 'saidPaid'].includes(op.op)) return 'That is not available on this link.'; p = x.p; payer = x.g; } }
@@ -371,18 +376,18 @@ function portalOp(token, op, meta, cfg) {
     const need = spotsFor(c, (g0 || {}).id), got = Array.isArray(sig.spots) ? sig.spots.map(Number) : []; if (need.some(i => !got.includes(i))) return 'Some places inside the agreement still need your signature.';
     // The blanks this person may fill in, checked here: only the ones on this agreement, and none that is required left empty.
     const fills = {}; for (const b of blanksFor(c, g0)) { const v = blankVal((op.fills || {})[b.id] != null ? op.fills[b.id] : (c.vals || {})[b.id]); if (b.req && !v) return 'Please fill in: ' + b.name; fills[b.id] = v; }
-    signContract(c, { name, mode: strokes ? 'drawn' : 'typed', strokes, signerId: (g0 || {}).id || '', spots: need }, { agent: meta.agent, ip: meta.ip, fills }); return '';
+    signContract(c, { name, mode: strokes ? 'drawn' : 'typed', strokes, signerId: (g0 || {}).id || '', spots: need }, { agent: meta.agent, ip: meta.ip, fills, link: fg ? fg.name : '' }); return '';
   }
   if (op.op === 'payTest') {
     if (cfg.stripe || cfg.paypal || cfg.square || !cfg.test) return 'Test payments are turned off.';
     const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (invShut(inv)) return PROP_OVER(docProp('invoice', inv.id)); if (invNoCard(inv)) return 'This invoice is not paid by card.';
     const part = inv.schedule.find(x => x.id === op.partId); if (!part) return 'That payment is not on this invoice.';
-    payPart(inv, part.id, { method: 'Card (test mode)', paidBy: payer ? payer.name : '' }); return '';
+    payPart(inv, part.id, { method: 'Card (test mode)', paidBy: payer || fg ? (payer || fg).name : '' }); return '';
   }
   // "I have sent it" (Wise or a bank transfer). It never marks anything paid: it tells the studio to look, and the studio records the payment.
   if (op.op === 'saidPaid') {
     const inv = mine(S.invoices, op.invoiceId); if (!inv || inv.status === 'draft') return 'This invoice is not available.'; if (invShut(inv)) return PROP_OVER(docProp('invoice', inv.id)); if (!S.settings.payments.wise && !S.settings.payments.bank) return 'That is not available here.';
-    if (!inv.schedule.some(x => x.id === op.partId)) return 'That payment is not on this invoice.'; saidPaid(inv, op.partId, payer ? payer.name : ''); return '';
+    if (!inv.schedule.some(x => x.id === op.partId)) return 'That payment is not on this invoice.'; saidPaid(inv, op.partId, payer || fg ? (payer || fg).name : ''); return '';
   }
   if (op.op === 'form') {
     const fs = mine(S.formSends, op.id); if (!fs) return 'This questionnaire is not available.'; if (fs.status !== 'sent') return '';
@@ -391,9 +396,9 @@ function portalOp(token, op, meta, cfg) {
     const miss = missingRequired(f, a, true); if (miss.length) return 'Please answer: ' + miss.join(', ');
     submitForm(fs, a); return '';
   }
-  if (op.op === 'message') { const body = str(op.body, 5000); if (!body) return 'Write a message first.'; receiveMessage(p, body); emit('message.received', p, { body }); return ''; }
+  if (op.op === 'message') { const body = str(op.body, 5000); if (!body) return 'Write a message first.'; receiveMessage(p, body, fg); emit('message.received', p, { body }); return ''; }
   if (op.op === 'autopayOff') { if (autopayHeld(p)) return 'Automatic payments are part of this booking. Contact the studio to change them.'; if (p.autopay && p.autopay.on) { p.autopay.on = false; log(p, 'payment', 'Client turned off autopay'); } return ''; }
-  if (op.op === 'book') return bookOp({ typeId: op.typeId, date: op.date, slot: op.slot, notes: op.notes, answers: op.answers, tz: op.tz, projectId: p.id, name: contactOf(p).name, email: contactOf(p).email });
+  if (op.op === 'book') return bookOp({ typeId: op.typeId, date: op.date, slot: op.slot, notes: op.notes, answers: op.answers, tz: op.tz, projectId: p.id, name: fg ? fg.name : contactOf(p).name, email: (fg && fg.email) || contactOf(p).email });
   return 'That action is not supported.';
 }
 const TRACK_KEYS = /^(utm_source|utm_medium|utm_campaign|utm_content|utm_term|fbclid|gclid|msclkid|ttclid|page_url|referrer)$/;
@@ -567,9 +572,9 @@ function payable(token, invoiceId, partId) {
   const part = inv.schedule.find(x => x.id === partId && !x.paidAt); if (!part) return null; if (awayInv(p, inv)) return { over: 'Payments for this booking are not made on this page. Contact the studio if you are not sure where to pay.' }; const q = docProp('invoice', inv.id); if (propEnded(q)) return { over: PROP_OVER(q) }; if (invNoCard(inv)) return { over: 'This invoice is not paid by card. Load the page again to see how to pay it.' };
   const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
-  if (x) part.payBy = x.py.name; else delete part.payBy;
+  const fg = (fullByToken(token) || {}).g || null; if (x || fg) part.payBy = x ? x.py.name : fg.name; else delete part.payBy;
   if (x) return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true, acct: str(p.stripeAcct, 40) };
-  return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: contactOf(p).email, token: p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
+  return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: (fg && fg.email) || contactOf(p).email, token: fg ? fg.token : p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
 }
 /* A tip is the one amount a client chooses. The server sets the limits (whole cents, $1 to $5,000, tips switched on and
    offered at this moment: tipNow in engine.js) and what is written down later is an amount Stripe says it collected, never a number from the page. */
@@ -580,7 +585,7 @@ function tipable(token, cents, invoiceId, partId) {
   const inv = invoiceId ? S.invoices.find(x => x.id === invoiceId && x.projectId === p.id) : null, part = inv ? inv.schedule.find(x => x.id === partId && !x.paidAt) : null;
   // Beside a payment, or on its own. Someone whose card is charged automatically can add one on its own whenever a payment is.
   if (!(part ? tipNow(p, inv, part) || tipNow(p) : tipNow(p) || (p.autopay && p.autopay.on && S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && i.schedule.some(x => !x.paidAt && i.schedule.find(y => !y.paidAt) === x && tipNow(p, i, x)))))) return null;
-  return { projectId: p.id, amount: n, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: tip`, email: contactOf(p).email, acct: str(p.stripeAcct, 40) };
+  return { projectId: p.id, amount: n, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: tip`, email: ((fullByToken(token) || {}).g || {}).email || contactOf(p).email, acct: str(p.stripeAcct, 40) };
 }
 function tipPaid(projectId, cents, ref) {
   const p = proj(projectId), n = Number(cents), r = str(ref, 80); if (!p || !r || !Number.isInteger(n) || n < TIP_MIN || n > TIP_MAX) return 'ignored';
@@ -603,7 +608,7 @@ function setAutopay(projectId, card) { const p = proj(projectId); if (!p) return
 /* A card saved on its own, with nothing paid. Only when the studio asked for one, or to replace the card already in use. */
 function cardAskOk(token) {
   const p = projectByToken(token); if (!p || p.status !== 'active' || !((p.autopay && p.autopay.on) || (p.cardAsk && cardLater(p).length))) return null;
-  return { projectId: p.id, email: contactOf(p).email, acct: str(p.stripeAcct, 40) };
+  return { projectId: p.id, email: ((fullByToken(token) || {}).g || {}).email || contactOf(p).email, acct: str(p.stripeAcct, 40) };
 }
 function cardSaved(projectId, card) {
   const p = proj(projectId); if (!p || p.status !== 'active') return 'ignored'; const had = !!(p.autopay && p.autopay.on), td = today();
@@ -748,11 +753,11 @@ function ownerAlerts() {
     if (e.type === 'briefing.daily') { const d = e.data || {}; out.push({ to, subject: d.subject || 'Your morning briefing', body: (d.lines || []).map(x => '- ' + x).join('\n') + `\n\nOpen Elevate: ${PORTAL_BASE}/app`, url: '/app' }); return; }
     if (e.type === 'text.handoff') { const d = e.data || {}, q = proj(e.projectId), nm = q ? coupleName(contactOf(q)) : d.from; if (a.message !== false) out.push({ to, subject: d.ready ? `Check an answer to ${nm}` : `${nm} needs you`, body: `${d.note}\n\nTheir text: ${d.body}\n\nOpen the conversation: ${PORTAL_BASE}/app#texts`, url: '/app#texts' }); return; }
     const p = proj(e.projectId); if (!p) return; const hh = /^appointment\./.test(e.type) && (e.data || {}).host && (e.data || {}).host !== HOST_ME ? hostById(e.data.host) : null; const n0 = out.length, c = contactOf(p), who = coupleName(c), link = `\n\nOpen in your CRM: ${PORTAL_BASE}/app#project-${p.id}`, d = e.data || {};
-    if (e.type === 'lead.created' && a.inquiry !== false) { out.push({ to, subject: `New lead: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + fmtLong(p.eventDate) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` });
+    if (e.type === 'lead.created' && a.inquiry !== false) { const nw = leadWords(d.form), from = d.form ? `\nForm: ${d.via || d.form}` : d.via ? `\nCame from: ${d.via}` : ''; out.push({ to, subject: `New ${nw}: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + fmtLong(p.eventDate) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${link}` });
       // The lead has an owner: that person hears about it too, at their own address. Never twice to the same address.
       const cm = p.ownerId ? (S.settings.team || []).find(x => x.id === p.ownerId) : null, same = cm && (!cm.email || String(cm.email).toLowerCase() === String(to).toLowerCase());
-      if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New lead for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${link}` }); }
-    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: d.known ? `${d.form}: ${who}` : `Applied again: ${who}`, body: d.known ? `${who} just sent "${d.form || 'your form'}".${link}` : `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${link}` });
+      if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New ${nw} for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${link}` }); }
+    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: d.known ? `${d.label || d.form}: ${who}` : `Applied again${d.label ? ' (' + d.label + ')' : ''}: ${who}`, body: d.known ? `${who} just sent "${d.form || 'your form'}".${link}` : `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${link}` });
     else if (e.type === 'appointment.booked' && a.booked !== false) out.push({ to, subject: `Call booked: ${who}`, body: `${who} booked a time with you.${link}` });
     else if (e.type === 'appointment.cancelled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking cancelled: ${who}`, body: `${who} cancelled their ${d.session || 'booking'}${d.start ? ' on ' + fmtD(d.start.slice(0, 10)) : ''}.${link}` });
     else if (e.type === 'appointment.rescheduled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking moved: ${who}`, body: `${who} moved their ${d.session || 'booking'} to ${d.start ? fmtLong(d.start.slice(0, 10)) + ' at ' + hm12(hm(d.start.slice(11))) : 'a new time'}.${link}` });
