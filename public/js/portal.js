@@ -605,6 +605,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.28.2', [
+    ['Nothing covers your page while you edit it', 'The black bar with the arrows, Copy and Hide is gone from the website, gallery and document builders. Those buttons are at the top of the panel on the right when a section is picked.'],
+    ['The builder keeps every change', 'Words typed on the page and pieces you drag are saved as soon as you finish, and Undo takes back one change at a time.'],
+    ['Smaller fixes in the builder', 'The first press after typing works. What you add while working on the phone lands where you are looking. A photo goes to the right spot even if you keep working while it uploads. The builder fits a tablet or a half-size window.']
+  ]],
   ['3.28.1', [
     ['Highlighting text never closes a window', 'Let go of the mouse outside the window and it stays open, with everything you typed.'],
     ['Emails with a contract, invoice, proposal or questionnaire are kept', 'Close one half way and your words are there when you press Send again.'],

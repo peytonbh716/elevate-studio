@@ -102,9 +102,7 @@ section{padding:var(--gap) var(--pad) 0}.contact{padding-bottom:var(--gap)}
 [data-preview] [data-pic]{cursor:pointer}[data-preview] [data-pic]:hover{box-shadow:inset 0 0 0 3px #3b82f6;filter:brightness(.94)}
 [data-preview] .film-demo{position:relative}.film-demo img{width:100%;height:100%;object-fit:cover}.film-demo span{position:absolute;inset:0;display:grid;place-items:center;font:600 16px system-ui,sans-serif;color:#fff;text-shadow:0 1px 12px rgba(0,0,0,.6)}
 [data-preview] [data-b].sb-on{outline:3px solid #3b82f6;outline-offset:-3px}
-[data-preview] .sb-tools{position:absolute;top:14px;right:14px;z-index:40;display:flex;gap:2px;padding:4px;border-radius:12px;background:#111;box-shadow:0 8px 30px rgba(0,0,0,.35);font:600 15px/1 system-ui,sans-serif}
-[data-preview] .sb-tools button{all:unset;cursor:pointer;color:#fff;padding:9px 11px;border-radius:8px;font:inherit;letter-spacing:0;text-transform:none}[data-preview] .sb-tools button:hover{background:rgba(255,255,255,.16)}[data-preview] .sb-tools button.danger:hover{background:#b42318}
-[data-preview] .band .sb-tools,[data-preview] .hero .sb-tools{top:auto;bottom:14px}[data-preview] .hero .sample-tag{right:auto;left:var(--pad)}
+[data-preview] .hero .sample-tag{right:auto;left:var(--pad)}
 [data-preview] .sb-off{display:flex;align-items:center;justify-content:center;gap:14px;padding:12px 16px;background:#f1f5f9;color:#475569;font:500 14px/1.3 system-ui,sans-serif;border-top:1px dashed #cbd5e1;border-bottom:1px dashed #cbd5e1}
 [data-preview] .sb-off button{all:unset;cursor:pointer;background:#fff;color:#0f172a;font:600 13px/1 system-ui,sans-serif;padding:9px 14px;border-radius:99px;border:1px solid #cbd5e1;min-height:20px}
 [data-preview] .sb-off button:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
@@ -211,6 +209,8 @@ h1.fe,h2.fe,h3.fe{font-size:calc(var(--fs)*1cqw)}
 [data-mhide]{display:none!important}
 .g-grid .g-in{grid-template-columns:repeat(var(--mgc),1fr)}.g-masonry .g-in{columns:var(--mgc)}.g-slide .g-i{flex-basis:calc((100% - (var(--mgc) - 1)*var(--gg)*1cqw)/var(--mgc))}.g-in{gap:max(6px,calc(var(--gg)*1cqw))}
 .fm-row{display:none}.fm-drop{display:block;position:relative}.fm-drop summary{cursor:pointer;list-style:none}.fm-drop summary::-webkit-details-marker{display:none}.fm-drop>div{position:absolute;right:0;top:calc(100% + 10px);z-index:60;display:grid;gap:2px;min-width:190px;padding:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.18);font-size:17px}.fm-drop a{padding:10px 12px}}
+/* A look can set the width of its headings. A piece placed by hand always keeps the width it was given. */
+html[data-t] .free .fe{width:calc(var(--w)*1cqw)}@media (max-width:700px){html[data-t] .free .fe{width:calc(var(--mw)*1cqw)}}
 /* in the builder */
 [data-preview] .fe{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
 [data-preview] .fe[contenteditable]{cursor:text;user-select:text;-webkit-user-select:text;outline:2px solid #3b82f6}
@@ -224,15 +224,13 @@ h1.fe,h2.fe,h3.fe{font-size:calc(var(--fs)*1cqw)}
 [data-preview] .fe-guide{position:absolute;z-index:299;background:#f43f5e;pointer-events:none}
 [data-preview] .fe-grow{position:absolute;left:0;right:0;bottom:0;height:14px;z-index:298;cursor:ns-resize;display:grid;place-items:center;background:linear-gradient(transparent,rgba(59,130,246,.18))}
 [data-preview] .fe-grow::after{content:"";width:44px;height:4px;border-radius:2px;background:#3b82f6}
-[data-preview] .free .sb-tools{left:14px;right:auto}
-[data-preview] .free .sb-tools button{white-space:nowrap}
-@media (max-width:700px){[data-preview] .free .sb-tools button[data-do^=f]{display:none}}
 /* the canvas editor's marks */
 [data-preview].js [data-an]{opacity:var(--o,1)!important;translate:none!important;scale:none!important;transition:none!important}
 [data-preview] .fe iframe,[data-preview] .fe-gal .g-in,[data-preview] .fe-gal button{pointer-events:none}
 [data-preview] .fe-form .form-standin{pointer-events:none}[data-preview] .fe-form{height:calc(var(--h)*1cqw);overflow:hidden}
 [data-preview] [data-lk]{cursor:default}[data-preview] [data-lk]:hover{outline-style:dotted}
 [data-preview] .fe-sel .fe-rot{position:absolute;left:50%;top:-34px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#fff;border:2px solid #3b82f6;pointer-events:auto;cursor:grab}[data-preview] .fe-sel .fe-rot::after{content:"";position:absolute;left:4px;top:12px;width:2px;height:18px;background:#3b82f6}
+[data-preview] .fe-sel.low i:is([data-h=nw],[data-h=ne],[data-h=sw],[data-h=se]){display:none}
 [data-preview] .fe-sel.many{border-width:1.5px}[data-preview] .fe-sel.many i,[data-preview] .fe-sel.many .fe-rot{display:none}
 [data-preview] .fe-lasso{position:absolute;z-index:400;border:1px solid #3b82f6;background:rgba(59,130,246,.12);pointer-events:none}
 [data-preview] .free.fe-moving{overflow:visible;z-index:60}
@@ -243,4 +241,3 @@ h1.fe,h2.fe,h3.fe{font-size:calc(var(--fs)*1cqw)}
 [data-preview] .fe-sel i[data-h=nw]{left:0;top:0;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=n]{left:50%;top:0;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=ne]{left:100%;top:0;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=e]{left:100%;top:50%;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=se]{left:100%;top:100%;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=s]{left:50%;top:100%;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=sw]{left:0;top:100%;right:auto;bottom:auto}[data-preview] .fe-sel i[data-h=w]{left:0;top:50%;right:auto;bottom:auto}
 [data-preview] .fe-sel .fe-rot{width:calc(13px*var(--z,1));height:calc(13px*var(--z,1));margin-left:calc(-6.500px*var(--z,1));top:calc(-32px*var(--z,1));border-width:calc(1.5px*var(--z,1))}[data-preview] .fe-sel .fe-rot::after{left:calc(50% - .75px*var(--z,1));top:100%;width:calc(1.5px*var(--z,1));height:calc(18px*var(--z,1))}
 [data-preview] .fe-grow{height:calc(12px*var(--z,1))}[data-preview] .fe-grow::after{width:calc(44px*var(--z,1));height:calc(4px*var(--z,1))}[data-preview] .fe-guide{min-width:calc(1px*var(--z,1));min-height:calc(1px*var(--z,1))}
-[data-preview] .free .sb-tools{zoom:var(--z,1)}
