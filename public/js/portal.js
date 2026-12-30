@@ -603,6 +603,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.27.1', [
+    ['See how fast your database is', 'Setup, then Status, now shows where Cloudflare keeps your database and whether it is close enough to be fast.']
+  ]],
   ['3.27.0', [
     ['Every pipeline is yours to change', 'On Main or Booked, press Edit pipeline, then Make it mine. You can then rename, reorder, add or delete any stage. New accounts start this way.'],
     ['Put your pipelines in any order', 'Drag the pipeline tabs where you want them. On a phone, open Edit pipeline, More options, Tab position.'],
