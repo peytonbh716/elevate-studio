@@ -469,7 +469,7 @@ const KIND_WORDS = { 'Event date': 'Start date', Venue: 'Location' }, KIND_PAGES
 function kindWording(k) {
   const to = k === 'other' ? 'other' : 'wedding', from = to === 'other' ? 'wedding' : 'other', c = (S.settings.custom = S.settings.custom || {});
   S.settings.studio.kind = to;
-  S.settings.stages.forEach(st => { if (KIND_STAGE[from][st.id] && st.name === KIND_STAGE[from][st.id]) st.name = KIND_STAGE[to][st.id]; });
+  S.settings.stages.forEach(st => { if (KIND_STAGE[from][st.id] && st.name === KIND_STAGE[from][st.id]) st.name = KIND_STAGE[to][st.id]; if (st.only) { const k0 = Object.keys(KIND_STAGE[from]).find(x => STD_ROLE[x] === st.role && KIND_STAGE[from][x] === st.name); if (k0) st.name = KIND_STAGE[to][k0]; } });
   c.words = Object.assign({}, c.words); Object.keys(KIND_WORDS).forEach(t => { if (to === 'other') { if (!c.words[t]) c.words[t] = KIND_WORDS[t]; } else if (c.words[t] === KIND_WORDS[t]) delete c.words[t]; });
   Object.keys(KIND_PAGES).forEach(g => { c[g] = Object.assign({}, c[g]); const hid = (c[g].hidden = Object.assign({}, c[g].hidden)), auto = (c.kindHid = Object.assign({}, c.kindHid)); KIND_PAGES[g].forEach(r => { const key = g + ':' + r; if (to === 'other') { if (!hid[r]) { hid[r] = true; auto[key] = true; } } else if (auto[key]) { delete hid[r]; delete auto[key]; } }); });
 }
@@ -490,17 +490,19 @@ ACT['set.kind'] = d => {
 ACT['set.kind2'] = d => { closeModal(); if (d.all && !S.projects.some(p => !p.sample)) { starterSetup(d.k); toast('Done. The starter setup now fits ' + (d.k === 'other' ? 'coaching and other services.' : 'weddings.')); } else { kindWording(d.k); toast('Wording changed. Your stages, templates and clients are as they were.'); } commit(); };
 // The whole starting setup for a kind of business. Only for an account with no clients of its own.
 function starterSetup(k) {
-  if (S.settings.meta.sample) clearSamples();
-  if (k === 'other') return applyKind('other');
+  if (S.settings.meta.sample) clearSamples(); const fresh = pipeFresh();
+  if (k === 'other') { applyKind('other'); return fresh(); }
   const b = baseState(); ['packages', 'addons', 'contractTpls', 'forms', 'planTpls', 'workflows', 'emailTpls'].forEach(key => { if (b[key]) S[key] = b[key]; });
   ['stages', 'sources', 'deliverables', 'sessionTypes', 'expenseCats'].forEach(key => { if (b.settings[key]) S.settings[key] = b.settings[key]; });
-  kindWording('wedding');
+  kindWording('wedding'); fresh();
 }
+// The starter stages are swapped as a set, so the pipeline made from the old ones goes, and the new ones become a pipeline that can be changed freely.
+function pipeFresh() { S.settings.pipelines = []; ['homePipe', 'pipe', 'unlocked'].forEach(k => { delete S.settings.meta[k]; }); S.forms.forEach(f => { delete f.pipe; }); return () => { if (!(S.settings.pipelines || []).length) stdUnlock('Pipeline'); }; }
 function applyKind(k) {
   S.settings.studio.kind = k === 'other' ? 'other' : 'wedding'; if (k === 'other') kindWording('other'); if (k !== 'other' || S.projects.some(p => !p.sample)) return;
   // Nothing of theirs exists yet, so the whole starting setup is swapped: pipeline, emails, workflows, forms, contract, offers and payment plans.
-  if (S.settings.meta.sample) clearSamples();
-  otherSetup(S);
+  if (S.settings.meta.sample) clearSamples(); const fresh = pipeFresh();
+  otherSetup(S); fresh();
 }
 /* Tutorials: one short video per subject, each with the same steps written out underneath, so it helps before a video exists and
    when someone would rather read. A video is the file /help/<id>.mp4; with none there, only the steps show. */
@@ -601,6 +603,16 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.27.0', [
+    ['Every pipeline is yours to change', 'On Main or Booked, press Edit pipeline, then Make it mine. You can then rename, reorder, add or delete any stage. New accounts start this way.'],
+    ['Put your pipelines in any order', 'Drag the pipeline tabs where you want them. On a phone, open Edit pipeline, More options, Tab position.'],
+    ['Deleting a pipeline asks where people should go', 'Pick the pipeline and the stage for each group. Undo shows for a few seconds.'],
+    ['Your website opens much faster', 'On your own domain, finished pages and pictures are kept close to your visitors.'],
+  ]],
+  ['3.26.2', [
+    ['Back goes where you came from', 'Open someone from the Pipeline and the back link returns you to the Pipeline, at the same spot. Open them from Clients, Tasks or the Calendar and it goes back there instead.'],
+    ['Websites and client pages open faster', 'Your website, galleries, client portals, proposals and price guides now load only what each page needs, however many leads you have.']
+  ]],
   ['3.26.0', [
     ['Pick any days in your form results', 'Open a form, press Results and choose Today, Yesterday, This month, All time and more, or Pick dates for any days you like. Days now follow your own time zone.']
   ]],
