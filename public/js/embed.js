@@ -42,7 +42,7 @@
         box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto';
         var card = document.createElement('div'); card.style.cssText = 'position:relative;width:100%;max-width:760px;background:#fff;border-radius:16px;padding:44px 10px 10px;box-shadow:0 20px 60px rgba(0,0,0,.35)';
         var x = document.createElement('button'); x.type = 'button'; x.textContent = 'Close'; x.style.cssText = 'position:absolute;top:8px;right:10px;font:600 14px system-ui,sans-serif;padding:8px 12px;border:0;border-radius:8px;background:#eee;color:#111;cursor:pointer';
-        x.addEventListener('click', shut); box.addEventListener('click', function (e) { if (e.target === box) shut(); }); document.addEventListener('keydown', onKey);
+        x.addEventListener('click', shut); var onBack = false; box.addEventListener('pointerdown', function (e) { onBack = e.target === box; }); box.addEventListener('click', function (e) { if (e.target === box && onBack) shut(); }); document.addEventListener('keydown', onKey);
         card.appendChild(x); card.appendChild(b); box.appendChild(card); document.body.appendChild(box); x.focus();
       });
     } else { b.loading = 'lazy'; s.parentNode.insertBefore(b, s); }
