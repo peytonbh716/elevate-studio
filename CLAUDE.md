@@ -1504,3 +1504,9 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **What an outside form brings.** `formTrack` (auto.js) reads ad tracking from any shape of webhook, by name or out of a page address, into `p.tracking`; those lines are left out of the notes.
   `formSource` turns the answer to "How did you find me" into `p.source`. The owner can name the question (`settings.formSource`; `-` means none). `meta.formIn.qs` keeps the questions only, never answers.
 - **Boards.** A card held near a board's edge scrolls it (views-a.js, for every `.kanban` and `.pboard`). "See all columns" on Instagram is `igFit`, kept on the device, not in the studio's settings.
+
+## 3.26.0
+
+- **Form results by any days.** `fbStatsPick` and `fbsRange` (formbuilder.js); `/api/formstats` takes `from` and `to`, both included (`days` still works). A ready-made time frame is remembered on the device, picked dates are not.
+- **Counts are filed under the studio's own day** (`studioDay` in worker.js). Before this version they were filed under the UTC day, and those older counts cannot be split again.
+- Counts are kept for ten years, so All time means it.

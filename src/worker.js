@@ -2647,20 +2647,26 @@ app.get('/f/:token', limit('fpage', 240, 6e4), wrap(async (req, res) => {
 /* Form results. The public form page says when it was opened, when someone started it and which questions got an answer; the
    server adds one to a counter for that form and day. No answers, names, addresses or devices are kept: only how many. */
 const FS_KEY = /^(view|start|q:[A-Za-z0-9_-]{1,40})$/;
-const formCount = (sid, token, keys) => Promise.all(keys.map(k => q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, token, new Date().toISOString().slice(0, 10), k])));
+// Counted by the studio's own calendar day, so an evening visit is not filed under tomorrow. The time zone is kept for a few minutes: this runs on every form view.
+const dayZones = new Map();
+async function studioDay(sid) {
+  let z = dayZones.get(sid); if (!z || Date.now() - z.at > 6e5) { const r = (await q(`select substr(body, instr(body, '"tz":"') + 6, 60) as z from docs where studio_id=$1 and (key='settings' or key like 'settings#%') and instr(body, '"tz":"') > 0 order by length(key), key limit 1`, [sid]).catch(() => []))[0], t = r ? String(r.z).split('"')[0] : ''; z = { tz: validZone(t) ? t : defaultZone(), at: Date.now() }; if (dayZones.size > 500) dayZones.clear(); dayZones.set(sid, z); }
+  return new Intl.DateTimeFormat('en-CA', { timeZone: z.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+const formCount = async (sid, token, keys) => { const day = await studioDay(sid); return Promise.all(keys.map(k => q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, token, day, k]))); };
 app.post('/api/public/form/:token/seen', limit('fseen', 90, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This form is not available.');
   const ev = Array.isArray((req.body || {}).ev) ? [...new Set(req.body.ev.map(String).filter(k => FS_KEY.test(k)))].slice(0, 40) : []; if (!ev.length) return res.json({ ok: true });
   const sid = studioOfToken(token); if (!(await q('select 1 as x from studios where id=$1', [sid]))[0]) throw new HttpError(404, 'This form is not available.');
   await formCount(sid, token, ev); res.json({ ok: true });
 }));
-// What the builder's Results page shows: totals for one of the studio's own forms over the last so many days.
+// What the builder's Results page shows: totals for one of the studio's own forms from one day to another, both included (from, to), or over the last so many days.
 app.get('/api/formstats', auth, staff, wrap(async (req, res) => {
   const token = String(req.query.token || ''), sid = req.user.studio_id, days = Math.max(1, Math.min(365, Number(req.query.days) || 30)); if (!tokenOk(token) || studioOfToken(token) !== sid) throw new HttpError(404, 'That form was not found.');
-  const since = new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10), rows = await q('select k, sum(n) as n, min(day) as first from form_stats where studio_id=$1 and token=$2 and day >= $3 group by k', [sid, token, since]);
+  const isDay = v => /^\d{4}-\d\d-\d\d$/.test(String(v || '')), since = isDay(req.query.from) ? String(req.query.from) : new Date(Date.now() - (days - 1) * 864e5).toISOString().slice(0, 10), until = isDay(req.query.to) ? String(req.query.to) : '9999-12-31', rows = await q('select k, sum(n) as n from form_stats where studio_id=$1 and token=$2 and day >= $3 and day <= $4 group by k', [sid, token, since, until]);
   const first = (await q('select min(day) as d from form_stats where studio_id=$1 and token=$2', [sid, token]))[0] || {}, out = { view: 0, start: 0, done: 0, q: {}, days, since, first: first.d || '' };
   rows.forEach(r => { const n = Number(r.n) || 0; if (r.k.startsWith('q:')) out.q[r.k.slice(2)] = n; else if (r.k in out) out[r.k] = n; });
-  await q('delete from form_stats where studio_id=$1 and day < $2', [sid, new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10)]).catch(() => { });
+  await q('delete from form_stats where studio_id=$1 and day < $2', [sid, new Date(Date.now() - 3650 * 864e5).toISOString().slice(0, 10)]).catch(() => { });   // ten years: "All time" means it
   res.json(out);
 }));
 // Answers given after the first save (form.early), added to that same lead. It has its own, roomier limit because it can never start a lead: without the
@@ -2728,7 +2734,7 @@ app.post('/api/public/form/:token', limit('form', 12, 6e5), wrap(async (req, res
   const files = bot ? [] : await formFilesOf(req.params.token, b.files);
   const r = await withStudio(sid, baseUrl(req), api => api.call('publicFormSubmit(a.t, a.answers, a.x)', { t: req.params.token, answers, x: { web: webOf(req, api.cfg, b.web), bot, part: b.part === true, peek: b.peek === true, resume: String(b.resume || '').slice(0, 80), files } }));
   if (r.out.error) throw new HttpError(400, r.out.error); const pid = r.out.pid; delete r.out.pid; if (pid && files.length) await formFilesKeep(sid, pid, files);
-  if (!bot && !b.part && !b.peek) await q('insert into form_stats(studio_id, token, day, k, n) values($1,$2,$3,$4,1) on conflict (studio_id, token, day, k) do update set n = n + 1', [sid, req.params.token, new Date().toISOString().slice(0, 10), 'done']).catch(() => { });   // a sent form, for the Results page
+  if (!bot && !b.part && !b.peek) await formCount(sid, req.params.token, ['done']).catch(() => { });   // a sent form, for the Results page
   res.json(r.out);
 }));
 

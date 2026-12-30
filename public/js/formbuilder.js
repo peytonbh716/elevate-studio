@@ -423,7 +423,7 @@ VIEWS['form-edit'] = () => {
     : `${seg('fb.flow', [['steps', 'One at a time'], ['', 'All on one page']], steps ? 'steps' : '', 'How questions are shown')}<div class="row fbx-tools">${steps ? `<div class="fbx-stepnav"><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="-1" aria-label="Previous question">‹</button><span class="small" id="fb-step-n"></span><button type="button" class="btn sm ghost" data-act="fb.step" data-dir="1" aria-label="Next question">›</button></div>` : fbColsRow()}</div>`}</div>
     <div class="fb-pv fbx-canvas${trying && FBX.phone ? ' phone' : ''}${steps ? ' one' : ''}"><div id="fb-preview"></div></div></div>`;
   const body = view === 'share' ? `<div class="fbt-page"><div class="fbt-sheet"><h2>${lead ? 'Put your form to work' : 'Send it to a client'}</h2>${FBX.dirty ? '<p class="note small" style="margin:12px 0">You have changes that are not saved. People see the form as it was last saved.</p>' : ''}<div id="fb-share" data-sec="Share">${fbShareBody()}</div></div></div>`
-    : view === 'stats' ? `<div class="fbt-page"><div class="fbt-sheet"><div class="row between" style="margin-bottom:14px"><h2>How far people get</h2>${seg('fb.statsDays', [['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['365', 'A year']], String(FBX.statsDays || 30), 'Time')}</div><div class="fbs-wrap">${fbStatsHTML()}</div></div></div>`
+    : view === 'stats' ? `<div class="fbt-page"><div class="fbt-sheet"><div class="row between" style="margin-bottom:14px"><h2>How far people get</h2>${fbStatsPick()}</div><div class="fbs-wrap">${fbStatsHTML()}</div></div></div>`
     : view === 'map' ? `<div class="fbt-page"><div class="fbt-sheet wide"><h2>Where each answer leads</h2><p class="small muted" style="margin:4px 0 14px">Add a branch to skip people ahead, end the form early, or send them to another page.</p><div class="fbx-canvas fbm-wrap">${fbMapHTML()}</div></div></div>`
     : trying ? canvas : `<aside class="fbt-left" aria-label="Questions">${fbLeftHTML()}</aside>${canvas}<aside class="fb-side fbt-right" aria-label="Settings">${fbSideHTML()}</aside>`;
   return `<div class="fbt" id="fbt"><header class="fbt-top"><div class="fbt-name"><a href="#forms" data-act="fb.back" class="back">‹ Forms</a><input data-fb="name" id="fb-name" aria-label="Form name" title="Form name" value="${esc(FB.name)}"></div>
@@ -435,12 +435,37 @@ VIEWS['form-edit'] = () => {
    The public form counts, per day, how often it was opened, started and sent, and how many people answered each question
    (form_stats in src/worker.js; counts only). This page turns that into one bar per question and names the biggest drop. */
 let FBS = { key: '', data: null, err: '', busy: false };
-function fbStatsLoad(force) {
-  if (!FB || !FB.token || !HOSTED) return; const days = Number(FBX.statsDays) || 30, key = FB.token + '|' + days; if (FBS.busy || (!force && FBS.key === key && (FBS.data || FBS.err))) return;
-  FBS = { key, data: null, err: '', busy: true };
-  api('GET', `/api/formstats?token=${encodeURIComponent(FB.token)}&days=${days}`).then(j => { FBS.data = j; }).catch(e => { FBS.err = e.message || 'The results could not be loaded.'; }).then(() => { FBS.busy = false; if (FB && FBX.view === 'stats') render(); });
+/* The time frame: a ready-made one, or any two days (both included). The ready-made one is remembered on this device; picked dates are not, they go stale. */
+const FBS_PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['two', 'Today and yesterday'], ['d7', 'Last 7 days'], ['d30', 'Last 30 days'], ['d90', 'Last 90 days'], ['month', 'This month'], ['lastmonth', 'Last month'], ['year', 'This year'], ['all', 'All time'], ['pick', 'Pick dates…']];
+let FBSP = null;
+const fbsPer = () => { if (!FBSP) { let k = ''; try { k = localStorage.getItem('crm-form-per') || ''; } catch (e) { /* not remembered */ } FBSP = { k: k !== 'pick' && FBS_PERIODS.some(x => x[0] === k) ? k : 'd30', from: '', to: '' }; } return FBSP; };
+// Today where the studio is: the server counts by that day, also when the owner is looking from somewhere else.
+const fbsToday = () => { const z = (S.settings.studio || {}).tz; try { return new Intl.DateTimeFormat('en-CA', { timeZone: z || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); } catch (e) { return today(); } };
+function fbsRange(p) {
+  const t = fbsToday(), m = t.slice(0, 7) + '-01', back = n => [addDays(t, -n), t];
+  if (p.k === 'pick') return p.from <= p.to ? [p.from, p.to] : [p.to, p.from];
+  if (p.k === 'yesterday') return [addDays(t, -1), addDays(t, -1)];
+  if (p.k === 'month') return [m, t]; if (p.k === 'year') return [t.slice(0, 4) + '-01-01', t]; if (p.k === 'all') return ['0000-01-01', t];
+  if (p.k === 'lastmonth') { const e = addDays(m, -1); return [e.slice(0, 7) + '-01', e]; }
+  return back({ today: 0, two: 1, d7: 6, d90: 89 }[p.k] ?? 29);
 }
-ACT['fb.statsDays'] = d => { FBX.statsDays = Number(d.v) || 30; fbStatsLoad(); render(); };
+const fbsWhen = () => { const p = fbsPer(), [a, b] = fbsRange(p); return p.k === 'all' ? 'Everything counted so far' : a === b ? fmtD(a) : `${fmtD(a)} to ${fmtD(b)}`; };
+function fbStatsPick() {
+  const p = fbsPer(), day = (k, l, v) => `<label class="fbs-day"><span>${l}</span><input class="inp" type="date" id="fbs-${k}" data-chg="fb.statsDay" data-k="${k}" value="${v}" max="${fbsToday()}"></label>`;
+  return `<div class="fbs-pick"><div class="row"><select class="inp" data-chg="fb.statsPer" id="fbs-per" aria-label="Time frame">${opts(FBS_PERIODS, p.k)}</select><button type="button" class="btn sm ghost" data-act="fb.statsNew" id="fbs-new">Refresh</button></div>
+    ${p.k === 'pick' ? `<div class="row">${day('from', 'From', p.from)}${day('to', 'To', p.to)}</div>` : ''}<span class="small muted" id="fbs-when">${esc(fbsWhen())}</span></div>`;
+}
+CHG['fb.statsPer'] = v => { const p = fbsPer(); if (v === 'pick') { const [a, b] = p.k === 'all' ? [addDays(fbsToday(), -29), fbsToday()] : fbsRange(p); p.from = a; p.to = b; } p.k = v; if (v !== 'pick') try { localStorage.setItem('crm-form-per', v); } catch (e) { /* not remembered */ } fbStatsLoad(); render(); };
+let fbsWait = 0;
+CHG['fb.statsDay'] = (v, d) => { if (!/^\d{4}-\d\d-\d\d$/.test(v || '') || v < '2000') return; fbsPer()[d.k === 'to' ? 'to' : 'from'] = v; clearTimeout(fbsWait); fbsWait = setTimeout(() => { fbStatsLoad(); fbStatsDraw(); }, 350); };
+ACT['fb.statsNew'] = () => { fbStatsLoad(true); fbStatsDraw(); };
+function fbStatsLoad(force) {
+  if (!FB || !FB.token || !HOSTED) return; const [from, to] = fbsRange(fbsPer()), key = [FB.token, from, to].join('|'); if (FBS.key === key && (FBS.busy || (!force && (FBS.data || FBS.err)))) return;
+  const mine = FBS = { key, data: null, err: '', busy: true };   // an answer that comes in after another time frame was picked goes to its own box, not on screen
+  api('GET', `/api/formstats?token=${encodeURIComponent(FB.token)}&from=${from}&to=${to}`).then(j => { mine.data = j; }).catch(e => { mine.err = e.message || 'The results could not be loaded.'; }).then(() => { mine.busy = false; if (mine === FBS && FB && FBX.view === 'stats') fbStatsDraw(); });
+}
+// Only the numbers are drawn again, so a date can be typed without the box being swapped out under the cursor.
+function fbStatsDraw() { const w = document.querySelector('.fbs-wrap'); if (!w) return render(); w.innerHTML = fbStatsHTML(); const l = document.getElementById('fbs-when'); if (l) l.textContent = fbsWhen(); }
 // One row per question someone can answer, in the order people meet them. "left" is how many of the people who started did not answer it.
 function fbStatsRows(d) {
   const qs = FB.fields.filter(f => !CF_LAYOUT.includes(f.type) && f.type !== 'hidden'), start = Math.max(d.start, ...qs.map(f => d.q[f.id] || 0), d.done), rows = []; let prev = start;
@@ -453,7 +478,7 @@ function fbStatsHTML() {
   if (FBS.err) return `<div class="fbs"><p class="note">${esc(FBS.err)}</p></div>`;
   if (!d) return '<div class="fbs"><p class="small muted">Loading the results…</p></div>';
   const r = fbStatsRows(d), any = d.view || r.start || d.done;
-  if (!any) return `<div class="fbs">${empty('No visits counted yet', d.first ? 'Nobody opened this form in this time frame. Try a longer one.' : 'Counting starts the first time someone opens the live form. Share its link or put it on your site, then check back.')}</div>`;
+  if (!any) return `<div class="fbs">${empty('No visits counted yet', d.first ? 'Nobody opened this form in this time frame. Try a different one.' : 'Counting starts the first time someone opens the live form. Share its link or put it on your site, then check back.')}</div>`;
   const top = r.worst && r.worst.drop >= r.sendDrop ? `<p class="fbs-call" id="fbs-worst"><b>Biggest drop: question ${r.worst.n}.</b> ${r.worst.drop} of the ${r.worst.drop + r.worst.got} people who reached “${esc(r.worst.label)}” stopped there (${r.worst.dropPct}%).${r.worst.optional ? ' It is not required, so some of them may have skipped it and kept going.' : ''}</p>` : r.sendDrop ? `<p class="fbs-call" id="fbs-worst"><b>Biggest drop: the Send button.</b> ${r.sendDrop} people answered the last question and did not send the form (${r.sendPct}%).</p>` : '';
   return `<div class="fbs"><div class="fbs-tiles">${tile('fbs-view', 'Opened', d.view, '')}${tile('fbs-start', 'Started', r.start, d.view ? pc(r.start, d.view) + ' of those who opened it' : '')}${tile('fbs-done', 'Sent', d.done, r.start ? pc(d.done, r.start) + ' of those who started' : '')}</div>
     ${top}
