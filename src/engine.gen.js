@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.28.2";
+export const VERSION = "3.29.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -572,7 +572,7 @@ function leadCall(p, met) {
 /* The numbers for one set of leads, by what their stages mean. */
 function pipeNumbers(list) {
   const met = new Set(S.appts.filter(a => a.projectId && a.status !== 'cancelled' && salesAppt(a)).map(a => a.projectId)), out = { leads: list.length, booked: 0, taken: 0, missed: 0, won: 0, wonCall: 0, lost: 0, value: 0 };
-  list.forEach(p => { const c = leadCall(p, met); if (c.call) out.booked++; if (c.took) out.taken++; if (c.miss) out.missed++; if (c.won && c.took) out.wonCall++; if (c.won) { out.won++; out.value += projMoney(p).total || p.estValue || 0; } if (p.status === 'lost') out.lost++; });
+  list.forEach(p => { const c = leadCall(p, met); if (c.call) out.booked++; if (c.took) out.taken++; if (c.miss) out.missed++; if (c.won && c.took) out.wonCall++; if (c.won) { out.won++; out.value += projMoney(p).count || p.estValue || 0; } if (p.status === 'lost') out.lost++; });
   return out;
 }
 /* Calls that never went through the scheduler here: booked in another tool before an import, or a card moved by hand to "Call booked".
@@ -746,9 +746,9 @@ function conflictsFor(p) {
 }
 function projMoney(p) {
   const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft');
-  if (invs.length) return invs.reduce((a, i) => { const t = invTotals(i); a.total += t.total; a.paid += t.paid; a.balance += t.balance; return a; }, { total: 0, paid: 0, balance: 0, est: false });
+  if (invs.length) return invs.reduce((a, i) => { const t = invTotals(i); a.total += t.total; a.paid += t.paid; a.balance += t.balance; a.count += t.total - invCut(i); return a; }, { total: 0, paid: 0, balance: 0, count: 0, est: false });
   const pk = pkg(p.packageId); const v = p.estValue || (pk ? pk.price : 0);
-  return { total: v, paid: 0, balance: v, est: true };
+  return { total: v, paid: 0, balance: v, count: v, est: true };
 }
 
 /* ---------- invoices ---------- */
@@ -759,6 +759,22 @@ function invTotals(inv) {
   // Money given back comes off what was paid. It does not make the client owe it again: what is still to pay stays as it was.
   const got = r2(inv.schedule.filter(x => x.paidAt).reduce((s, x) => s + x.amount, 0)), refunded = r2(inv.schedule.reduce((s, x) => s + refunds(x), 0));
   return { sub: r2(sub), disc: r2(disc), tax, fees, total, paid: r2(got - refunded), refunded, balance: r2(total - got) };
+}
+/* ---------- lines that are not income ----------
+   A line with noCount (a card fee passed on to the client, say) is billed and paid like any other, and left out of the studio's own numbers.
+   The client never sees the mark (noMark in ctx-extra.js). What a client owes and has paid always stays the full amount: total, paid, balance.
+   Reports, goals and booked value read projMoney().count and payments()[].count instead. The left-out part is spread over the payments by size,
+   after any discount and with its tax, and rounded so that the parts add up to the whole. Late fees have no line, so they always count. */
+function cutShare(inv) {
+  const l = inv.items || [], v = i => (Number(i.qty) || 0) * (Number(i.price) || 0); if (!l.some(i => i.noCount)) return 0;
+  const sub = l.reduce((s, i) => s + v(i), 0), cut = l.reduce((s, i) => s + (i.noCount ? v(i) : 0), 0); return sub > 0 ? Math.min(1, Math.max(0, cut / sub)) : 0;
+}
+const invCut = inv => { const s = cutShare(inv); if (!s) return 0; const t = invTotals(inv); return r2((t.total - t.fees) * s); };
+// The part of one payment (or of money given back from it) that is left out.
+function partCut(inv, part, back) {
+  const s = cutShare(inv); if (!s) return 0; const own = x => (Number(x.amount) || 0) - ((x.lateFee && Number(x.lateFee.amount)) || 0); let run = 0, was = 0, cut = 0;
+  for (const x of inv.schedule) { was = run; run += own(x); if (x === part || x.id === part.id) { cut = r2(r2(run * s) - r2(was * s)); break; } }
+  return back == null ? cut : part.amount > 0 ? r2(back * cut / part.amount) : 0;
 }
 /* ---------- late fees ----------
    settings.payments.lateFee = { on, type: 'flat' | 'pct', value, days, from }. The fee is added to the late payment itself (part.lateFee = { amount, at, how }),
@@ -850,11 +866,12 @@ function nextInvNumber() { const n = (S.settings.invoiceSeq || 1000) + 1; S.sett
 /* Money and leads from an old CRM do not always say when. Those are kept, and left out of every "this month" and "this year" number:
    guessing a date (above all today's) makes six years of income look like one good month. All time still counts them. */
 const payDated = (inv, x) => !x.undated && !(inv.imp && x.label === 'Paid before import' && !x.dated);
-// Every payment as one line: its day, amount and where it stands. The money chart and the yearly goal read this, here and on the server.
+// Every payment as one line: its day, amount and where it stands. Money received is what counts (see noCount above); money still owed is the full amount.
+// The money chart and the yearly goal read this, here and on the server.
 function moneyLines(bare) {
   const td = today(), now = nowISO(), out = []; S.invoices.forEach(inv => { if (inv.status === 'draft') return; const p = proj(inv.projectId);
-    inv.schedule.forEach(x => { const a = Number(x.amount) || 0; if (!a) return; let d, k; if (x.paidAt) { if (!payDated(inv, x)) return; d = dayOf(x.paidAt); k = 'paid'; (x.refunds || []).forEach(r => { const y = { d: dayOf(r.at), a: -r.amount, k: 'paid' }; out.push(bare ? y : Object.assign(y, { who: p ? p.name : '', t: 'Refund: ' + (x.label || ''), inv: inv.id })); }); } else { if (!p || p.status === 'lost' || !x.due) return; d = x.due; k = x.apWait && x.apWait > now ? 'wait' : d < td ? 'late' : 'next'; }
-      out.push(bare ? { d, a, k } : { d, a, k, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
+    inv.schedule.forEach(x => { let a = Number(x.amount) || 0, c = 0; if (!a) return; let d, k; if (x.paidAt) { if (!payDated(inv, x)) return; d = dayOf(x.paidAt); k = 'paid'; c = partCut(inv, x); a = r2(a - c); (x.refunds || []).forEach(r => { const y = { d: dayOf(r.at), a: -r2(r.amount - partCut(inv, x, r.amount)), k: 'paid' }; out.push(bare ? y : Object.assign(y, { who: p ? p.name : '', t: 'Refund: ' + (x.label || ''), inv: inv.id })); }); } else { if (!p || p.status === 'lost' || !x.due) return; d = x.due; k = x.apWait && x.apWait > now ? 'wait' : d < td ? 'late' : 'next'; }
+      if (!a) return; out.push(bare ? { d, a, k } : { d, a, k, c, who: p ? p.name : '', t: x.label || '', inv: inv.id }); }); }); return out; }
 let IMPDAY = null;   // the day each import ran, for leads that came in before this was kept track of
 function leadDated(p) {
   if (p.notLead) return false;
@@ -896,7 +913,7 @@ const nameKey = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 const typeNamed = (t, title) => { const k = nameKey(title); return !!k && [t.name].concat(String(t.calName || '').split(',')).some(n => nameKey(n) === k); };
 const apptIs = (a, id) => (a.typeId ? a.typeId === id : (t => !!t && typeNamed(t, a.title))(((S.settings || {}).sessionTypes || []).find(t => t.id === id)));
 // A plan can cost more or less than the listed price (adj: 5 is 5% more, -3 is 3% less). It is its own line on the invoice, so the client sees why.
-function planLine(inv, plan) { inv.items = inv.items.filter(i => !i.planAdj); const n = Number(plan && plan.adj) || 0; if (!n || inv.custom) return; const sub = inv.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0), amt = r2(sub * n / 100); if (amt) inv.items.push({ desc: `${plan.name} (${n > 0 ? '+' : ''}${n}%)`, qty: 1, price: amt, planAdj: true }); }
+function planLine(inv, plan) { const off = inv.items.some(i => i.planAdj && i.noCount); inv.items = inv.items.filter(i => !i.planAdj); const n = Number(plan && plan.adj) || 0; if (!n || inv.custom) return; const sub = inv.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0), amt = r2(sub * n / 100); if (amt) inv.items.push({ desc: `${plan.name} (${n > 0 ? '+' : ''}${n}%)`, qty: 1, price: amt, planAdj: true, ...(off ? { noCount: true } : {}) }); }
 // What each copy of a repeating invoice comes to.
 const recurTotal = inv => (inv.recur && inv.recur.items ? r2(inv.recur.items.reduce((n, x) => n + x.qty * x.price, 0) * (1 + (Number(inv.taxRate) || 0) / 100)) : invBase(inv));
 // What the items come to, without any late fee.
@@ -1275,7 +1292,7 @@ function proposalContract(pr, p, inv, opt = {}) {
    (held = the proposal's id) and can be changed until it goes out. The client gets one page at a time: welcome, invoice, agreement, payment, thank
    you. Nothing is owed until the agreement is signed. Every page reads the same invoice, so the numbers always match. */
 const finalInv = pr => (pr && pr.final && S.invoices.find(i => i.id === pr.invoiceId)) || null;
-const finalItems = (pk, adds) => [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: Number(pk.price) || 0, pkgId: pk.id }].concat(adds.map(a => ({ desc: a.name, qty: 1, price: Number(a.price) || 0, addId: a.id })));
+const finalItems = (pk, adds) => [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: Number(pk.price) || 0, pkgId: pk.id }].concat(adds.map(a => ({ desc: a.name, qty: 1, price: Number(a.price) || 0, addId: a.id, ...(a.noCount ? { noCount: true } : {}) })));
 function finalMake(pr, opt = {}) {
   const p = proj(pr.projectId), sel0 = pr.selected || {}, pk = pkg(sel0.packageId || (pr.packageIds || [])[0]); if (!pk) return null; const adds = (sel0.addonIds || pr.addonIds || []).map(id => S.addons.find(a => a.id === id)).filter(Boolean);
   pr.final = true; pr.packageIds = [pk.id]; pr.addonIds = adds.map(a => a.id); pr.planIds = []; pr.selected = { packageId: pk.id, addonIds: pr.addonIds.slice() };
@@ -1329,7 +1346,7 @@ function selectProposal(pr, packageId, addonIds, opt = {}) {
   if (oldI) S.invoices = S.invoices.filter(i => i !== oldI);
   if (opt.planId && (pr.planIds || []).concat(pr.planTplId).includes(opt.planId) && S.planTpls.some(t => t.id === opt.planId)) { if (opt.planId !== pr.planTplId) { pr.planIds = [...new Set((pr.planIds || []).concat(pr.planTplId))]; pr.planTplId = opt.planId; } }
   pr.selected = { packageId, addonIds: addonIds || [] }; p.packageId = packageId;
-  const items = [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: pk.price, pkgId: pk.id }].concat((addonIds || []).map(id => S.addons.find(a => a.id === id)).filter(Boolean).map(a => ({ desc: a.name, qty: 1, price: a.price, addId: a.id })));
+  const items = [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: pk.price, pkgId: pk.id }].concat((addonIds || []).map(id => S.addons.find(a => a.id === id)).filter(Boolean).map(a => ({ desc: a.name, qty: 1, price: a.price, addId: a.id, ...(a.noCount ? { noCount: true } : {}) })));
   const inv = newInvoice(p, { title: pk.name, items, planTplId: pr.planTplId, ts: opt.ts }); inv.held = pr.id; pr.invoiceId = inv.id; if (pkgMonthly(pk)) inv.monthly = pkgMonthly(pk);
   // The agreement goes out now, with this invoice's figures in it. The invoice itself waits as a draft: nothing is owed until the agreement is signed.
   if (pr.autopayMust) inv.autopayMust = true;
@@ -3167,7 +3184,7 @@ function guestSlice(x, cfg) {
   out.contacts = [{ id: 'guest', name: g.name, partnerName: '', email: g.email, phone: '', tags: [], notes: '' }];
   out.projects = [{ id: p.id, contactId: 'guest', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: plan ? p.venue : '', city: plan ? p.city : '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: g.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on),
     place: plan ? placeOf(p) : null, timeline: plan ? (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })) : [], deliverables: [] }];
-  out.invoices = money ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)) : [];
+  out.invoices = money ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => noMark(invShut(i) ? Object.assign({}, i, { shut: true }) : i)) : [];
   return out;
 }
 // Whose shared files a link may open: the client's own link, and someone who may see the schedule and files.
@@ -3181,7 +3198,7 @@ function payerSlice(x, cfg) {
   out.contacts = [{ id: 'payer', name: py.name, partnerName: '', email: py.email, phone: '', tags: [], notes: '' }];
   out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
   out.contracts = S.contracts.filter(c => c.projectId === p.id && (c.payerId === py.id || c.otherId === py.id) && c.status !== 'draft').map(c => Object.assign({}, c, { body: '', audit: c.payerId === py.id ? c.audit : [], parentId: '' }));
-  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
+  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => noMark(invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
   return out;
 }
 /* Someone chose a collection in a shared pricing guide. They become a lead (or the lead they already are), and a draft proposal waits for the studio.
@@ -3228,6 +3245,8 @@ const eventDays = () => S.projects.filter(o => o.status === 'active' && o.booked
 let DAYS_KEPT = null;   // set by the server when the leads were not loaded (see the booking page in worker.js)
 function busyDays() { return S.settings.availability.blockEventDays && DAYS_KEPT ? DAYS_KEPT : S.settings.availability.blockEventDays ? S.projects.filter(o => o.status === 'active' && o.bookedAt && o.eventDate && !dateLetGo(o)).map(o => o.eventDate) : []; }
 
+// "Don't count in my numbers" is between the studio and its reports: a client's copy never holds it.
+const noMark = o => { const drop = x => { if (!x || !x.noCount) return x; const y = Object.assign({}, x); delete y.noCount; return y; }, n = drop(o); if (!n || !(n.items || []).some(i => i.noCount) && !((n.recur || {}).items || []).some(i => i.noCount)) return n; return Object.assign({}, n, { items: n.items.map(drop) }, n.recur && n.recur.items ? { recur: Object.assign({}, n.recur, { items: n.recur.items.map(drop) }) } : {}); };
 /* The slice of studio data one client may see: their own project and nothing else. */
 function portalSlice(token, cfg) {
   const p = projectByToken(token); if (!p) { const x = payerByToken(token); if (x) return payerSlice(x, cfg); const y = guestByToken(token); return y ? guestSlice(y, cfg) : null; }
@@ -3243,9 +3262,9 @@ function portalSlice(token, cfg) {
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
   out.contracts = S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId).map(x => Object.assign({}, x, { body: '' }));
-  out.invoices = S.invoices.filter(x => x.projectId === pid && (x.status !== 'draft' || (x.held && proposals.some(q => q.final && q.invoiceId === x.id))));   // a final proposal shows its invoice before it is signed; it cannot be paid yet (payable)
+  out.invoices = S.invoices.filter(x => x.projectId === pid && (x.status !== 'draft' || (x.held && proposals.some(q => q.final && q.invoiceId === x.id)))).map(noMark);   // a final proposal shows its invoice before it is signed; it cannot be paid yet (payable)
   out.formSends = sends; out.forms = S.forms.filter(f => fids.has(f.id)).map(f => Object.assign({}, f, { token: '' }));
-  out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id));
+  out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id)).map(noMark);
   out.messages = S.messages.filter(m => m.projectId === pid && (m.dir === 'in' || m.status === 'sent') && !notTheirs(m, p)).slice(-40);
   out.appts = busyAppts(pid); out.busyDays = busyDays();
   return out;
@@ -4391,7 +4410,7 @@ function mcpCall(a) {
   if (name === 'pipeline_summary') {
     const live = S.projects.filter(p => p.status === 'active');
     return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
-      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).total, 0) }; }),
+      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }; }),
       owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
   }
