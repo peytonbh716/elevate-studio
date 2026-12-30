@@ -57,8 +57,9 @@ function drMailBack() {
   if (Date.now() - d.at > 15000) f.insertAdjacentHTML('afterbegin', `<p class="small muted dr-line" id="dr-mail">Your unsent draft from ${esc(drAgo(d))} is back. <button type="button" class="linkbtn" data-act="dr.mailClear" data-id="${esc(id)}">Clear it</button></p>`);
 }
 ACT['dr.mailClear'] = d => { drDrop('mail', d.id); const f = drMailForm(); if (f) { delete f.dataset.typed; const b = f.querySelector('textarea[name=body]'); if (b) b.value = ''; if (f.closest('#modal-root')) { const s = f.querySelector('[name=subject]'); if (s) s.value = f.dataset.subj || ''; if (b) rtPull(b.id); const l = document.getElementById('dr-mail'); if (l) l.remove(); return; } } render(); };
-{ const was = FORM['email.send']; FORM['email.send'] = async (v, f) => { const n = S.messages.length, r = await was(v, f); if (S.messages.length > n) { drDrop('mail', v.id); const g = drMailForm(); if (g && String((g.querySelector('textarea[name=body]') || {}).value || '') === v.body) { delete g.dataset.typed; render(); } } return r; }; }
-{ const was = sendEmail; sendEmail = function (p, m, o) { const r = was.apply(this, arguments); if (!(o || {}).auto) { drDrop('mail', p.id); const f = drMailForm(); if (f && (f.querySelector('[name=id]') || {}).value === p.id) delete f.dataset.typed; } return r; }; }
+let DR_OWN = false;   // true while the email being written is the one going out. Any other email to them (a contract, an invoice, one to many) leaves the draft alone.
+{ const was = FORM['email.send']; FORM['email.send'] = async (v, f) => { const n = S.messages.length; let r; DR_OWN = true; try { r = was(v, f); } finally { DR_OWN = false; } r = await r; if (S.messages.length > n) { drDrop('mail', v.id); const g = drMailForm(); if (g && String((g.querySelector('textarea[name=body]') || {}).value || '') === v.body) { delete g.dataset.typed; render(); } } return r; }; }
+{ const was = sendEmail; sendEmail = function (p, m, o) { const r = was.apply(this, arguments); if (DR_OWN && !(o || {}).auto) { drDrop('mail', p.id); const f = drMailForm(); if (f && (f.querySelector('[name=id]') || {}).value === p.id) delete f.dataset.typed; } return r; }; }
 { const was = ACT['h.logout']; if (was) ACT['h.logout'] = d => { ['mail', 'doc'].forEach(k => drAll(k).forEach(x => drDrop(k, x.id))); return was(d); }; }
 
 /* ---------- forms and workflows ---------- */

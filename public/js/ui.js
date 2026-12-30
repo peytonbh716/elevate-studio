@@ -136,7 +136,7 @@ function formVals(f) {
 /* A win: a lead just became a client. The best moment in the owner's week gets more than a grey toast: the stage, the name and
    the amount, which counts up, and the card on the board lights for a moment. With reduced motion it simply appears. */
 function win(p, label, amount) {
-  if (typeof document === 'undefined') return; const amt = Math.round(amount || projMoney(p).total || p.estValue || 0), calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
+  if (typeof document === 'undefined') return; const amt = Math.round(amount || projMoney(p).count || p.estValue || 0), calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
   const t = document.createElement('div'); t.className = 'win'; t.setAttribute('role', 'status');
   const k = document.createElement('span'); k.className = 'win-k'; k.textContent = label || stage(p.stage).name; const n = document.createElement('b'); n.className = 'win-n'; n.textContent = coupleName(contactOf(p)); t.append(k, n);
   if (amt > 0) { const v = document.createElement('span'); v.className = 'win-v'; v.textContent = money(calm ? amt : 0); t.appendChild(v);

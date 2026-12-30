@@ -1551,3 +1551,11 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **The builder's panels wait while the mouse button is down** (`CV_DOWN`), or the button being pressed is replaced before the press ends and nothing happens.
 - **Anything that takes time to arrive** (an upload) finds its place with `sbPin(path)`, never with the path itself: pieces move, pages change, Undo replaces the draft.
 - The phone layout of the app ends at 900px. The folded menu starts at 901px. Keep the two together.
+
+## 3.29.0
+
+- **Two kinds of amounts.** What a client owes, paid or gets back is always the full amount (`invTotals`, `projMoney().total/paid/balance`, `payments()[].amount`). What the studio's own numbers show leaves out invoice lines with `noCount` ("Don't count in my numbers"): `projMoney().count`, `payments()[].count`, and the paid lines of `moneyLines()`. A new report, goal or booked value uses `count`. Tax exports (`rep.export`, `qbRows`) use `amount`.
+- `partCut(inv, part, back)` is the left-out part of one payment or refund. It is rounded along the schedule, so the parts add up to `invCut(inv)`. Late fees always count.
+- **The mark is private.** Every client copy of an invoice or add-on goes through `noMark` (ctx-extra.js). A new way to show an invoice to a client needs it too.
+- An add-on carries `noCount` to the lines made from it (`finalItems`, `selectProposal`, `invoice.addfrom`). Changing the add-on does not change invoices that exist.
+- **Only the email being written clears its draft** (`DR_OWN` in drafts.js). A contract, an invoice or an email to many leaves it alone.

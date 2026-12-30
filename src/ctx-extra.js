@@ -18,7 +18,7 @@ function guestSlice(x, cfg) {
   out.contacts = [{ id: 'guest', name: g.name, partnerName: '', email: g.email, phone: '', tags: [], notes: '' }];
   out.projects = [{ id: p.id, contactId: 'guest', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: plan ? p.venue : '', city: plan ? p.city : '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: g.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on),
     place: plan ? placeOf(p) : null, timeline: plan ? (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })) : [], deliverables: [] }];
-  out.invoices = money ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)) : [];
+  out.invoices = money ? S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => noMark(invShut(i) ? Object.assign({}, i, { shut: true }) : i)) : [];
   return out;
 }
 // Whose shared files a link may open: the client's own link, and someone who may see the schedule and files.
@@ -32,7 +32,7 @@ function payerSlice(x, cfg) {
   out.contacts = [{ id: 'payer', name: py.name, partnerName: '', email: py.email, phone: '', tags: [], notes: '' }];
   out.projects = [{ id: p.id, contactId: 'payer', name: p.name, type: p.type, stage: '', status: p.status, eventDate: p.eventDate, venue: '', city: '', services: '', packageId: '', bookedAt: p.bookedAt, created: p.created, team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: py.token, away: p.away ? { in: awayIn(p) } : null, autopay: null, noLateFee: !!p.noLateFee || !!(p.autopay && p.autopay.on), timeline: [], deliverables: [] }];
   out.contracts = S.contracts.filter(c => c.projectId === p.id && (c.payerId === py.id || c.otherId === py.id) && c.status !== 'draft').map(c => Object.assign({}, c, { body: '', audit: c.payerId === py.id ? c.audit : [], parentId: '' }));
-  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => (invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
+  out.invoices = py.only ? [] : S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft').map(i => noMark(invShut(i) ? Object.assign({}, i, { shut: true }) : i)); docStylesFor(out, out.contracts);
   return out;
 }
 /* Someone chose a collection in a shared pricing guide. They become a lead (or the lead they already are), and a draft proposal waits for the studio.
@@ -79,6 +79,8 @@ const eventDays = () => S.projects.filter(o => o.status === 'active' && o.booked
 let DAYS_KEPT = null;   // set by the server when the leads were not loaded (see the booking page in worker.js)
 function busyDays() { return S.settings.availability.blockEventDays && DAYS_KEPT ? DAYS_KEPT : S.settings.availability.blockEventDays ? S.projects.filter(o => o.status === 'active' && o.bookedAt && o.eventDate && !dateLetGo(o)).map(o => o.eventDate) : []; }
 
+// "Don't count in my numbers" is between the studio and its reports: a client's copy never holds it.
+const noMark = o => { const drop = x => { if (!x || !x.noCount) return x; const y = Object.assign({}, x); delete y.noCount; return y; }, n = drop(o); if (!n || !(n.items || []).some(i => i.noCount) && !((n.recur || {}).items || []).some(i => i.noCount)) return n; return Object.assign({}, n, { items: n.items.map(drop) }, n.recur && n.recur.items ? { recur: Object.assign({}, n.recur, { items: n.recur.items.map(drop) }) } : {}); };
 /* The slice of studio data one client may see: their own project and nothing else. */
 function portalSlice(token, cfg) {
   const p = projectByToken(token); if (!p) { const x = payerByToken(token); if (x) return payerSlice(x, cfg); const y = guestByToken(token); return y ? guestSlice(y, cfg) : null; }
@@ -94,9 +96,9 @@ function portalSlice(token, cfg) {
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
   out.proposals = proposals; docStylesFor(out, proposals.concat(S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId)));
   out.contracts = S.contracts.filter(x => x.projectId === pid && x.status !== 'draft' && !x.payerId).map(x => Object.assign({}, x, { body: '' }));
-  out.invoices = S.invoices.filter(x => x.projectId === pid && (x.status !== 'draft' || (x.held && proposals.some(q => q.final && q.invoiceId === x.id))));   // a final proposal shows its invoice before it is signed; it cannot be paid yet (payable)
+  out.invoices = S.invoices.filter(x => x.projectId === pid && (x.status !== 'draft' || (x.held && proposals.some(q => q.final && q.invoiceId === x.id)))).map(noMark);   // a final proposal shows its invoice before it is signed; it cannot be paid yet (payable)
   out.formSends = sends; out.forms = S.forms.filter(f => fids.has(f.id)).map(f => Object.assign({}, f, { token: '' }));
-  out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id));
+  out.packages = S.packages.filter(k => pk.has(k.id)); out.addons = S.addons.filter(a => ad.has(a.id)).map(noMark);
   out.messages = S.messages.filter(m => m.projectId === pid && (m.dir === 'in' || m.status === 'sent') && !notTheirs(m, p)).slice(-40);
   out.appts = busyAppts(pid); out.busyDays = busyDays();
   return out;
@@ -1242,7 +1244,7 @@ function mcpCall(a) {
   if (name === 'pipeline_summary') {
     const live = S.projects.filter(p => p.status === 'active');
     return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
-      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).total, 0) }; }),
+      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }; }),
       owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
   }
