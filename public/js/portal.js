@@ -605,6 +605,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.28.1', [
+    ['Highlighting text never closes a window', 'Let go of the mouse outside the window and it stays open, with everything you typed.'],
+    ['Emails with a contract, invoice, proposal or questionnaire are kept', 'Close one half way and your words are there when you press Send again.'],
+    ['Elevate asks before it throws away typing', 'If you click outside a window or press Escape with something unsaved, you can keep editing.']
+  ]],
   ['3.28.0', [
     ['Give a planner or a parent their own link', 'On a client, open Documents and payments, then People with access. You choose if they see the schedule and files, the invoices, or both. They cannot sign, and they never see messages or contracts.'],
     ['Invoices say "Services"', 'An invoice made without a package used to say "Photography services". You can still change the title on any invoice.'],

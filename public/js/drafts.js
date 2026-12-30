@@ -1,6 +1,6 @@
 'use strict';
 /* Half-finished work is kept. While the form builder or the workflow builder has changes that are not saved, and while an email to a client
-   is being written, a copy is kept on this device every second or so and when the page closes. Coming back offers it again.
+   (or the one that goes with a contract, invoice, proposal or questionnaire) is being written, a copy is kept on this device every second or so and when the page closes. Coming back offers it again.
    Nothing here goes live or is sent: a form or workflow still changes only on Save. Copies are per business and per login, older than 30 days are dropped,
    and signing out clears the emails, since they hold client details. */
 const DR = { last: {}, off: false, days: 30 };
@@ -19,12 +19,34 @@ function drKeep() {
   if (typeof FB !== 'undefined' && FB && FBX.dirty) drPut('form', FB.id, FB, FB.name);
   if (typeof WFC !== 'undefined' && WFC && WFC_DIRTY) drPut('flow', WFC.id, WFC, WFC.name);
   const f = drMailForm(); if (f && f.dataset.typed) { const v = formVals(f); if (String(v.body || '').trim() || (String(v.subject || '').trim() && v.subject !== f.dataset.subj)) drPut('mail', v.id, { subject: v.subject || '', body: v.body || '', to: v.to || '' }, ''); else drDrop('mail', v.id); }
+  drDocKeep();
 }
+/* The email that goes with a contract, invoice, proposal or questionnaire. One draft per document, so words meant for one client never show on another's.
+   It starts with words already in it, so it is only kept once they were changed. dataset.going is set while it is being sent. */
+const drDocForm = () => { const f = document.getElementById('doc-send'); return f && f.querySelector('textarea[name=body]') ? f : null; };
+const drDocId = f => [f.elements.kind.value, f.elements.id.value, f.elements.pid.value].join('-');
+const drDocNow = f => { const v = formVals(f); return { subject: v.subject || '', body: v.body || '', to: v.to || '' }; };
+function drDocKeep() {
+  const f = drDocForm(); if (!f || !f._was || !f.dataset.typed || f.dataset.going) return false; const v = drDocNow(f), id = drDocId(f);
+  if (drSame(v, f._was)) { drDrop('doc', id); return false; } return drPut('doc', id, Object.assign(v, { was: f._was }), '');
+}
+// What was written comes back. If the usual words changed since (a new price or date), it says so, because the draft still has the old ones.
+function drDocBack() {
+  const f = drDocForm(); if (!f || f._was) return; f._was = drDocNow(f); const d = drGet('doc', drDocId(f)); if (!d) return;
+  const x = d.data, stale = x.was && !drSame(x.was.body, f._was.body), b = f.querySelector('textarea[name=body]'); f.elements.subject.value = x.subject; if (f.elements.to && x.to) f.elements.to.value = x.to; b.value = x.body; rtPull(b.id); f.dataset.typed = '1';
+  f.insertAdjacentHTML('afterbegin', `<p class="small muted dr-line" id="dr-doc">Your unsent draft from ${esc(drAgo(d))} is back.${stale ? ' <b>The usual words have changed since, so check any amounts and dates.</b>' : ''} <button type="button" class="linkbtn" data-act="dr.docClear">Start over</button></p>`);
+}
+ACT['dr.docClear'] = () => { const f = drDocForm(); if (!f || !f._was) return; drDrop('doc', drDocId(f)); const b = f.querySelector('textarea[name=body]'); f.elements.subject.value = f._was.subject; if (f.elements.to) f.elements.to.value = f._was.to; b.value = f._was.body; rtPull(b.id); delete f.dataset.typed; LEAVE_W.typed = false; const l = document.getElementById('dr-doc'); if (l) l.remove(); };
+{ const was = ACT['doc.send']; ACT['doc.send'] = function () { const r = was.apply(this, arguments); drDocBack(); return r; }; }
+// Sent, shared or marked as sent: the draft has done its job. Stopped by a missing address or a dead button: it stays.
+{ const was = FORM['doc.send']; FORM['doc.send'] = async (v, f, sub) => { const id = f._was ? drDocId(f) : ''; f.dataset.going = '1'; try { return await was(v, f, sub); } finally { if (f.isConnected) delete f.dataset.going; else if (id) drDrop('doc', id); } }; }
+// True when what is typed in the open window is safe in a draft, so it can close without asking.
+const drHolds = () => { drKeep(); if (DR.off) return false; if (document.querySelector('#modal-root form.mail-new')) return true; return !!drDocForm(); };
 const drMailForm = () => document.querySelector('#modal-root form.mail-new') || document.querySelector('#content form[data-form="email.send"]');
-{ const was = closeModal; closeModal = function () { if (document.querySelector('#modal-root form.mail-new')) { drKeep(); const f = drMailForm(), left = f && f.dataset.typed && drGet('mail', (f.querySelector('[name=id]') || {}).value); if (left && String(left.data.body || '').trim()) toast('Kept as a draft. Press Email to carry on.'); } return was.apply(this, arguments); }; ACT['modal.close'] = closeModal; }
+{ const was = closeModal; closeModal = function () { if (drDocKeep()) toast('Kept as a draft. Press Send on it to carry on.'); if (document.querySelector('#modal-root form.mail-new')) { drKeep(); const f = drMailForm(), left = f && f.dataset.typed && drGet('mail', (f.querySelector('[name=id]') || {}).value); if (left && String(left.data.body || '').trim()) toast('Kept as a draft. Press Email to carry on.'); } return was.apply(this, arguments); }; ACT['modal.close'] = closeModal; }
 setInterval(drKeep, 1500); window.addEventListener('pagehide', drKeep); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') drKeep(); });
-document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('form[data-form="email.send"]'); if (f) f.dataset.typed = '1'; }, true);
-document.addEventListener('change', e => { const f = e.target.closest && e.target.closest('form[data-form="email.send"]'); if (f) f.dataset.typed = '1'; }, true);
+document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('form[data-form="email.send"],#doc-send'); if (f) f.dataset.typed = '1'; }, true);
+document.addEventListener('change', e => { const f = e.target.closest && e.target.closest('form[data-form="email.send"],#doc-send'); if (f) f.dataset.typed = '1'; }, true);
 { const was = render; render = function () { drKeep(); const r = was.apply(this, arguments); drMailBack(); return r; }; }
 
 /* ---------- an email to a client ---------- */
@@ -37,7 +59,7 @@ function drMailBack() {
 ACT['dr.mailClear'] = d => { drDrop('mail', d.id); const f = drMailForm(); if (f) { delete f.dataset.typed; const b = f.querySelector('textarea[name=body]'); if (b) b.value = ''; if (f.closest('#modal-root')) { const s = f.querySelector('[name=subject]'); if (s) s.value = f.dataset.subj || ''; if (b) rtPull(b.id); const l = document.getElementById('dr-mail'); if (l) l.remove(); return; } } render(); };
 { const was = FORM['email.send']; FORM['email.send'] = async (v, f) => { const n = S.messages.length, r = await was(v, f); if (S.messages.length > n) { drDrop('mail', v.id); const g = drMailForm(); if (g && String((g.querySelector('textarea[name=body]') || {}).value || '') === v.body) { delete g.dataset.typed; render(); } } return r; }; }
 { const was = sendEmail; sendEmail = function (p, m, o) { const r = was.apply(this, arguments); if (!(o || {}).auto) { drDrop('mail', p.id); const f = drMailForm(); if (f && (f.querySelector('[name=id]') || {}).value === p.id) delete f.dataset.typed; } return r; }; }
-{ const was = ACT['h.logout']; if (was) ACT['h.logout'] = d => { drAll('mail').forEach(x => drDrop('mail', x.id)); return was(d); }; }
+{ const was = ACT['h.logout']; if (was) ACT['h.logout'] = d => { ['mail', 'doc'].forEach(k => drAll(k).forEach(x => drDrop(k, x.id))); return was(d); }; }
 
 /* ---------- forms and workflows ---------- */
 const DR_KIND = {

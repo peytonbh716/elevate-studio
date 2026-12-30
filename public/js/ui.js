@@ -147,14 +147,31 @@ function win(p, label, amount) {
 // An old "that did not work" must not sit beside good news: anything that works clears it.
 const clearBad = () => document.querySelectorAll('#toasts .toast.bad').forEach(x => x.remove());
 function toast(text, tone = '') { clearBad(); const t = document.createElement('div'); t.className = 'toast ' + tone; t.textContent = text; t.setAttribute('role', 'status'); $('#toasts').appendChild(t); setTimeout(() => t.remove(), tone === 'bad' ? 7000 : 3200); }
+/* Leaving a window by accident. LEAVE_W.typed: something was typed that is not saved. LEAVE_W.down and LEAVE_W.up: where the mouse was pressed and let go, so
+   highlighting text and letting go outside the window is never taken for a click outside it. */
+const LEAVE_W = { typed: false, title: '', saving: false, down: null, up: null };
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', e => { LEAVE_W.down = e.target; LEAVE_W.up = null; }, true); document.addEventListener('pointerup', e => { LEAVE_W.up = e.target; }, true);
+  document.addEventListener('input', e => { const t = e.target; if (t && t.closest && t.closest('#modal-root form') && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.name && !/^(checkbox|radio|range|color|file|search|hidden)$/.test(t.type)))) LEAVE_W.typed = true; }, true);
+}
+// A click outside, Escape and the Back button come here. The Close button and a finished save use closeModal. True when the window closed.
+function modalLeave() {
+  const r = $('#modal-root'); if (!r || !r.classList.contains('open')) return true; if (document.getElementById('modal-ask')) { ACT['modal.keep'](); return false; }
+  if (!LEAVE_W.typed || (typeof drHolds === 'function' && drHolds())) { closeModal(); return true; }
+  LEAVE_W.at = document.activeElement; const a = document.createElement('div'); a.id = 'modal-ask'; a.setAttribute('role', 'alertdialog'); a.setAttribute('aria-modal', 'true'); a.setAttribute('aria-labelledby', 'modal-ask-t');
+  a.innerHTML = '<div class="ask-box"><h3 id="modal-ask-t">Keep editing?</h3><p>What you typed here is not saved.</p><div class="row"><button type="button" class="btn" data-act="modal.drop">Discard</button><button type="button" class="btn primary" data-act="modal.keep">Keep editing</button></div></div>';
+  r.appendChild(a); a.querySelector('.primary').focus({ preventScroll: true }); return false;
+}
+ACT['modal.keep'] = () => { const a = document.getElementById('modal-ask'); if (a) a.remove(); if (LEAVE_W.at && LEAVE_W.at.isConnected) try { LEAVE_W.at.focus({ preventScroll: true }); } catch (e) { /* it can be pressed */ } };
+ACT['modal.drop'] = () => { LEAVE_W.typed = false; closeModal(); };
 function openModal(title, body, o = {}) {
-  const r = $('#modal-root'), fresh = !r.classList.contains('open');   // a window eases in when it opens, not each time it redraws
+  const r = $('#modal-root'), fresh = !r.classList.contains('open'); if (fresh || LEAVE_W.saving || LEAVE_W.title !== title) LEAVE_W.typed = false; LEAVE_W.title = title;   // a window eases in when it opens, not each time it redraws
   r.innerHTML = `<div class="modal ${o.wide ? 'wide' : ''}${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
   r.classList.add('open'); r.scrollTop = 0; if (fresh) backGuard();
   if (typeof applyWords === 'function') applyWords(r);
   const f = r.querySelector('input:not([type=hidden]):not([type=checkbox]),textarea,select'); if (f && !o.noFocus) try { f.focus({ preventScroll: true }); } catch (e) { }
 }
-function closeModal() { const r = $('#modal-root'); r.classList.remove('open'); r.innerHTML = ''; }
+function closeModal() { const r = $('#modal-root'); r.classList.remove('open'); r.innerHTML = ''; LEAVE_W.typed = false; }
 ACT['modal.close'] = closeModal;
 /* The Back button closes an open window before it leaves the page, the way an app on a phone does. Opening a window adds one step to the
    browser's history (marked, same address); Back takes that step and the window closes. Closed another way, the spare step is skipped. */
@@ -162,7 +179,7 @@ const BG = { on: !!(history.state && history.state.win), hash: location.hash };
 function backGuard() { try { if (!(history.state && history.state.win)) history.pushState({ win: 1 }, '', location.href); BG.on = true; BG.hash = location.hash; } catch (e) { /* Back works as before */ } }
 window.addEventListener('popstate', () => {
   const on = !!(history.state && history.state.win), was = BG.on, same = location.hash === BG.hash; BG.on = on; BG.hash = location.hash; if (!was || on || !same) return;
-  if ($('#modal-root') && $('#modal-root').classList.contains('open')) closeModal(); else history.back();
+  if ($('#modal-root') && $('#modal-root').classList.contains('open')) { if (!modalLeave()) backGuard(); } else history.back();
 });
 /* A small "More" menu for the things a page needs now and then. Each row is a button or a line: [label, act, data as text, what it does]. */
 const moreMenu = (id, rows, label = 'More') => { const l = rows.filter(Boolean); return l.length ? `<details class="mnu" id="${id}"><summary class="btn">${esc(label)}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div class="mnu-list">${l.map(([t, act, data, say, bid]) => `<button type="button" data-act="${act}" ${data || ''}${bid ? ` id="${bid}"` : ''}><span>${esc(t)}</span>${say ? `<small>${esc(say)}</small>` : ''}</button>`).join('')}</div></details>` : ''; };
@@ -380,15 +397,16 @@ function commit() { tick(); save(); render(); }
 
 /* ---------- global events ---------- */
 document.addEventListener('click', e => {
-  if (e.target.id === 'modal-root') return closeModal();
+  if (e.target.id === 'modal-ask') return LEAVE_W.down === e.target ? ACT['modal.keep']() : undefined;
+  if (e.target.id === 'modal-root') { if (LEAVE_W.down === e.target && (!LEAVE_W.up || LEAVE_W.up === e.target)) modalLeave(); return; }
   const el = e.target.closest('[data-act]'); if (!el) { $('#search-pop')?.classList.add('hide'); return; }
   if ((el.tagName === 'A' && !el.hasAttribute('data-out')) || e.target.closest('a[href^="#"]')) e.preventDefault();   // a button inside a linked card must not also follow the link
   const inner = e.target.closest('input,select,textarea,label,a[target]'); if (inner && inner !== el && el.contains(inner)) return;
   const fn = ACT[el.dataset.act]; if (fn) undoable(el.dataset.act, el, () => busyWhile(el, fn(el.dataset, el, e)));
 });
-document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const fn = FORM[f.dataset.form]; if (fn) busyWhile(e.submitter, fn(formVals(f), f, e.submitter)); });
+document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const fn = FORM[f.dataset.form]; if (!fn) return; LEAVE_W.saving = true; let r; try { r = fn(formVals(f), f, e.submitter); } finally { Promise.resolve(r).catch(() => { }).then(() => { LEAVE_W.saving = false; }); } busyWhile(e.submitter, r); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el.type === 'checkbox' ? el.checked : el.value, el.dataset, el); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeModal(); $('#search-pop')?.classList.add('hide'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing) { modalLeave(); $('#search-pop')?.classList.add('hide'); } });
 document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
   const q = e.target.value.trim().toLowerCase(), pop = $('#search-pop');
