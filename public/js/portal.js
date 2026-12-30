@@ -601,6 +601,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.26.0', [
+    ['Pick any days in your form results', 'Open a form, press Results and choose Today, Yesterday, This month, All time and more, or Pick dates for any days you like. Days now follow your own time zone.']
+  ]],
   ['3.25.0', [
     ['Stop a workflow from the client\'s page', 'Anything running for a client now shows on their Overview, with what comes next and a Stop button. Start a different one from the same spot.'],
     ['Turn card payments off for one invoice', 'Open the invoice and look for How they can pay. Untick card and the client only sees your own link, Zelle, Wise or bank details.'],
