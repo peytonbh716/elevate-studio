@@ -3,9 +3,18 @@
 let STATUS = null, SEC = null;
 const mb = n => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 const minsAgo = iso => (iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 6e4)) : null);
-async function statusLoad() { try { STATUS = await api('GET', '/api/status'); } catch (e) { STATUS = { error: e.message }; } if (V.route === 'status') render(); }
+async function statusLoad() { try { STATUS = await api('GET', '/api/status'); } catch (e) { STATUS = { error: e.message }; } if (V.route === 'status') render(); if (STATUS.error) return; const s = STATUS; try { s.db = await api('GET', '/api/status/db'); } catch (e) { s.db = { off: true }; } if (STATUS === s && V.route === 'status') render(); }
 async function secLoad() { try { SEC = await api('GET', '/api/security'); } catch (e) { SEC = { error: e.message, logins: [] }; } if (V.route === 'studio-settings') render(); }
 const okRow = (good, title, text, btn) => `<div class="item"><span class="stepdot ${good ? 'ok' : 'warn'}" aria-hidden="true">${good ? '✓' : '!'}</span><div class="grow"><b>${esc(title)}</b><div class="small ${good ? 'muted' : ''}">${text}</div></div>${btn || ''}</div>`;
+// Cloudflare's names for the places a database can be, and the one nearest to a time zone. docs/index.html has the same list for the install page.
+const DB_PLACES = { WNAM: 'Western North America', ENAM: 'Eastern North America', WEUR: 'Western Europe', EEUR: 'Eastern Europe', APAC: 'Asia-Pacific', OC: 'Oceania' };
+function dbNear(tz) { tz = String(tz || ''); return /^America\/(Los_Angeles|Denver|Phoenix|Boise|Anchorage|Juneau|Sitka|Nome|Vancouver|Edmonton|Whitehorse|Yellowknife|Tijuana|Hermosillo|Mazatlan)$|^Pacific\/Honolulu$/.test(tz) ? 'WNAM' : /^America\/|^US\/|^Canada\/|^Atlantic\/Bermuda$/.test(tz) ? 'ENAM' : /^Europe\/(Athens|Bucharest|Helsinki|Kiev|Kyiv|Istanbul|Sofia|Warsaw|Vilnius|Riga|Tallinn|Moscow|Minsk|Chisinau|Budapest|Belgrade)$/.test(tz) ? 'EEUR' : /^(Europe|Africa|Atlantic)\//.test(tz) ? 'WEUR' : /^Asia\/|^Indian\//.test(tz) ? 'APAC' : /^(Australia|Pacific)\//.test(tz) ? 'OC' : ''; }
+const DB_SLOW = 90;   // milliseconds for one question. Next door is under 30, across an ocean is 100 to 300.
+function dbRow(d) {
+  if (!d) return `<div class="item" id="st-db"><span class="stepdot" aria-hidden="true">…</span><div class="grow"><b>Database speed</b><div class="small muted">Checking…</div></div></div>`; if (d.off || d.ms == null) return '';
+  const at = DB_PLACES[d.region] || '', best = dbNear((() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })()), slow = d.ms > DB_SLOW, where = at ? `Your database is in <b>${esc(at)}</b>. ` : '';
+  return okRow(!slow, 'Database speed', slow ? `${where}It is far from where Elevate runs, so each lookup takes about ${d.ms} ms and pages open slower than they should.${best && best !== d.region ? ` <b>${esc(DB_PLACES[best])}</b> looks like the closest place for you.` : ''} Your data is safe and everything works. Please ask for help before you move it.` : `${where}Fast: each lookup takes ${d.ms < 1 ? 'less than 1' : 'about ' + d.ms} ms.`, slow ? '<button class="btn sm" data-act="help.menu">Get help</button>' : '').replace('<div class="item"', '<div class="item" id="st-db"');
+}
 const BK_KIND = { night: 'Nightly', manual: 'Made by you', update: 'Before an update', restore: 'Before a restore' };
 
 VIEWS.status = () => {
@@ -29,6 +38,7 @@ VIEWS.status = () => {
       ${okRow(s.pay.stripe || s.pay.paypal || s.pay.square, 'Online payments', s.pay.stripe || s.pay.paypal || s.pay.square ? [s.pay.stripe && 'Stripe', s.pay.paypal && 'PayPal', s.pay.square && 'Square'].filter(Boolean).join(', ') + ' connected.' : s.pay.test ? 'Test payments are ON. A client who presses Pay is marked paid and nothing is charged. Turn this off under Settings, Payments before real clients use it.' : 'Not connected. Clients cannot pay online yet.', s.pay.stripe || s.pay.paypal || s.pay.square ? '' : '<button class="btn sm" data-act="set.open" data-s="payments">Set up</button>')}
       ${s.calendar.on ? okRow(!/^Could not/.test(s.calendar.note || ''), 'Calendar sync', `${esc(s.calendar.note || '')}${s.calendar.at ? '. Last checked ' + esc(fmtDT(s.calendar.at)) : ''}.`) : ''}
       ${s.hookFails ? okRow(false, 'Connected apps', `${s.hookFails} ${s.hookFails === 1 ? 'event was' : 'events were'} not accepted by a connected app in the last day.`, '<button class="btn sm" data-act="set.open" data-s="connect">Open</button>') : ''}
+      ${dbRow(s.db)}
       ${okRow(s.https, 'Secure connection', s.https ? 'Everything between you, your clients and the CRM is encrypted (https).' : 'This copy is running on your own computer for testing.')}
     </div></div>
     <div class="card"><div class="card-head"><h2>Backups</h2>${pill(lastNight ? 'Last night: saved' : 'First one tonight', lastNight ? 'good' : '')}</div>

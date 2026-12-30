@@ -43,6 +43,7 @@ p{margin:0}button{font:inherit;cursor:pointer}
 .tip b{color:var(--ink);font-weight:600}
 .after{width:min(100%,600px);text-align:center;color:var(--muted);margin-top:18px}.after b{color:var(--ink);font-weight:600}
 .help{width:min(100%,600px);text-align:center;margin-top:14px;font-size:15px;color:var(--muted)}.help a{color:var(--ink)}
+.place{background:rgba(127,127,160,.12);border-radius:14px;padding:14px 16px}.place img{display:block;width:100%;height:auto;margin-top:12px;border-radius:10px}
 @media (max-width:520px){.steps li{grid-template-columns:38px 1fr;padding:20px 18px}.num{width:38px;height:38px;font-size:18px}.steps .btn{grid-column:2;justify-self:start;margin-top:8px}.tip{grid-column:1/-1}}
 .phone{display:none;width:min(100%,600px);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-bottom:16px}
 .phone b{font:700 20px/1.2 "Bricolage Grotesque",sans-serif}.phone p{color:var(--muted);font-size:16px;margin:4px 0 12px}.phone div{display:flex;flex-wrap:wrap;gap:10px}
@@ -72,8 +73,9 @@ p{margin:0}button{font:inherit;cursor:pointer}
   </li>
   <li>
     <span class="num" aria-hidden="true">3</span>
-    <div><h2>Install</h2><p>Connect GitHub when Cloudflare asks, then press Deploy.</p></div>
+    <div><h2>Install</h2><p>Connect GitHub when Cloudflare asks. Set the database location (below), then press Deploy.</p></div>
     <a class="btn go" href="https://deploy.workers.cloudflare.com/?url=https://github.com/peytonbh716/elevate-studio" target="_blank" rel="noopener">Install Elevate</a>
+    <div class="tip place"><b>Before you press Deploy:</b> scroll down to <b>Database location hint</b> and pick <b id="place">the region closest to you</b>. It keeps Elevate fast, and it cannot be changed later.<img src="region.jpg" width="510" height="162" alt="The Database location hint menu on Cloudflare's form, set to Automatic" loading="lazy"></div>
     <p class="tip"><b>See an empty page called "Select a repository"?</b> That happens once, right after you connect GitHub. Come back here and press Install Elevate again.</p>
     <details class="tip"><summary><b>See a GitHub settings page instead?</b></summary>Your GitHub is already connected to another Cloudflare account. Scroll to the bottom of that page and press <b>Uninstall</b>, then come back here and press Install Elevate again. If you have a website that updates through that connection, or this does not work, make a new GitHub account and use that instead.</details>
   </li>
@@ -81,6 +83,10 @@ p{margin:0}button{font:inherit;cursor:pointer}
 <p class="after">When the build says Success, Cloudflare shows your address (it ends in workers.dev). Open it and choose <b>Create your account</b>. Do it right away: the first person to do it is the owner. Then press <b>Turn on automatic updates</b> on the checklist, so new versions install by themselves.</p>
 <p class="help">Stuck on a step? <a href="https://support.elevatecrm.co" target="_blank" rel="noopener">Ask the support chat</a> or <a href="report.html">tell us what happened</a>.</p>
 <script>
+/* Suggests the closest region from the visitor's time zone. Nothing is sent anywhere. The same list is in public/js/status.js. */
+(function(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+var p=/^America\/(Los_Angeles|Denver|Phoenix|Boise|Anchorage|Juneau|Sitka|Nome|Vancouver|Edmonton|Whitehorse|Yellowknife|Tijuana|Hermosillo|Mazatlan)$|^Pacific\/Honolulu$/.test(z)?'Western North America (WNAM)':/^America\/|^US\/|^Canada\/|^Atlantic\/Bermuda$/.test(z)?'Eastern North America (ENAM)':/^Europe\/(Athens|Bucharest|Helsinki|Kiev|Kyiv|Istanbul|Sofia|Warsaw|Vilnius|Riga|Tallinn|Moscow|Minsk|Chisinau|Budapest|Belgrade)$/.test(z)?'Eastern Europe (EEUR)':/^(Europe|Africa|Atlantic)\//.test(z)?'Western Europe (WEUR)':/^Asia\/|^Indian\//.test(z)?'Asia-Pacific (APAC)':/^(Australia|Pacific)\//.test(z)?'Oceania (OC)':'';
+if(p)document.getElementById('place').textContent=p})();
 (function(){var u='https://peytonbh716.github.io/elevate-studio/',b=document.getElementById('send-me');if(navigator.share)b.textContent='Send it another way';
 b.addEventListener('click',function(){if(navigator.share){navigator.share({title:'Install Elevate',url:u}).catch(function(){});return}
 navigator.clipboard.writeText(u).then(function(){b.textContent='Copied'},function(){b.textContent=u})})})();

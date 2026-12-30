@@ -2604,6 +2604,12 @@ app.get('/api/status', auth, owner, wrap(async (req, res) => {
     email: { on: cfg.email, gmail: cfg.gmail, note: cfg.mailNote, at: cfg.mailAt, from: cfg.fromEmail }, pay: { stripe: cfg.stripe, paypal: cfg.paypal, square: cfg.square, test: cfg.test && !cfg.stripe }, calendar: { on: !!cfg.icsIn, at: cfg.icsAt, note: cfg.icsNote }, hookFails: Number(h.n) || 0,
     usage: { data: Number(d.n) || 0, files: Number(f.n) || 0, fileMax: FILE_QUOTA, photos: Number(a.n) || 0, photoMax: ASSET_QUOTA }, backups: backupRows(bk) });
 }));
+/* Where the database is, and how long one question to it takes from here. Cloudflare picks the place once, when the database is made, and it can be a continent
+   away: then every screen waits on several long trips. The first question opens the line and is not counted. */
+app.get('/api/status/db', auth, owner, limit('dbwhere', 60, 36e5), wrap(async (req, res) => {
+  let region = '', ms = null; for (let i = 0; i < 4; i++) { const t = Date.now(), r = await VARS.DB.prepare('select 1 as x').all(), took = Date.now() - t; region = String((r.meta || {}).served_by_region || region).slice(0, 12); if (i) ms = ms == null ? took : Math.min(ms, took); }
+  res.json({ region, ms });
+}));
 app.post('/api/status/check-update', auth, owner, sameSite, limit('upd', 12, 36e5), wrap(async (req, res) => { let error = ''; try { if (!(await checkUpdate())) error = 'This copy has no update address set.'; } catch (e) { error = 'The update address could not be read: ' + String(e.message || e).slice(0, 100); } res.json({ update: await updateFor(), error }); }));
 app.post('/api/status/test-email', auth, owner, sameSite, limit('testmail', 10, 36e5), wrap(async (req, res) => {
   const cfg = await studioCfg(req.user.studio_id); if (!cfg.email) throw new HttpError(400, 'Email is not connected yet. Settings, then Email.');

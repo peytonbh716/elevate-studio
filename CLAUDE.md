@@ -1525,3 +1525,8 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **Tab order** is the order of `settings.pipelines`; change it only through `pipeOrder`, which first writes down where new leads start.
 - **The database can be on another continent** (Peyton's own is in Asia Pacific), so every query can cost 200 ms or more. Ask as few times as possible, in one `qAll`. Local tests hide this.
 - **Website pages and pictures at the edge** (`edgeServe`, worker.js), on a studio's own domain only. A page is kept only when site.js marks it (`X-Site-Page`), and a save writes a new mark (`edgeMark`). Never mark a page that holds anything private.
+
+## 3.27.1
+
+- **Where the database is.** `/api/status/db` times a one-word question and reads the region from D1's own answer (`served_by_region`); Status shows it (`dbRow`). Over 90 ms counts as far away.
+- Cloudflare fixes the region when the database is made. The one-click install has a "Database location hint" menu, and the install page (docs/index.html) suggests a choice from the visitor's time zone. `wrangler.jsonc` has no setting for it. The region list is in both status.js and docs/index.html: change them together.

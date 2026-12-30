@@ -20,7 +20,8 @@ Use a computer. It takes a few minutes, and there is a video on the [install pag
 
 1. Make a free Cloudflare account at cloudflare.com and stay signed in.
 2. Make a free GitHub account at github.com and stay signed in.
-3. Press the button above. Connect GitHub when Cloudflare asks, then press **Deploy**.
+3. Press the button above and connect GitHub when Cloudflare asks. Scroll down to **Database location hint** and pick the
+   region closest to you (it cannot be changed later). Then press **Deploy**.
 4. When it says Success, open the address Cloudflare shows and choose **Create your account** right away. The first person
    to do that is the owner.
 5. In Elevate, go to **Setup**, then **Status**, and press **Turn on automatic updates**. GitHub opens with one small file
