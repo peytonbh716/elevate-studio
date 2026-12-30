@@ -1530,3 +1530,11 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 
 - **Where the database is.** `/api/status/db` times a one-word question and reads the region from D1's own answer (`served_by_region`); Status shows it (`dbRow`). Over 90 ms counts as far away.
 - Cloudflare fixes the region when the database is made. The one-click install has a "Database location hint" menu, and the install page (docs/index.html) suggests a choice from the visitor's time zone. `wrangler.jsonc` has no setting for it. The region list is in both status.js and docs/index.html: change them together.
+
+## 3.28.0
+
+- **People with access** (`p.guests`, `guestsCard` in views-b.js, `addGuest` and friends in engine.js). A planner or a parent has a link of their own and sees what is ticked: `plan` (date, place, timeline, shared files) and `money` (invoices, which they can also pay).
+  They are never payers or signers, so nothing that looks for those finds them. Every rule is on the server in src/ctx-extra.js: `guestSlice` names each thing they get, `fileReach` the files, `payable` and `portalOp` the paying. Anything not named is refused; keep it that way.
+  Pages know them by `settings.guest` (with `payerView` also set, which hides what is the client's own). `?look=1` opens their page without counting as opened. Emails to them carry `py`, so `notTheirs` keeps them off the clients' page.
+  The Day-of page (`/v/`) is still there: one shared link with a message board. The link of a payer (`p.payers`) is for someone who signs a payment agreement.
+- **An invoice without a package is called "Services".** `ensureTitles` renames the old "Photography services" ones. The payment block makes no promise that anything is secure; it says where the button goes.

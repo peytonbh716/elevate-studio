@@ -58,7 +58,7 @@
     ACT['portal.stripe'] = async (d, el) => {
       const own = document.getElementById('tip-own'); if (own && d.provider === 'stripe') { const n = Math.round(Number(String(own.value).replace(/[^0-9.]/g, '')) * 100) / 100; if (own.value.trim() && !(n >= 1 && n <= 5000)) return toast('Enter a tip between ' + money(1) + ' and ' + money(5000) + '.', 'bad'); TIPADD.amt = n || 0; }
       const tip = d.provider === 'stripe' && TIPADD.part === d.part ? TIPADD.amt : 0, box = document.getElementById('ap-consent'), save = d.provider === 'stripe' && !!(box && box.checked); if (box && box.dataset.must && !box.checked) { box.focus(); return toast('Tick the box about automatic payments first.', 'bad'); }
-      el.disabled = true; el.innerHTML = '<span class="spin"></span> Opening secure checkout';
+      el.disabled = true; el.innerHTML = '<span class="spin"></span> Opening the payment page';
       try { const r = await pub('POST', base + '/checkout', { invoiceId: d.inv, partId: d.part, provider: d.provider || 'stripe', save, tip }); location.href = r.url; }
       catch (e) { toast(e.message, 'bad'); render(); }
     };
@@ -87,7 +87,8 @@
         { const m = !back && /^#(proposal|contract|invoice|form)-([\w-]{2,40})$/.exec(location.hash); if (m) { let k = m[1], id = m[2]; const c = k === 'contract' && S.contracts.find(x => x.id === id), q = c && S.proposals.find(x => ['sent', 'viewed'].includes(x.status) && (x.contractId === c.id || (c.parentId && x.contractId === c.parentId))); if (q) { k = 'proposal'; id = q.id; } if ({ proposal: S.proposals, contract: S.contracts, invoice: S.invoices, form: S.formSends }[k].some(x => x.id === id && !(k === 'form' && x.status === 'submitted'))) ACT['portal.doc']({ kind: k, id }); history.replaceState(null, '', location.pathname + location.search); } }
         render();
         // Files the studio shared with this client arrive after the page is up.
-        pub('GET', base + '/files').then(r => { if (r.files && r.files.length) { PORTAL_FILES.splice(0, PORTAL_FILES.length, ...r.files); render(); } }).catch(() => { });
+        const gs = S.settings.guest; if (gs && !gs.seen && qs.get('look') !== '1') pub('POST', base + '/ops', { ops: [{ op: 'seen' }] }).catch(() => { });
+        if (!gs || gs.sees.includes('plan')) pub('GET', base + '/files').then(r => { if (r.files && r.files.length) { PORTAL_FILES.splice(0, PORTAL_FILES.length, ...r.files); render(); } }).catch(() => { });
       } catch (e) { if (e.status === 401 && e.data && e.data.locked) lockScreen(e.data.front); else fail(e); }
     })();
   }
