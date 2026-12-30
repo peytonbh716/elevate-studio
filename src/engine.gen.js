@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.26.0";
+export const VERSION = "3.27.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -589,9 +589,9 @@ function roleGuess(name, kind) { const k = String(name || '').toLowerCase(); ret
 /* Where a new lead starts. A business that runs on one pipeline of its own, with nobody left in the standard one, starts leads there,
    and the standard pipelines drop out of sight. The owner can also say so outright (meta.homePipe). */
 function homePipe() {
-  const ps = S.settings.pipelines || [], m = S.settings.meta || {}; if (m.homePipe === 'main') return null; const set = ps.find(x => x.id === m.homePipe); if (set) return set;
+  const ps = S.settings.pipelines || [], m = S.settings.meta || {}; if (m.homePipe === 'main' && !m.unlocked) return null; const set = ps.find(x => x.id === m.homePipe); if (set) return set;
   // Not said: the first pipeline of your own, as long as nobody is left in the standard one.
-  const own = ps.filter(x => x.own); return own.length && !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe)) ? own[0] : null;
+  const own = ps.filter(x => x.own); return own.length && (m.unlocked || !S.projects.some(p => !p.pipe || !ps.some(x => x.id === p.pipe))) ? own[0] : null;
 }
 // A lead still sitting where leads start: the standard first stage, or the first lead stage of a pipeline of the owner's own.
 function isNewStage(p) {
@@ -601,13 +601,22 @@ function isNewStage(p) {
 /* The standard stages turned into a pipeline of the owner's own, so every stage can be renamed, moved or removed. Everyone keeps the
    stage they are in. Automatic moves and workflows go by what a stage means, so they carry on as before. Returns the new pipeline. */
 function stdUnlock(name) {
+  ensureStages0();
   const st = S.settings.stages, std = st.filter(x => !x.only), pls = (S.settings.pipelines = S.settings.pipelines || []), id = uid('pl'), map = {};
   const pl = { id, name: String(name || 'Pipeline').slice(0, 30), own: true, stages: ['none'], names: {}, types: [], team: '' }; pls.push(pl);
   std.filter(x => !x.off).forEach(x => { const n = { id: uid('st'), name: x.name, kind: x.kind, custom: true, only: id, role: x.role || STD_ROLE[x.id] || roleGuess(x.name, x.kind) }; if (x.side) n.side = true; n.kind = roleKind(n.role); map[x.id] = n.id; st.push(n); });
   const near = sid => { let i = std.findIndex(x => x.id === sid); while (i > 0 && !map[std[i].id]) i--; return map[(std[i] || std[0]).id] || Object.values(map)[0]; };
   S.projects.forEach(p => { if (p.pipe && pls.some(x => x.id === p.pipe && x.own && x !== pl)) return; const was = p.stage; p.pipe = id; p.stage = map[was] || near(was); reachNote(p, p.stage, p.stageAt); });
   S.runs.forEach(r => { const p = S.projects.find(x => x.id === r.projectId); if (r.stageId && map[r.stageId] && p && p.pipe === id) r.stageId = map[r.stageId]; });
-  const m = S.settings.meta; m.homePipe = id; m.pipe = id; return pl;
+  const m = S.settings.meta; m.homePipe = id; m.pipe = id; m.unlocked = true; return pl;
+}
+/* Once a studio's stages are its own (meta.unlocked), nobody is left without a pipeline: a lead that arrives with none, from an import or another tool,
+   goes to the pipeline new leads start in, on the stage that means the same. Nothing is sent and no workflow starts. Without this, one such
+   lead would bring the standard Main and Booked tabs back. */
+function pipeAdopt() {
+  const ps = S.settings.pipelines || []; if (!(S.settings.meta || {}).unlocked || !ps.some(x => x.own)) return false; const ids = new Set(ps.map(x => x.id)), hp = homePipe(); if (!hp) return false; let n = 0;
+  S.projects.forEach(p => { if (p.pipe && ids.has(p.pipe)) return; reachNote(p, p.stage, p.stageAt); p.pipe = hp.id; const mine = S.settings.stages.filter(x => !x.off && x.only === hp.id); if (!mine.length) return; const to = pipeStageFor(p, p.stage); p.stage = mine.some(x => x.id === to) ? to : (mine.find(x => x.kind === 'lead' && x.role !== 'lost') || mine[0]).id; n++; });
+  return n > 0;
 }
 // Puts a new lead at the start of one of the studio's own pipelines: the pipeline, and its first stage when the lead's stage is not in it.
 function pipeStart(p, id) {
@@ -681,7 +690,8 @@ function ensureFullNames() {
   S.contractTpls.forEach(t => { if (old[t.body] && old[t.body] !== t.body) t.body = old[t.body]; }); st.meta.fullNames = 1; return true;
 }
 const fullNamesLeft = () => (S.settings.meta.fullNames === 2 ? [] : (S.contractTpls || []).filter(t => /\{\{client\.names\}\}/.test(JSON.stringify(t))));
-function ensureStages() {
+function ensureStages() { const a = ensureStages0(), b = pipeAdopt(); return a || b; }
+function ensureStages0() {
   const m = S.settings && S.settings.meta, sts = S.settings && S.settings.stages; if (!m || !sts || m.noshowStage) return false;
   m.noshowStage = true; if (sts.some(s => s.id === 'noshow')) return true;
   const i = sts.findIndex(s => s.id === 'consult'); sts.splice(i >= 0 ? i + 1 : 1, 0, { id: 'noshow', name: 'No-show or canceled', kind: 'lead', side: true }); return true;
@@ -4516,8 +4526,9 @@ function refundAsk(a) {
     "!!S.settings.availability.blockEventDays": function (a) { return (!!S.settings.availability.blockEventDays); },
     "!!S.settings.availability.gcalOn": function (a) { return (!!S.settings.availability.gcalOn); },
     "!!proj(a)": function (a) { return (!!proj(a)); },
+    "(DAYS_KEPT = a, true)": function (a) { return ((DAYS_KEPT = a, true)); },
     "(DAYS_KEPT = a.kept, bookSlice(a.c, a.type, a.change))": function (a) { return ((DAYS_KEPT = a.kept, bookSlice(a.c, a.type, a.change))); },
-    "(S = baseState(), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)": function (a) { return ((S = baseState(), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)); },
+    "(S = baseState(), stdUnlock('Pipeline'), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)": function (a) { return ((S = baseState(), stdUnlock('Pipeline'), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)); },
     "(S.appts[S.appts.length - 1] || {}).token || ''": function (a) { return ((S.appts[S.appts.length - 1] || {}).token || ''); },
     "(ensureTokens(mkToken), EVENTS.length = 0, true)": function (a) { return ((ensureTokens(mkToken), EVENTS.length = 0, true)); },
     "(ensureTokens(mkToken), tick(), true)": function (a) { return ((ensureTokens(mkToken), tick(), true)); },
