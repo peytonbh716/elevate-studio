@@ -1750,8 +1750,8 @@ select.inp.sm{padding-right:30px;background-position:right 10px center} #tf-view
 
 /* ---------- the builder: pages on the left, computer and phone side by side, settings on the right; the menu folds (3.7.0) ---------- */
 .rail-fold{display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 10px;border:0;border-radius:var(--r-md);background:none;color:var(--muted);font:550 14px/1.2 var(--font-body);cursor:pointer} .rail-fold:hover,.rail-fold:focus-visible{background:var(--surface-2);color:var(--ink)}
-@media (max-width:820px){.rail-fold{display:none}}
-@media (min-width:821px){
+@media (max-width:900px){.rail-fold{display:none}}
+@media (min-width:901px){
   .rail-min #app{grid-template-columns:64px minmax(0,1fr)} .rail-min .rail{padding:12px 8px;overflow-x:hidden} .rail-min .brand,.rail-min .rail-foot,.rail-min .nav-edit,.rail-min .nav-all,.rail-min .nav-chev,.rail-min .rail-fold span,.rail-min .nav-pin{display:none!important}
   html body.rail-min .rail .nav a,html body.rail-min .rail .nav-fold{padding:8px 0!important;gap:0;justify-content:center;position:relative} .rail-min .nav a>span:not(.count),.rail-min .nav-fold>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} .rail-min .nav .count{position:absolute;top:3px;right:3px;min-width:9px;width:9px;height:9px;padding:0;font-size:0;border-radius:50%} .rail-min .rail-fold{justify-content:center;margin-top:auto}
   .in-builder.rail-min .topbar{display:none} .in-builder .content{padding:10px 12px 8px!important;overflow:hidden} .in-builder .subnav{margin-bottom:8px}
@@ -2008,3 +2008,4 @@ body.walking:has(#pv) #walk{z-index:2001} body.walking .pv-stage{padding-bottom:
 #modal-ask{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--scrim)}
 #modal-ask .ask-box{width:100%;max-width:380px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:22px} #modal-ask p{margin:6px 0 18px} #modal-ask .row{justify-content:flex-end;gap:8px}
 @media (max-width:700px){#modal-ask .row .btn{flex:1;justify-content:center}}
+.cv-so .fp-add{flex-wrap:nowrap} .cv-so .btn{flex:1 1 0;min-width:0;padding-left:4px;padding-right:4px}
