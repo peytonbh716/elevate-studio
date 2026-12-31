@@ -638,6 +638,15 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.38.0', [
+    ['Your AI can answer Instagram messages', 'Use Claude, ChatGPT, Grok, Gemini or another AI. Open Messages, Instagram and press Answer with AI. It is off until you turn it on.'],
+    ['It only answers, never starts', 'Please never use AI to start new Instagram conversations. Automatic first messages can get your account restricted or banned.'],
+    ['Your connected AI app can help too', 'Claude, ChatGPT or Grok can read your Instagram chats and write answers that wait for your OK.']
+  ]],
+  ['3.37.2', [
+    ['Redirect people after they schedule', 'Open an event type and press After they schedule. Pick the page to send them to, and see everything that happens next.'],
+    ['Slimmer event settings', 'Each section is one short line now, so the whole list fits on the screen.']
+  ]],
   ['3.37.1', [
     ['Meta ads: assign your Facebook pages', 'The connection steps now include your pages, and what to do when something you assigned does not show.']
   ]],
