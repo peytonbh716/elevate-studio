@@ -90,9 +90,9 @@ function portalSlice(token, cfg) {
   const proposals = S.proposals.filter(x => x.projectId === pid && x.status !== 'draft' && x.status !== 'closed');
   const pk = new Set(proposals.flatMap(x => x.packageIds).concat(p.packageId || [])), ad = new Set(proposals.flatMap(x => x.addonIds));
   const sends = S.formSends.filter(x => x.projectId === pid), fids = new Set(sends.map(x => x.formId));
-  out.settings = publicSettings(cfg); out.settings.studio.portal = portalCfg(p); { const x = portalDesign(p); if (x) out.settings.studio.portalDz = x.id; }
+  const due = sessDue(p); out.settings = publicSettings(cfg, typesListed().concat(due.filter(t => t.secret))); out.settings.studio.portal = portalCfg(p); { const x = portalDesign(p); if (x) out.settings.studio.portalDz = x.id; }
   out.contacts = [{ id: c.id, name: c.name, partnerName: c.partnerName, email: c.email, phone: c.phone, tags: [], notes: '' }];
-  out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created,
+  out.projects = [{ id: pid, contactId: c.id, name: p.name, type: p.type, stage: p.stage, status: p.status, eventDate: p.eventDate, venue: p.venue, city: p.city, services: p.services, packageId: p.packageId, bookedAt: p.bookedAt, created: p.created, sessDue: due.map(t => ({ id: t.id, name: t.name })),
     team: [], shots: [], vendors: [], activity: [], notes: '', source: '', budget: '', portalToken: me ? me.token : p.portalToken, autopay: p.autopay ? { on: !!p.autopay.on, card: p.autopay.card || '' } : null, cardAsk: p.cardAsk ? { at: p.cardAsk.at } : null, noLateFee: !!p.noLateFee,
     away: p.away ? { in: awayIn(p) } : null, signedIn: p.signedIn ? { in: p.signedIn.in, at: p.signedIn.at || '' } : null, tips: (p.tips || []).map(t => ({ amount: t.amount, at: t.at })), tipAsk: p.tipAsk || '', place: placeOf(p), timeline: (p.timeline || []).map(r => ({ id: r.id, time: r.time, title: r.title, notes: '' })), deliverables: (p.deliverables || []).filter(d => d.done && d.link) }];
   const pl = new Set(proposals.flatMap(q => (q.planIds || []).concat(q.planTplId))); out.planTpls = S.planTpls.filter(t => pl.has(t.id));
@@ -191,7 +191,7 @@ function galleryEmail(d) {
   if (S.settings.email.mode !== 'gmail' && S.settings.email.mode !== 'live') return 'Your email is not connected, so nothing was sent. Copy the gallery link and send it yourself, or connect email under Setup, Settings.';   // never say Sent when no email goes out
   const tpl = S.emailTpls.find(t => t.key === 'gallery') || { subject: 'Your gallery is ready', body: 'Hi {{client.firstName}},\n\nYour gallery is ready: {{gallery.name}}.\n\n{{gallery.link}}\n\n{{studio.owner}}' };
   const x = { 'gallery.name': str(d.name, 120), 'gallery.link': str(d.url, 400) }, extra = (d.password ? '\n\nIt has a password. I will send that to you separately.' : '') + (d.expires ? `\n\nIt stays open until ${fmtLong(d.expires)}.` : '');
-  sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) + (/gallery\.link/.test(tpl.body) ? '' : '\n\n' + x['gallery.link']) + extra });
+  sendEmail(p, { files: tpl.files, subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) + (/gallery\.link/.test(tpl.body) ? '' : '\n\n' + x['gallery.link']) + extra });
   const had = (p.deliverables || []).find(v => v.link === x['gallery.link']); if (!had) (p.deliverables = p.deliverables || []).push({ id: uid('d'), name: x['gallery.name'], days: null, due: '', done: true, link: x['gallery.link'] });
   log(p, 'email', `Gallery sent: ${x['gallery.name']}`); return true;
 }
@@ -434,15 +434,18 @@ function zoomTodo() {
     if (a.zoomId) { if ((a.status === 'cancelled' && !a.zoomGone) || (a.status === 'confirmed' && a.zoomAt !== a.start)) out.push({ id: a.id, zoomId: a.zoomId, host: a.zoomBy || apptHost(a), gone: a.status === 'cancelled', topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) }); return; }
     // Booked from the client portal or inside the CRM, where no meeting was made at the time: make one now.
     const t = a.status === 'confirmed' && !a.ext && !a.zoomNote && !a.meet && a.end.slice(0, 10) >= today() && S.settings.sessionTypes.find(x => x.id === a.typeId);
-    if (t && (t.zoom || t.meet) && (t.kind || 'one') === 'one') out.push({ id: a.id, make: true, meet: !!t.meet, host: typeZoom(t) || apptHost(a), on: t.meet ? hostMeetOn(apptHost(a)) : zoomReady(typeZoom(t) || apptHost(a)), topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) });
+    if (t && (t.zoom || t.meet) && (t.kind || 'one') === 'one' && !(a.linkAsk && Date.now() - Date.parse(a.linkAsk) < 12e4)) a.linkAsk = nowISO(), out.push({ id: a.id, make: true, meet: !!t.meet, host: typeZoom(t) || apptHost(a), on: t.meet ? hostMeetOn(apptHost(a)) : zoomReady(typeZoom(t) || apptHost(a)), topic: `${a.title}: ${a.name}`, start: utc(a.start), duration: mins(a) });
   });
   return out;
 }
 function zoomDone(list) {
+  let sent = false;
   (list || []).forEach(x => { const a = S.appts.find(y => y.id === x.id); if (!a) return;
-    if (x.note) { a.zoomNote = str(x.note, 160); return; }
-    if (x.made) { if (!(x.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(x.url || '')) return; a.location = str(x.url, 600); if (x.meet) a.meet = true; else { a.zoomId = str(x.zoomId, 40); a.zoomAt = a.start; if (x.by) a.zoomBy = str(x.by, 40); } const p = a.projectId && proj(a.projectId); if (p) apptEmail(p, a, 'appt'); return; }   // the client gets the confirmation again, now with the link
+    delete a.linkAsk; if (x.made && (a.zoomId || a.meet)) return;   // two rounds at once: the first link stands
+    if (x.note) { a.zoomNote = str(x.note, 160); if (linkDone(a)) sent = true; return; }   // no link could be made: the confirmation that waited for it goes out as it is
+    if (x.made) { if (!(x.meet ? MEET_URL : /^https:\/\/[\w.-]*zoom\.(us|com)\//i).test(x.url || '')) return; a.location = str(x.url, 600); if (x.meet) a.meet = true; else { a.zoomId = str(x.zoomId, 40); a.zoomAt = a.start; if (x.by) a.zoomBy = str(x.by, 40); } if (linkDone(a)) { sent = true; return; } const p = a.projectId && proj(a.projectId); if (p && a.status === 'confirmed') apptEmail(p, a, 'appt'); return; }   // the confirmation waited for this link. One that did not wait (booked in an older copy of the page) is sent again with it.
     if (x.gone) a.zoomGone = true; else a.zoomAt = a.start; });
+  if (sent) tick();   // workflow emails that say where the call is were waiting too
   return true;
 }
 /* Google Calendar, both ways (see gcalSync in src/worker.js). Bookings go in as events in that host's calendar and follow a move or a
@@ -633,7 +636,7 @@ function autopayResult(d, outcome, why) {
   emit('payment.failed', p, { invoice: inv.number, payment: part.label, amount: part.amount, reason: str(why, 120) });
   const tpl = S.emailTpls.find(t => t.key === 'autopayfail'), x = { 'payment.amount': money(part.amount), 'payment.label': part.label, 'payment.due': fmtD(part.due) };
   if (part.apFails === 1 && !mailOn('failed')) addTask({ title: `${money(part.amount)} did not go through for ${coupleName(contactOf(p)) || p.name}`, projectId: p.id, due: today(), auto: true, notes: `${part.label}: ${str(why, 120) || 'card declined'}. Elevate tries again tomorrow. They were not emailed.` });
-  if (tpl && part.apFails === 1 && mailOn('failed')) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'Their automatic payment did not go through' });
+  if (tpl && part.apFails === 1 && mailOn('failed')) sendEmail(p, { files: tpl.files, subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, why: 'Their automatic payment did not go through' });
   if (part.apFails >= 3) { p.autopay.on = false; log(p, 'payment', 'Autopay turned off after three failed attempts'); }
 }
 
