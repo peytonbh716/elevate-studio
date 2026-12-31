@@ -1246,6 +1246,10 @@ html:root[data-theme="prism-light"] :is(.subnav a:not(.on),.page-head .btn:not(.
 .win-k{grid-column:1/-1;font:700 12.5px/1.2 var(--font-body);letter-spacing:.02em;opacity:.92}
 .win-n{font:700 19px/1.25 var(--font-display,var(--font-body));min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .win-v{font:800 24px/1.1 var(--font-display,var(--font-body));font-variant-numeric:tabular-nums}
+.win-go{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;position:relative;z-index:1;font-size:14.5px;font-weight:600} .win-go span{flex:1 1 100%}
+.win-go button{min-height:40px;padding:0 16px;border:0;border-radius:999px;background:rgba(9,11,22,.82);color:#fff;font:600 14.5px/1 var(--font-body);cursor:pointer} .win-go button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.lead-top{gap:10px 14px} .lead-top h1{min-width:0} .stage-pick{width:auto;max-width:100%;min-height:44px;font-weight:600} .lead-top .stage-pick{border-radius:var(--r-pill)}
+.tag.k-now{background:var(--info-soft);color:var(--info);border-color:transparent}
 .win.out{opacity:0;transform:translateY(8px);transition:opacity .35s,transform .35s}
 @keyframes win-in{from{opacity:0;transform:translateY(22px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes win-sheen{to{transform:translateX(120%)}}
