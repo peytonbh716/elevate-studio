@@ -293,7 +293,8 @@ const EYE = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke=
 function leadCard(p) {
   const c = contactOf(p), mm = projMoney(p), conflict = stage(p.stage).kind === 'lead' && conflictsFor(p).length;
   const fresh = isNewStage(p) && !p.firstResponseAt, want = typeof cardWant === 'function' ? cardWant() : ['date', 'venue', 'value', 'source', 'alerts'], w = k => want.includes(k), small = typeof cardSize === 'function' && cardSize();
-  const foot = [w('value') && mm.total ? `<span class="small num k-value">${money(mm.total)}</span>` : '', w('source') && p.source && !/^Imported from /.test(p.source) ? `<span class="tag k-source">${esc(p.source)}</span>` : '', w('alerts') && fresh ? pill('No reply ' + ago(p.created).replace(' ago', ''), (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn') : '', w('alerts') && conflict ? pill('Date taken', 'warn') : ''].join('');
+  const past = V.route === 'pipeline' && keptStage(p, pipeNow().id);
+  const foot = [past ? `<span class="tag k-now">Now in ${esc(stage(p.stage).name)}</span>` : '', w('value') && mm.total ? `<span class="small num k-value">${money(mm.total)}</span>` : '', w('source') && p.source && !/^Imported from /.test(p.source) ? `<span class="tag k-source">${esc(p.source)}</span>` : '', w('alerts') && fresh ? pill('No reply ' + ago(p.created).replace(' ago', ''), (Date.now() - new Date(p.created)) > 864e5 ? 'bad' : 'warn') : '', w('alerts') && conflict ? pill('Date taken', 'warn') : ''].join('');
   return `<div class="kcard${small ? ' small' : ''}" draggable="true" data-id="${p.id}" data-act="go" data-to="project-${p.id}">${w('date') && (p.eventDate || S.settings.studio.kind !== 'other') ? dateBlock(p.eventDate) : `<span class="k-av" aria-hidden="true">${esc(initials(projLabel(p)))}</span>`}<button type="button" class="k-peek" data-act="card.peek" data-id="${p.id}" title="Quick look" aria-label="Quick look at ${esc(projLabel(p))}">${EYE}</button><div class="grow"><b>${esc(projLabel(p))}${ageDot(p)}</b>${projWho(p) ? `<div class="meta k-who">${esc(projWho(p))}</div>` : ''}${w('venue') && (p.venue || S.settings.studio.kind !== 'other') ? `<div class="meta k-venue">${esc(p.venue || 'Location not set')}</div>` : ''}${typeof cardExtra === 'function' ? cardExtra(p, want) : ''}
     ${foot ? `<div class="foot">${foot}</div>` : ''}</div></div>`;
 }
@@ -325,11 +326,11 @@ const PIPE = {
   /* Every stage as a short list, one under the other. */
   list: (list, sts) => sts.map(st => { const ps = pvSort(st, list.filter(p => pipeCol(p) === st.id)); return `<div class="card" style="margin-bottom:12px"><div class="card-head"><h2>${esc(st.name)}</h2><span class="small muted">${ps.length}${(v => (v ? ' · ' + money(v) : ''))(ps.reduce((s, p) => s + projMoney(p).count, 0))}</span></div>${ps.length ? `<div class="list">${ps.map(p => { const mm = projMoney(p); return `<div class="item click" data-act="go" data-to="project-${p.id}"><div class="grow"><b>${esc(projLabel(p))}</b><div class="small muted">${p.eventDate ? esc(fmtD(p.eventDate)) : 'No date yet'}${p.venue ? ' · ' + esc(p.venue) : ''}</div></div><span class="num small">${mm.total ? money(mm.total) : ''}</span></div>`; }).join('')}</div>` : '<p class="small muted">None</p>'}</div>`; }).join(''),
   /* How many made it at least this far, stage by stage, so the drop-off is easy to see. */
-  funnel: (list, all) => { const sts = all.filter(st => !st.side), at = sts.map(st => list.filter(p => p.stage === st.id)), reach = sts.map((st, i) => at.slice(i).reduce((n, x) => n + x.length, 0)), top = Math.max(1, reach[0]), open = V.f.funnel;
+  funnel: (list, all) => { const sts = all.filter(st => !st.side), at = sts.map(st => list.filter(p => stageHere(p) === st.id)), reach = sts.map((st, i) => at.slice(i).reduce((n, x) => n + x.length, 0)), top = Math.max(1, reach[0]), open = V.f.funnel;
     return `<div class="card"><div class="funnel">${sts.map((st, i) => `<button class="fn-row ${open === st.id ? 'on' : ''}" data-act="pipe.funnel" data-id="${st.id}" aria-expanded="${open === st.id}"><span class="fn-name">${esc(st.name)}</span><span class="fn-track"><span class="fn-bar" style="width:${Math.max(4, Math.round(reach[i] / top * 100))}%"></span></span><span class="fn-num"><b>${reach[i]}</b><em class="small muted">${i && reach[i - 1] ? Math.round(reach[i] / reach[i - 1] * 100) + '% of the stage before' : 'reached this stage'}</em></span></button>${open === st.id ? `<div class="fn-open">${at[i].length ? at[i].map(p => `<a href="#project-${p.id}" data-act="go" data-to="project-${p.id}" class="chip">${esc(projLabel(p))}</a>`).join('') : '<span class="small muted">Nobody is in this stage right now.</span>'}</div>` : ''}`).join('')}</div>
       <p class="small muted" style="margin-top:12px">Each bar counts everyone who is in that stage or has moved past it. Select a bar to see who is in the stage now.</p></div>`; },
   /* Stages as stops along a line, with each lead or client shown as a dot at the stop they have reached. */
-  journey: (list, sts) => `<div class="card"><div class="journey">${sts.map(st => { const ps = pvSort(st, list.filter(p => p.stage === st.id)), show = ps.slice(0, 14);
+  journey: (list, sts) => `<div class="card"><div class="journey">${sts.map(st => { const ps = pvSort(st, list.filter(p => stageHere(p) === st.id)), show = ps.slice(0, 14);
     return `<div class="jr-stop ${ps.length ? '' : 'empty'}"><div class="jr-head"><span class="jr-dot" aria-hidden="true"></span><b>${esc(st.name)}</b><span class="small muted">${ps.length}</span></div><div class="jr-people">${show.map(p => { const c = contactOf(p); return `<a href="#project-${p.id}" data-act="go" data-to="project-${p.id}" class="jr-av ${st.kind === 'lead' ? '' : 'won'}" title="${esc(projLabel(p))}${p.eventDate ? ', ' + esc(fmtD(p.eventDate)) : ''}" aria-label="${esc(coupleName(c))}">${esc(pvInit(c))}</a>`; }).join('')}${ps.length > show.length ? `<button class="jr-av more" data-act="pipe.view" data-v="list" aria-label="${ps.length - show.length} more">+${ps.length - show.length}</button>` : ''}</div></div>`; }).join('')}</div>
     <p class="small muted" style="margin-top:12px">Each circle is one lead or client, with their initials. Rest on one to see the name; select it to open the project.</p></div>`,
   /* By wedding month, so a busy season or an empty one stands out. */
@@ -351,7 +352,8 @@ function pipesNow() {
 // so filters, search and workflow choices never list a stage nobody can reach.
 function stagesShown() { const all = stagesOn(), pl = pipesNow(); if (pl.some(x => x.fixed)) return all; const own = all.filter(st => st.only && pl.some(x => x.id === st.only)); return own.length ? own : all; }
 function stageOpts(cur) { const pl = pipesNow().filter(x => !x.fixed), many = pl.length > 1, list = stagesShown().map(st => [st.id, st.name + (many && st.only ? ' (' + ((pl.find(x => x.id === st.only) || {}).name || '') + ')' : '')]); const st = cur && !list.some(x => x[0] === cur) && S.settings.stages.find(x => x.id === cur); if (st) list.unshift([st.id, st.name]); return list; }
-const pipeCol = p => (p.status === 'lost' && V.lostCol ? V.lostCol : p.stage);   // lost leads sit in the pipeline's Lost column, when it has one
+const stageHere = p => keptStage(p, pipeNow().id) || p.stage;   // somebody who closed on this board and moved on still stands in the stage they closed in
+const pipeCol = p => (p.status === 'lost' && V.lostCol ? V.lostCol : stageHere(p));   // lost leads sit in the pipeline's Lost column, when it has one
 // Which projects a pipeline shows. A lead a form sent to one pipeline shows there and not in the others (Booked still shows every booked client).
 function inPipe(p, pl) {
   if (pl.booked) return true; const own = p.pipe && (S.settings.pipelines || []).some(x => x.id === p.pipe) ? p.pipe : '';
@@ -359,7 +361,7 @@ function inPipe(p, pl) {
   if (pl.own || S.forms.some(f => f.pipe === pl.id) || S.projects.some(x => x.pipe === pl.id)) return false;   // a pipeline that forms send to holds only its own leads
   return (!(pl.types || []).length || pl.types.includes(p.type || 'Other')) && (!pl.team || (p.team || []).includes(pl.team));
 }
-CHG['proj.pipe'] = (v, d) => { const p = proj(d.id); if (!p) return; reachNote(p, p.stage, p.stageAt); if (p.pipe && p.pipe !== v && !(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); if (v) p.pipe = v; else delete p.pipe; const pl = pipeOf(p), ok = stagesIn(pl); if (!ok.some(x => x.id === p.stage)) { const f1 = ok.find(x => x.kind === 'lead') || ok[0]; if (f1) p.stage = f1.id; } toast('Pipeline changed'); commit(); };
+CHG['proj.pipe'] = (v, d) => { const p = proj(d.id); if (!p) return; pipeTo(p, v); const pl = pipeOf(p), ok = stagesIn(pl); if (!ok.some(x => x.id === p.stage)) { const f1 = ok.find(x => x.kind === 'lead') || ok[0]; if (f1) p.stage = f1.id; } toast('Pipeline changed'); commit(); };
 function pipeNow() { const all = pipesNow(); return all.find(x => x.id === S.settings.meta.pipe) || all[0]; }
 // The stages one pipeline shows, under that pipeline's own names. A stage made inside a pipeline ("only") shows in that pipeline alone.
 const pipeOf = p => (S.settings.pipelines || []).find(x => x.id === (p && p.pipe)) || null;
@@ -375,16 +377,16 @@ ACT['pipe.clear'] = () => { const m = S.settings.meta; m.pipePeriod = 'all'; m.p
 let PIPE_Q_T = null;
 if (typeof document !== 'undefined') document.addEventListener('input', e => { if (e.target.id !== 'pipe-q') return; V.f.pq = e.target.value; clearTimeout(PIPE_Q_T); PIPE_Q_T = setTimeout(() => { render(); const el = document.getElementById('pipe-q'); if (el) { el.focus(); const n = el.value.length; try { el.setSelectionRange(n, n); } catch (x) { } } }, 170); });
 VIEWS.pipeline = () => {
-  const f = V.f, pl = pipeNow(), sts = pipeStages(pl), ids = new Set(sts.map(st => st.id));
+  const f = V.f, pl = pipeNow(), sts = pipeStages(pl), ids = new Set(sts.map(st => st.id)), onBoard = p => (inPipe(p, pl) && ids.has(p.stage)) || ids.has(keptStage(p, pl.id));
   const m = S.settings.meta, per = m.pipePeriod || 'all', dk = m.pipeDate || 'created', [from, to] = periodRange(per), inTime = p => { if (per === 'all') return true; const d = dayOf(pipeDateOf(p, dk)); return !!d && d >= from && d < to; };
   const lostSt = sts.find(st => st.role === 'lost'); V.lostCol = lostSt ? lostSt.id : '';
   // Search on the board: a name, an email, a phone number or a place, across every stage.
   const q = String(f.pq || '').trim().toLowerCase(), hit = p => { if (!ownerHit(p.ownerId, f.own)) return false; if (!q) return true; const c = contactOf(p) || {}; return [p.name, c.name, c.partnerName, c.email, c.phone, p.venue, ownerOf(p)].join(' ').toLowerCase().includes(q); };
   const team = peopleAll().logins.length > 1, ownSel = ownersOn() ? `<select class="inp${team ? ' pipe-q' : ''}" ${team ? '' : 'style="width:auto" '}data-chg="pipe.filter" data-k="own" id="pipe-own" aria-label="Whose leads"><option value="">Everyone's leads</option>${opts(ownerChoices(), f.own || '')}</select>` : '';
-  const list = activeProjects().filter(p => ids.has(p.stage) && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl) && hit(p)).concat(lostSt ? S.projects.filter(p => p.status === 'lost' && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl) && hit(p)) : []);
+  const list = activeProjects().filter(p => onBoard(p) && inTime(p) && (!f.src || p.source === f.src) && hit(p)).concat(lostSt ? S.projects.filter(p => p.status === 'lost' && inTime(p) && (!f.src || p.source === f.src) && inPipe(p, pl) && hit(p)) : []);
   const lost = S.projects.filter(p => p.status === 'lost').length, view = PIPE[S.settings.meta.pipeView] ? S.settings.meta.pipeView : 'board';
   // One button opens the filters and the board's settings; the page itself shows only the pipelines and the board.
-  const all = activeProjects().filter(p => ids.has(p.stage) && inPipe(p, pl)).length + (lostSt ? list.filter(p => p.status === 'lost').length : 0), sort = m.pipeSort || 'auto', on = (per !== 'all' ? 1 : 0) + (f.src ? 1 : 0) + (sort !== 'auto' ? 1 : 0) + (q ? 1 : 0) + (f.own ? 1 : 0), more = (f.src ? 1 : 0) + (dk !== 'created' ? 1 : 0) + (f.own && !(peopleAll().logins.length > 1) ? 1 : 0), open = typeof document !== 'undefined' && document.body.classList.contains('tools-open'), many = pipesNow().length > 1;
+  const all = activeProjects().filter(onBoard).length + (lostSt ? list.filter(p => p.status === 'lost').length : 0), sort = m.pipeSort || 'auto', on = (per !== 'all' ? 1 : 0) + (f.src ? 1 : 0) + (sort !== 'auto' ? 1 : 0) + (q ? 1 : 0) + (f.own ? 1 : 0), more = (f.src ? 1 : 0) + (dk !== 'created' ? 1 : 0) + (f.own && !(peopleAll().logins.length > 1) ? 1 : 0), open = typeof document !== 'undefined' && document.body.classList.contains('tools-open'), many = pipesNow().length > 1;
   const count = `<span class="small muted" id="pipe-count">${on || list.length !== all ? `${list.length} of ${all} shown` : `${all} in this pipeline`}</span>`;
   const filt = `<button class="btn sm${more ? ' has-on' : ''}" data-act="ui.tools" data-label="More${more ? ' · ' + more : ''}" id="pipe-tools">${open ? 'Less' : 'More' + (more ? ' · ' + more : '')}</button>`;
   // The two things people change all day, which dates and what order, sit on the page. Everything else is one press away under More.
@@ -572,7 +574,7 @@ function leadRows() {
   const rows = S.projects.filter(p => {
     if (p.books) return false; const lost = p.status === 'lost', booked = stage(p.stage).kind !== 'lead';
     if (f.show === 'lost' ? !lost : f.show === 'all' ? false : lost || (f.show === 'clients') !== booked) return false;
-    return (!f.stage || p.stage === f.stage) && (!f.src || p.source === f.src) && ownerHit(p.ownerId, f.own);
+    return (!f.stage || p.stage === f.stage || (!lost && keptStage(p, stage(f.stage).only) === f.stage)) && (!f.src || p.source === f.src) && ownerHit(p.ownerId, f.own);
   }).map(p => { const c = contactOf(p), mm = projMoney(p); return { p, owner: ownerOf(p), name: projLabel(p), email: c.email || '', phone: c.phone || '', date: p.eventDate || '', venue: p.venue || '', stage: p.status === 'lost' ? 'Lost' : stage(p.stage).name, stageN: p.status === 'lost' ? 99 : stageIdx(p.stage), source: p.source || '', referrer: p.referrer || '', value: mm.total || 0, est: mm.est, created: leadDated(p) ? dayOf(p.created) : '', last: dayOf(last[p.id]) }; })
     .filter(r => !q || [r.name, r.email, r.phone, r.venue, r.p.name, contactOf(r.p).name, contactOf(r.p).partnerName, r.owner, r.referrer].join(' ').toLowerCase().includes(q)).filter(r => leadMore(r, f));
   const k = f.sort === 'stage' ? 'stageN' : f.sort, num = k === 'value' || k === 'stageN';
@@ -670,8 +672,8 @@ ACT['leads.bulk'] = d => {
   if (d.do === 'del') { const paid = ps.filter(p => projMoney(p).paid > 0).length; return confirmModal(`Delete ${n} ${n === 1 ? 'lead' : 'leads'}`, `This deletes ${n === 1 ? 'it' : 'them'} with ${n === 1 ? 'its' : 'their'} invoices, contracts, proposals, emails and tasks. It cannot be undone.${paid ? ` ${paid} of them ${paid === 1 ? 'has' : 'have'} payments recorded.` : ''}`, 'leads.bulk2', { do: 'del' }, 'Delete ' + n); }
 };
 ACT['leads.bulk2'] = d => {
-  const ps = leadPicked(), n = ps.length, own = id => (S.settings.pipelines || []).some(x => x.id === id); let said = '';
-  if (d.do === 'stage') { const st = S.settings.stages.find(x => x.id === d.to); if (st) ps.forEach(p => { if (st.only && p.pipe !== st.only) { reachNote(p, p.stage, p.stageAt); p.pipe = st.only; } else if (!st.only && p.pipe && own(p.pipe)) { reachNote(p, p.stage, p.stageAt); delete p.pipe; } if (p.status === 'lost' && st.role !== 'lost') { p.status = 'active'; p.lostReason = ''; } setStage(p, st.id, { silent: true }); }); said = `${n} moved to ${st ? st.name : ''}`; }
+  const ps = leadPicked(), n = ps.length; let said = '';
+  if (d.do === 'stage') { const st = S.settings.stages.find(x => x.id === d.to); if (st) ps.forEach(p => { if (p.status === 'lost' && st.role !== 'lost') { p.status = 'active'; p.lostReason = ''; } moveTo(p, st.id, { silent: true, pipe: '' }); }); said = `${n} moved to ${st ? st.name : ''}`; }
   else if (d.do === 'autoOn') { const off = ps.filter(p => p.noAuto); off.forEach(p => { delete p.noAuto; delete p.autoOff; }); said = `Automatic emails are on for ${off.length}`; }
   else if (d.do === 'autoOff') { ps.forEach(p => { p.noAuto = true; p.autoOff = true; S.runs.forEach(r => { if (r.projectId === p.id && r.status === 'active') r.status = 'stopped'; }); }); said = `Automatic emails are off for ${n}`; }
   else if (d.do === 'lost') { const live = ps.filter(p => p.status !== 'lost'); live.forEach(p => markLost(p, '')); said = `${live.length} marked lost`; }
@@ -725,7 +727,26 @@ if (typeof document !== 'undefined') { let rz = null;
 document.addEventListener('dragstart', e => { const k = e.target.closest?.('.kcard'); if (!k) return; dragId = k.dataset.id; k.classList.add('dragging'); try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (x) { } });
 document.addEventListener('dragend', e => { dragId = null; e.target.closest?.('.kcard')?.classList.remove('dragging'); document.querySelectorAll('.kcol.over').forEach(c => c.classList.remove('over')); });
 document.addEventListener('dragover', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); document.querySelectorAll('.kcol.over').forEach(x => x !== c && x.classList.remove('over')); c.classList.add('over'); });
-document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (p && pipeCol(p) !== c.dataset.stage) { const was = stage(p.stage).role === 'none' ? 'x' : stage(p.stage).kind, toLost = stage(c.dataset.stage).role === 'lost'; if (p.status === 'lost' && !toLost) { p.status = 'active'; log(p, 'stage', 'Reopened'); if (p.stage === c.dataset.stage) { toast(`${projLabel(p)} is back in ${stage(p.stage).name}`); return commit(); } } const snap = JSON.stringify(KEYS.map(k => S[k])), back = () => { const was = JSON.parse(snap); KEYS.forEach((k, i) => { S[k] = was[i]; }); commit(); toast('Moved back'); }; setStage(p, c.dataset.stage); if (toLost) { toastUndo(`${projLabel(p)} marked lost.`, back); return commit(); } const won = was === 'lead' && stage(p.stage).kind !== 'lead' && stage(p.stage).role !== 'none' && p.status !== 'lost'; if (!won) toastUndo(`${projLabel(p)} moved to ${stage(p.stage).name}.`, back); commit(); const k = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (k) k.classList.add('landed'); if (won) win(p); } });
+document.addEventListener('drop', e => { const c = e.target.closest?.('.kcol'); if (!c || !dragId || c.dataset.ig) return; e.preventDefault(); const p = proj(dragId); dragId = null; if (!p || pipeCol(p) === c.dataset.stage) return; stageMove(p, c.dataset.stage, pipeNow().fixed ? '' : pipeNow().id); const k = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (k) k.classList.add('landed'); });
+/* One way to move somebody by hand, for the board and the lead's own page: it moves them, says what happened, and offers Undo. */
+function stageMove(p, id, pipe) {
+  const st = stage(id), toLost = st.role === 'lost', was = p.status === 'lost' || stage(p.stage).role === 'none' ? 'x' : stage(p.stage).kind, from = p.pipe || '', nm = projLabel(p);
+  const snap = JSON.stringify(KEYS.map(k => S[k])), back = () => { const old = JSON.parse(snap); KEYS.forEach((k, i) => { S[k] = old[i]; }); commit(); toast('Moved back'); };
+  if (p.status === 'lost' && !toLost) { p.status = 'active'; log(p, 'stage', 'Reopened'); if (p.stage === id) { toastUndo(`${nm} is back in ${st.name}.`, back); return commit(); } }
+  const r = moveTo(p, id, { pipe }); if (r === 'same') return render();
+  if (r === 'kept') { commit(); return toastUndo(`${nm}'s sale is now in ${st.name}. Still in ${stage(p.stage).name}.`, back); }
+  commit(); if (toLost) return toastUndo(`${nm} marked lost.`, back);
+  const now = stage(p.stage), passed = now.id !== id && (p.pipe || '') !== from && !!(p.pipes || []).length;
+  if (was === 'lead' && now.kind !== 'lead' && now.role !== 'none' && p.status !== 'lost') return win(p, st.name, 0, { undo: back, to: passed ? p.pipe : '' });
+  toastUndo(`${nm} moved to ${now.name}.`, back);
+}
+/* The stage as a menu, on the lead's own page. Every pipeline is in it, the one they are in first. */
+function stagePick(p, id) {
+  const cur = pipeOf(p), pls = pipesNow().filter(x => !x.booked), here = x => (x.fixed ? !cur : cur && cur.id === x.id), lost = p.status === 'lost', list = pls.slice().sort((a, b) => (here(b) ? 1 : 0) - (here(a) ? 1 : 0)); let found = false;
+  const groups = list.map(pl => [pl, stagesIn(pl).map(st => { const on = !found && here(pl) && (lost ? st.role === 'lost' : st.id === p.stage); if (on) found = true; return `<option value="${esc((pl.fixed ? '' : pl.id) + '|' + st.id)}"${on ? ' selected' : ''}>${esc(st.name)}</option>`; }).join('')]);
+  return `<select class="inp stage-pick" data-chg="lead.stage" data-id="${p.id}" id="${id}" aria-label="Pipeline stage">${found ? '' : `<option value="" selected>${esc(lost ? 'Lost' : stage(p.stage).name)}</option>`}${groups.length > 1 ? groups.map(([pl, h]) => `<optgroup label="${esc(pl.name)}">${h}</optgroup>`).join('') : groups.map(g => g[1]).join('')}</select>`;
+}
+CHG['lead.stage'] = (v, d) => { const p = proj(d.id), i = String(v).indexOf('|'); if (!p || i < 0) return render(); stageMove(p, v.slice(i + 1), v.slice(0, i)); };
 
 /* new lead: asks only what this kind of business uses, and says where the lead will start */
 ACT['lead.new'] = () => {
@@ -798,8 +819,8 @@ VIEWS.project = () => {
       : PT[V.tab](p, c, mm);
   const wl = (V.walk || []).filter(id => proj(id)), wi = wl.indexOf(p.id), walkBar = wi < 0 || wl.length < 2 ? '' : `<span class="walk" id="lead-walk"><button type="button" class="btn sm ghost" data-act="go" data-walk="1" data-to="project-${wl[wi - 1] || ''}" ${wi ? '' : 'disabled'} title="Previous (left arrow)">‹ Previous</button><span class="small muted">${wi + 1} of ${wl.length}</span><button type="button" class="btn sm ghost" data-act="go" data-walk="1" data-to="project-${wl[wi + 1] || ''}" ${wi < wl.length - 1 ? '' : 'disabled'} title="Next (right arrow)">Next ›</button></span>`;
   return `<div class="row between" style="margin-bottom:2px">${wayBack(p.bookedAt ? 'projects' : 'pipeline')}${walkBar}</div>
-  <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${p.eventDate || S.settings.studio.kind !== 'other' ? dateBlock(p.eventDate) : ''}<div style="min-width:0"><h1>${esc(projLabel(p))}</h1>
-    <div class="row small muted" style="margin-top:4px">${projWho(p) ? `<span id="proj-who">Contact: ${esc(projWho(p))}</span><span>·</span>` : ''}${p.eventDate || p.venue || S.settings.studio.kind !== 'other' ? `<span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>` : `<span>${esc(stage(p.stage).name)}</span>`}${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
+  <div class="row between top" style="margin-bottom:16px"><div class="row top nowrap" style="min-width:0">${p.eventDate || S.settings.studio.kind !== 'other' ? dateBlock(p.eventDate) : ''}<div style="min-width:0"><div class="row lead-top"><h1>${esc(projLabel(p))}</h1>${stagePick(p, 'lead-stage')}${keptAll(p).map(x => `<span class="tag k-now">${esc(x.stage && stage(x.stage).name)} in ${esc(x.pipe.name)}</span>`).join('')}</div>
+    <div class="row small muted" style="margin-top:4px">${projWho(p) ? `<span id="proj-who">Contact: ${esc(projWho(p))}</span><span>·</span>` : ''}${p.eventDate || p.venue || S.settings.studio.kind !== 'other' ? `<span>${esc(fmtLong(p.eventDate))}</span><span>·</span><span>${esc(p.venue || 'Location not set')}</span>` : ''}${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div></div></div>
     <div class="row proj-acts">${reachBtns(p, c)}<button class="btn" data-act="portal.open" data-id="${p.id}">Client portal</button>
       <button class="btn" data-act="proj.more" data-id="${p.id}">More</button></div></div>
   ${tracker(p)}
@@ -808,7 +829,7 @@ VIEWS.project = () => {
   ${projTabs(p)}
   ${body}`;
 };
-CHG['proj.stage'] = (v, d) => { const p = proj(d.id), was = stage(p.stage).kind; if (p.status === 'lost' && stage(v).role !== 'lost') { p.status = 'active'; log(p, 'stage', 'Reopened'); } setStage(p, v); const won = was === 'lead' && stage(p.stage).kind !== 'lead' && stage(p.stage).role !== 'none' && p.status !== 'lost'; if (!won) toast('Moved to ' + stage(p.stage).name); commit(); if (won) win(p); };
+CHG['proj.stage'] = (v, d) => { const p = proj(d.id); if (p) stageMove(p, v, p.pipe || ''); };
 // Email, call, text and book: one tap from the top of every lead. Call and text hand over to the phone; a connected texting number opens the Texts tab instead.
 /* The usual way to message a client: settings.msgWay, or p.msgWay for one person. It decides which button comes first and where "Write reply" and
    "Follow up" lead. A way that cannot reach this person (no phone number, no Instagram chat yet) falls back to email. */
@@ -842,7 +863,7 @@ ACT['proj.wf'] = d => openModal('Start a workflow', `<form data-form="proj.wf"><
 FORM['proj.wf'] = v => { const w = S.workflows.find(x => x.id === v.wf); if (w) startRun(w, proj(v.id), { force: true }); closeModal(); toast('Workflow started'); commit(); };
 
 /* What a lead's page shows is one layout for the whole business (S.settings.custom.leadView): set once, every lead follows it. */
-const LV_FIELDS = [['value', 'Value'], ['date', 'Event date'], ['venue', 'Location'], ['services', 'Services'], ['package', 'Package'], ['budget', 'Budget'], ['deadline', 'Delivery deadline'], ['edit', 'Editing stage'], ['source', 'Lead source'], ['referrer', 'Referred by'], ['owner', 'Owner'], ['pipeline', 'Pipeline'], ['created', 'Came in'], ['last', 'Last contact']];
+const LV_FIELDS = [['value', 'Value'], ['date', 'Event date'], ['venue', 'Location'], ['services', 'Services'], ['package', 'Package'], ['budget', 'Budget'], ['deadline', 'Delivery deadline'], ['edit', 'Editing stage'], ['source', 'Lead source'], ['referrer', 'Referred by'], ['owner', 'Owner'], ['stage', 'Stage'], ['pipeline', 'Pipeline'], ['created', 'Came in'], ['last', 'Last contact']];
 // The last time anything passed between you: an email or text either way, or a call you logged.
 function lastContact(p) { let t = ''; S.messages.forEach(m => { if (m.projectId === p.id && (m.status === 'sent' || m.status === 'received') && m.ts > t) t = m.ts; }); (S.texts || []).forEach(x => { if (x.projectId === p.id && x.ts > t) t = x.ts; }); (p.activity || []).forEach(a => { if (a.type === 'call' && a.ts > t) t = a.ts; }); return t; }
 const daysAgo = iso => { const n = dayDiff(today(), dayOf(iso)); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
@@ -894,6 +915,7 @@ function lvValue(k, p, c) {
   if (k === 'referrer') return esc(p.referrer || '');
   if (k === 'owner' && !canReassign()) { const cur = personKey(p.ownerId); return cur ? `<span id="lead-owner">${esc(personName(cur))}</span>` : `<button type="button" class="btn sm" data-act="proj.claim" data-id="${p.id}" id="lead-owner">Make it mine</button>`; }
   if (k === 'owner') { const ppl = peopleNow(), cur = personKey(p.ownerId); return `<select class="inp" style="width:auto;padding:4px 8px" data-chg="proj.owner" data-id="${p.id}" id="lead-owner" aria-label="Owner"><option value="">No owner</option>${opts(ppl.map(x => [x.id, x.name]).concat(cur && !ppl.some(x => x.id === cur) ? [[cur, personName(cur)]] : []), cur)}</select>`; }
+  if (k === 'stage') return stagePick(p, 'lead-stage2');
   if (k === 'pipeline') return `<select class="inp" style="width:auto;padding:4px 8px" data-chg="proj.pipe" data-id="${p.id}" aria-label="Pipeline">${opts(pipesNow().map(x => [x.id, x.name]), p.pipe || '')}</select>`;
   const f = czFields().find(x => 'f:' + x.id === k), o = f && (f.on === 'contact' ? c : p), v = f && o ? o[f.id] : '';
   return v == null || v === '' ? '' : esc(f.type === 'date' ? fmtD(v) : v);

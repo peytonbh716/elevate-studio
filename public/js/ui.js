@@ -135,13 +135,16 @@ function formVals(f) {
 /* ---------- toast + modal ---------- */
 /* A win: a lead just became a client. The best moment in the owner's week gets more than a grey toast: the stage, the name and
    the amount, which counts up, and the card on the board lights for a moment. With reduced motion it simply appears. */
-function win(p, label, amount) {
+function win(p, label, amount, more = {}) {
   if (typeof document === 'undefined') return; const amt = Math.round(amount || projMoney(p).count || p.estValue || 0), calm = window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches;
   const t = document.createElement('div'); t.className = 'win'; t.setAttribute('role', 'status');
   const k = document.createElement('span'); k.className = 'win-k'; k.textContent = label || stage(p.stage).name; const n = document.createElement('b'); n.className = 'win-n'; n.textContent = coupleName(contactOf(p)); t.append(k, n);
   if (amt > 0) { const v = document.createElement('span'); v.className = 'win-v'; v.textContent = money(calm ? amt : 0); t.appendChild(v);
     if (!calm) { const t0 = performance.now(), run = now => { const f = Math.min(1, (now - t0) / 900), e = 1 - Math.pow(1 - f, 3); v.textContent = money(Math.round(amt * e)); if (f < 1 && t.isConnected) requestAnimationFrame(run); }; requestAnimationFrame(run); } }
-  $('#toasts').appendChild(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 4200);
+  // Closed and passed on to another pipeline: say where they went, with a way to go there and a way back.
+  if (more.undo) { const pl = (S.settings.pipelines || []).find(x => x.id === more.to), r = document.createElement('div'); r.className = 'win-go'; if (pl) { const s = document.createElement('span'); s.textContent = `Also in ${pl.name} now: ${stage(p.stage).name}`; r.appendChild(s); }
+    const add = (text, run) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', () => { t.remove(); run(); }); r.appendChild(b); }; if (pl) add('View', () => { S.settings.meta.pipe = pl.id; save(); go('pipeline'); }); add('Undo', more.undo); t.appendChild(r); }
+  $('#toasts').appendChild(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, more.undo ? 9000 : 4200);
   setTimeout(() => { const c = document.querySelector('.kcard[data-id="' + p.id + '"]'); if (c) { c.classList.add('just-won'); setTimeout(() => c.classList.remove('just-won'), 1800); } }, 60);
 }
 // An old "that did not work" must not sit beside good news: anything that works clears it.
