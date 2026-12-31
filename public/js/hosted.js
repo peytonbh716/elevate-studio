@@ -51,7 +51,7 @@ flush = async () => {
     for (const k of KEYS) {
       const j = JSON.stringify(S[k]); if (j === lastJSON[k]) continue;
       sent[k] = j;
-      if (k === 'settings') { patch[k] = { b: lastJSON[k] ? JSON.parse(lastJSON[k]) : null, v: JSON.parse(j) }; continue; }
+      if (k === 'settings') { const was = lastJSON[k] ? JSON.parse(lastJSON[k]) : null, x = was && partOf(was, JSON.parse(j)); patch[k] = x ? { b: x.b, v: x.v, part: true } : { b: was, v: JSON.parse(j) }; continue; }
       const c = BASE[k] ? listChanges(S[k], BASE[k].recs, BASE[k].ids) : null;
       if (c) { patch[k] = { put: c.put, del: c.del }; if (c.order) patch[k].order = c.order; next[k] = c; }
       else docs[k] = { v: JSON.parse(j), base: VERS[k] || 0 };

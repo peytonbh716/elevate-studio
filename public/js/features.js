@@ -131,15 +131,25 @@ DO_LIST.push(['See everything Elevate can do', 'go', 'data-to="features"', 'feat
 const FIND_PAGES = [['studio-settings', 'Settings', () => SET_TABS.map(t => t[0]), 'set', k => (SET_TABS.find(t => t[0] === k) || [])[1]], ['customize', 'Customize', () => CZ_TABS.map(t => t[0]), 'cz', k => (CZ_TABS.find(t => t[0] === k) || [])[1]], ['connections', 'Integrations'], ['scheduler', 'Scheduler'], ['workflows', 'Workflows']];
 const FIND = { at: 0, list: [] };
 const findText = e => { const c = e.cloneNode(true); c.querySelectorAll('small, .pill, .small, select, input, textarea, button, .sw-say').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
-function findSettings() {
-  if (Date.now() - FIND.at < 6e4) return FIND.list; const out = [], seen = new Set(), may = r => navNow(true).some(s => s[2].some(x => x[0] === r) && !roleBlocks(s[0]));
-  FIND_PAGES.forEach(([route, name, tabs, key, tabName]) => { if (!VIEWS[route] || !may(route)) return;
-    (tabs ? tabs() : ['']).forEach(tab => { const was = key && V[key], t = document.createElement('template'); if (key) V[key] = tab; try { t.innerHTML = VIEWS[route](); if (key && V[key] !== tab) return; } catch (e) { return; } finally { if (key) V[key] = was; }
+function findRead(route, name, tabs, key, tabName, tab, out, seen) {
+  const may = r => navNow(true).some(s => s[2].some(x => x[0] === r) && !roleBlocks(s[0]));
+  { if (!VIEWS[route] || !may(route)) return;
+    { const was = key && V[key], t = document.createElement('template'); if (key) V[key] = tab; try { t.innerHTML = VIEWS[route](); if (key && V[key] !== tab) return; } catch (e) { return; } finally { if (key) V[key] = was; }
       const where = tab ? name + ', ' + tabName(tab) : name;
       t.content.querySelectorAll('h2, h3, h4, label > span:first-child, label.check > span, .cn-name b, .au-row b, .wf-list .wf-row[data-mail] b').forEach(e => { const x = findText(e), card = e.closest('.card, section'), head = card && card.querySelector('h2, h3') ? findText(card.querySelector('h2, h3')) : ''; if (x.length < 3 || x.length > 90 || e.closest('.wf-ready, .tblwrap, .et-grid, table')) return;
-        const id = route + '|' + tab + '|' + x; if (seen.has(id)) return; seen.add(id); out.push({ route, tab, key: key || '', x, head: head === x ? '' : head, where, near: card && /^H[234]$/.test(e.tagName) ? card.textContent.replace(/\s+/g, ' ').toLowerCase().slice(0, 700) : '', big: /^H[23]$/.test(e.tagName) || e.tagName === 'B' }); }); }); });
-  FIND.at = Date.now(); return (FIND.list = out);
+        const id = route + '|' + tab + '|' + x; if (seen.has(id)) return; seen.add(id); out.push({ route, tab, key: key || '', x, head: head === x ? '' : head, where, near: card && /^H[234]$/.test(e.tagName) ? card.textContent.replace(/\s+/g, ' ').toLowerCase().slice(0, 700) : '', big: /^H[23]$/.test(e.tagName) || e.tagName === 'B' }); }); } }
 }
+const findJobs = () => FIND_PAGES.flatMap(([route, name, tabs, key, tabName]) => (VIEWS[route] ? (tabs ? tabs() : ['']).map(tab => [route, name, tabs, key, tabName, tab]) : []));
+function findSettings() {
+  if (Date.now() - FIND.at < 6e5) return FIND.list; if (FIND.busy) return FIND.part || FIND.list;   // being read right now: what is there so far
+  const out = [], seen = new Set(); findJobs().forEach(j => findRead(...j, out, seen)); FIND.at = Date.now(); return (FIND.list = out);
+}
+// Read in small steps while the box is being used, so the first letters do not wait for every settings page to be drawn.
+function findWarm() {
+  if (FIND.busy || Date.now() - FIND.at < 6e5) return; FIND.busy = true; const jobs = findJobs(), out = FIND.part = [], seen = new Set();
+  const step = () => { const j = jobs.shift(); if (!j) { FIND.list = out; FIND.at = Date.now(); FIND.busy = false; FIND.part = null; const b = document.getElementById('search'); if (b && document.activeElement === b && b.value.trim().length > 1) searchNow(); return; } try { findRead(...j, out, seen); } catch (e) { /* that page is left out */ } setTimeout(step, 12); }; setTimeout(step, 60);
+}
+document.addEventListener('focusin', e => { if (e.target.id === 'search') findWarm(); });
 const findWords = q => q.split(/[^a-z0-9-]+/).filter(w => w.length > 1 && !DO_SKIP.has(w) && !/^(tutorials?|videos?|settings?|feature|features)$/.test(w));
 const wordAt = (t, w) => new RegExp('(^|[^a-z0-9])' + (w.length > 4 ? w.replace(/(ing|es|s)$/, '') : w).replace(/-/g, '\\-')).test(t);
 // How well something fits: every word has to be in it. In its name counts most. null when a word is missing.

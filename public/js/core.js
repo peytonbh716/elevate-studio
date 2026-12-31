@@ -240,6 +240,31 @@ function merge3(base, mine, theirs) {
   }
   return mine;
 }
+/* The parts of `mine` that differ from `base`, as { b, v }: two small copies that merge3 turns back into the same result. Objects are gone into, and
+   lists of records when the same records are still in the same order. Anything else that changed is sent whole. null: nothing changed. */
+function partOf(base, mine) {
+  if (JSON.stringify(base) === JSON.stringify(mine)) return null;
+  if (isPlainObj(base) && isPlainObj(mine)) {
+    const b = {}, v = {};
+    for (const k of new Set(Object.keys(base).concat(Object.keys(mine)))) {
+      if (k === '__proto__') continue; const inB = k in base, inM = k in mine; if (!inM) { b[k] = base[k]; continue; } if (!inB) { v[k] = mine[k]; continue; }
+      const x = partOf(base[k], mine[k]); if (x) { b[k] = x.b; v[k] = x.v; }
+    }
+    return { b, v };
+  }
+  if (isRecList(base) && isRecList(mine) && base.length > 1 && base.length === mine.length && base.every((x, i) => x.id === mine[i].id) && new Set(base.map(x => x.id)).size === base.length) {
+    const b = [], v = []; base.forEach((x, i) => { const y = partOf(x, mine[i]); if (y) { b.push(Object.assign({ id: x.id }, y.b)); v.push(Object.assign({ id: x.id }, y.v)); } }); if (b.length) return { b, v };
+  }
+  return { b: base, v: mine };
+}
+// Something I changed a piece of may be gone, or be something else, by the time my piece arrives. Then the piece is dropped: it must never come back as a stump.
+function partFit(b, v, theirs) {
+  for (const k of Object.keys(v)) {
+    if (!(k in b)) continue; const x = b[k], y = v[k], t = theirs[k], box = z => isPlainObj(z) || isRecList(z); if (!box(x) || !box(y)) continue;
+    if (isPlainObj(x) && isPlainObj(y)) { if (isPlainObj(t)) partFit(x, y, t); else { delete b[k]; delete v[k]; } }
+    else if (isRecList(x) && isRecList(y)) { if (!isRecList(t)) { delete b[k]; delete v[k]; } else { const m = new Map(t.map(r => [r.id, r])), bx = new Map(x.map(r => [r.id, r])); y.forEach(r => { if (m.has(r.id) && bx.has(r.id)) partFit(bx.get(r.id), r, m.get(r.id)); }); } }
+  }
+}
 /* Makes the list `cur` hold exactly what `next` holds, but keeps the same objects for records that still exist,
    so a screen or dialog that is holding one of them keeps working. */
 function adoptList(cur, next) {
@@ -263,8 +288,16 @@ function listChanges(list, baseRecs, baseOrder) {
 }
 
 /* lookups */
-const proj = id => S.projects.find(p => p.id === id);
-const contact = id => S.contacts.find(c => c.id === id);
+// By id, through an index kept per list. The record found is always checked, and anything not where the index says is looked for the long way, so a
+// list that was reordered or edited in place can never give a wrong answer.
+const BY_ID = new WeakMap();
+function byId(list, id) {
+  if (id == null || !Array.isArray(list)) return undefined; let x = BY_ID.get(list);
+  if (!x || x.n !== list.length) { x = { n: list.length, at: new Map() }; for (let i = 0; i < list.length; i++) { const k = list[i] && list[i].id; if (!x.at.has(k)) x.at.set(k, i); } BY_ID.set(list, x); }
+  const r = list[x.at.get(id)]; return r && r.id === id ? r : list.find(y => y && y.id === id);
+}
+const proj = id => byId(S.projects, id);
+const contact = id => byId(S.contacts, id);
 const contactOf = p => contact(p.contactId) || { name: 'Unknown', email: '' };
 const stage = id => S.settings.stages.find(s => s.id === id) || S.settings.stages[0];
 const stageIdx = id => S.settings.stages.findIndex(s => s.id === id);
