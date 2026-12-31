@@ -605,6 +605,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.36.1', [
+    ['Search closes when you pick something', 'The list no longer stays open over the page you just went to.']
+  ]],
   ['3.36.0', [
     ['Your signature shows as you write', 'It sits under the message exactly as it goes out. Untick it to leave it off one email.'],
     ['Faster with a lot of leads', 'Typing in search, moving and deleting cards, and editing your website are all quicker.']
