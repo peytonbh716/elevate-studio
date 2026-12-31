@@ -605,6 +605,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.32.0', [
+    ['Closed clients stay where you closed them', 'If a pipeline passes new clients on to another one, their card now stays in the closed stage too, with a tag that says where they are now. Each sale still counts once in your numbers.'],
+    ['Change the stage from the lead page', 'The stage is a menu beside the name, and in the details. It lists every pipeline you have.'],
+    ['You see where someone went', 'When you close someone, the message says which pipeline they moved to, with View and Undo.']
+  ]],
   ['3.31.0', [
     ['New lead emails name the form', 'The subject now says which form someone came from, such as "New Contact form lead: Sam". So does the notification on your phone. To use your own words, open the form, press More, and fill in "What your emails call these leads".']
   ]],

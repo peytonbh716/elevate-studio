@@ -362,7 +362,7 @@ function repOwners(leads, yr) {
 /* Where this year's leads stand now, stage by stage, in a pipeline's own stages and names. */
 function repStages(leads, yr) {
   const pls = pipesNow().filter(x => !x.booked); if (!pls.length) return ''; const pl = pls.find(x => x.id === V.f.repPipe) || pls.find(x => !x.fixed) || pls[0];
-  const mine = leads.filter(p => inPipe(p, pl)), sts = stagesIn(pl), rows = sts.map(st => [st.name, mine.filter(p => p.status !== 'lost' && p.stage === st.id).length]).concat([['Lost', mine.filter(p => p.status === 'lost').length]]), top = mine.length;
+  const mine = leads.filter(p => inPipe(p, pl) || keptStage(p, pl.id)), sts = stagesIn(pl), rows = sts.map(st => [st.name, mine.filter(p => p.status !== 'lost' && (keptStage(p, pl.id) || p.stage) === st.id).length]).concat([['Lost', mine.filter(p => p.status === 'lost').length]]), top = mine.length;
   return `<div class="card funnel" style="margin-top:14px" id="rep-stages"><div class="card-head"><h2>Leads by stage</h2><div class="row">${pls.length > 1 ? `<select class="inp" style="width:auto" data-chg="rep.pipe" aria-label="Pipeline">${opts(pls.map(x => [x.id, x.name]), pl.id)}</select>` : ''}<span class="small muted">Where the ${top.toLocaleString()} from ${esc(yr)} are now</span></div></div>${top ? hbars(rows.map(([l, v]) => [l, v, Math.round(v / top * 100) + '%'])) : empty('No leads in ' + yr, '')}</div>`;
 }
 CHG['rep.pipe'] = v => { V.f.repPipe = v; render(); };
