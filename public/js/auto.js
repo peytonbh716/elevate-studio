@@ -111,7 +111,7 @@ function quoteMake(run, s, p) {
 function quoteSend(run, s, p) {
   const pr = quoteMake(run, s, p); if (!pr || quotePacks({ packageIds: pr.packageIds }, p).some(k => k.example)) return false; if (pr.status !== 'draft') return true; if (proposalMissing(pr).length) return false;   // its contract has a blank only the owner can fill
   sendProposal(pr); pr.via = 'email'; const t = S.emailTpls.find(x => x.key === 'proposal') || { subject: 'Your proposal is ready', body: 'Hi {{client.firstName}},\n\nYour proposal is ready here: {{portal.link}}\n\n{{studio.owner}}' };
-  sendEmail(p, { subject: fill(t.subject, p), body: fill(t.body, p, fileFields({ kind: 'proposal', id: pr.id }, fill('{{portal.link}}', p))) }, { auto: true, quiet: true }); return true;
+  sendEmail(p, { files: t.files, subject: fill(t.subject, p), body: fill(t.body, p, fileFields({ kind: 'proposal', id: pr.id }, fill('{{portal.link}}', p))) }, { auto: true, quiet: true }); return true;
 }
 // Links to finished work, for {{sample.work}} in an email. Kept once, used in every workflow.
 const sampleWork = () => (S.settings.samples || []).filter(x => x && /^https?:\/\//i.test(x.url || '')).map(x => (x.name ? x.name + ': ' : '') + x.url).join('\n');

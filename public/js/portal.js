@@ -130,6 +130,7 @@ function clientTodos(p) {
   S.contracts.filter(x => x.projectId === p.id && x.status === 'sent' && (S.settings.payerView || !x.payerId) && sigMine(x).length && !inProposal(x)).forEach(x => out.push(otherWaits(x) && sigMine(x).every(isOther) ? { text: 'Not your turn to sign yet', sub: x.title, kind: 'contract', id: x.id, btn: 'Read it' } : { text: x.kind === 'extra' ? 'Sign: ' + x.title : x.kind === 'amendment' || x.kind === 'addendum' ? 'Sign a change to your agreement' : 'Sign your agreement', sub: x.title, kind: 'contract', id: x.id, btn: 'Review and sign' }));
   const askCard = p.cardAsk && !(p.autopay && p.autopay.on) && !S.settings.payerView ? cardLater(p) : []; if (askCard.length) out.push({ text: `Save your card for your ${askCard.length === 1 ? 'next payment' : askCard.length + ' payments'}`, sub: 'Nothing is charged today', kind: 'invoice', id: askCard[0].inv.id, btn: 'Save my card' });
   S.invoices.filter(x => x.projectId === p.id && x.status !== 'draft' && !invShut(x) && !awayInv(p, x)).forEach(inv => { const part = inv.schedule.find(x => !x.paidAt), q = docProp('invoice', inv.id); if (part && !(askCard.length && part.due > today())) out.push({ text: `${/, rest$/i.test(part.label) ? 'Pay the rest of your' : 'Pay your'} ${part.label.replace(/, rest$/i, '').toLowerCase()}: ${money(part.amount)}`, sub: propLive(q) ? `Pay by ${endSay(q, myTz())} to keep your booking` : `Due ${fmtD(part.due)}${part.due < today() ? ' (past due)' : ''}`, kind: 'invoice', id: inv.id, btn: 'View and pay' }); });
+  if (!S.settings.payerView) (p.sessDue || sessDue(p)).forEach(t => out.push({ text: 'Book your ' + t.name, sub: 'Pick a time that works for you', act: 'sched.public', type: t.id, btn: 'See times' }));
   S.formSends.filter(x => x.projectId === p.id && x.status === 'sent').forEach(x => out.push({ text: 'Fill in: ' + (S.forms.find(f => f.id === x.formId)?.name || 'questionnaire'), sub: 'Takes about ten minutes', kind: 'form', id: x.id, btn: 'Start' }));
   return out;
 }
@@ -148,15 +149,47 @@ function portalVars(c) {
   if (has && typeof ppVars === 'function') { out.push(ppVars(st).replace(/;?--pp-w:[^;]+/, '')); if (ppHex(st.accent)) out.push(`--hero:${st.accent}`, `--hero-ink:${ppLum(st.accent) > 0.4 ? '#111111' : '#ffffff'}`, `--hero-muted:${ppLum(st.accent) > 0.4 ? 'rgba(17,17,17,.72)' : 'rgba(255,255,255,.8)'}`); if (typeof ppFonts === 'function') portalFonts(st); }
   out.push(`--portal-w:${PORTAL_WIDTH[c.width] || PORTAL_WIDTH.medium}px`); return out.filter(Boolean).join(';');
 }
+// The portal has page colors of its own: buttons and boxes that belong to the theme (made for its own background) follow those colors instead.
+const ownCols = c => (['bg', 'card', 'ink'].some(k => ppHex(((c || {}).style || {})[k])) ? ' own-col' : '');
 function portalFonts(st) {
   if (typeof document === 'undefined') return; const fams = [st.headFont, st.bodyFont].filter((f, i, a) => f && PP_FONTS.includes(f) && a.indexOf(f) === i), id = 'portal-fonts'; let el = document.getElementById(id);
   if (!fams.length) { if (el) el.remove(); return; } const href = 'https://fonts.googleapis.com/css2?' + fams.map(f => 'family=' + f.replace(/ /g, '+') + ':wght@400;600;700').join('&') + '&display=swap';
   if (!el) { el = document.createElement('link'); el.id = id; el.rel = 'stylesheet'; document.head.appendChild(el); } if (el.getAttribute('href') !== href) el.setAttribute('href', href);
 }
+/* Words over a cover photo stay readable by themselves. The part of the photo behind the words is measured once it has loaded: light words on a dark photo,
+   dark words on a light one, and on a photo with both, light words with a soft dark fade from the left. The words use the studio's own light and dark
+   colors, and the small line above the names takes the accent color when that can be read there. A photo from another website that cannot be measured gets
+   the fade. The answer is kept by photo and size (COVER), so nothing flickers when the page draws again. */
+const COVER = {};
+function coverInks(c) {
+  const st = (c && c.style) || {}, b = brandNow(), all = [st.bg, st.card, st.ink, b.bg, b.surface, b.ink].map(hexOf).filter(Boolean), pick = (ok, d) => all.filter(ok)[0] || d;
+  return { l: pick(h => hexLum(h) > 0.8, '#ffffff'), d: pick(h => hexLum(h) < 0.06, '#1a1a1a'), a: hexOf(st.accent) || hexOf(b.accent) || '' };
+}
+const coverKey = (src, ink) => src + '|' + (typeof innerWidth === 'number' ? Math.round(innerWidth / 60) : 0) + '|' + ink.l + ink.d + ink.a;
+const coverTone = (src, c) => COVER[coverKey(src, coverInks(c))] || null;
+// lo, hi: how dark and how light the photo gets behind the words (0 to 1). fade: how far across the words reach, in percent.
+function coverPick(lo, hi, ink, fade) {
+  const con = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), L = hexLum(ink.l), D = hexLum(ink.d), dim = hi * 0.026, k = con(L, hi) >= 4.5 ? 'dark' : con(D, lo) >= 4.5 ? 'light' : 'mix', ends = k === 'mix' ? [0, dim] : k === 'dark' ? [0, hi * 0.4] : [lo, hi];   // what is left of the photo's light under the fade that goes with each
+  const ok = ink.a && ends.every(v => con(hexLum(ink.a), v) >= 4.5), main = k === 'light' ? ink.d : ink.l; return { k, css: `--cov-ink:${main};--cov-kick:${ok ? ink.a : main};--cov-x:${Math.round(fade)}%` };
+}
+function coverRead(img) {
+  const hero = img.closest('.portal-hero'), box = hero && hero.querySelector('.ph-in'); if (!box || !img.naturalWidth) return; let ink; try { ink = JSON.parse(img.dataset.cover); } catch (e) { return; } const key = coverKey(img.getAttribute('src'), ink);
+  const put = t => { COVER[key] = t; hero.classList.remove('cov-dark', 'cov-light', 'cov-mix'); hero.classList.add('cov-' + t.k); hero.style.cssText = t.css; };
+  const H = hero.getBoundingClientRect(), R = [...box.children].map(x => { const r = document.createRange(); r.selectNodeContents(x); return r.getBoundingClientRect(); }).filter(r => r.width), x0 = Math.min(...R.map(r => r.left)) - H.left, x1 = Math.max(...R.map(r => r.right)) - H.left, y0 = Math.min(...R.map(r => r.top)) - H.top, y1 = Math.max(...R.map(r => r.bottom)) - H.top; if (!R.length || !H.width) return;
+  const fade = Math.min(100, Math.max(30, x1 / H.width * 100)), blind = () => put(coverPick(0, 1, ink, fade));
+  const read = im => { try {   // the photo fills the cover and is cut the way object-fit: cover cuts it
+    const W = 96, h = Math.max(8, Math.round(W * H.height / H.width)), cv = document.createElement('canvas'); cv.width = W; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }), s = Math.max(W / im.naturalWidth, h / im.naturalHeight), w2 = im.naturalWidth * s, h2 = im.naturalHeight * s; g.drawImage(im, (W - w2) / 2, (h - h2) / 2, w2, h2);
+    const f = W / H.width, a = Math.max(0, Math.floor(x0 * f)), b = Math.max(0, Math.floor(y0 * f)), px = g.getImageData(a, b, Math.max(1, Math.min(W - a, Math.ceil((x1 - x0) * f))), Math.max(1, Math.min(h - b, Math.ceil((y1 - y0) * f)))).data, l = [], lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    for (let i = 0; i < px.length; i += 4) l.push(0.2126 * lin(px[i]) + 0.7152 * lin(px[i + 1]) + 0.0722 * lin(px[i + 2])); l.sort((p, q) => p - q); put(coverPick(l[Math.floor(l.length * 0.05)], l[Math.floor(l.length * 0.95)], ink, fade));
+  } catch (e) { blind(); } };
+  if (new URL(img.src, location.href).origin === location.origin) return read(img); const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => read(im); im.onerror = blind; im.src = img.src;
+}
+if (typeof document !== 'undefined') { document.addEventListener('load', e => { const i = e.target; if (i && i.matches && i.matches('img.ph-img[data-cover]')) coverRead(i); }, true); let ct = null; window.addEventListener('resize', () => { clearTimeout(ct); ct = setTimeout(() => document.querySelectorAll('img.ph-img[data-cover]').forEach(coverRead), 150); }); }
 function portalCover(p, c, pv) {
   const st = S.settings.studio, ct = contactOf(p), td = today(), days = p.eventDate ? dayDiff(p.eventDate, td) : null, f = v => esc(fill(v, p)).replace(/\n/g, '<br>');
   const kind = ['photo', 'split', 'plain'].includes(c.cover) ? c.cover : 'band', img = kind === 'photo' || kind === 'split' ? portalPhoto(c.src) : '';
-  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}">${img ? `<img class="ph-img" src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${S.settings.viewer ? 'For ' + esc(S.settings.viewer.name) + (p.eventDate || p.venue ? ' · ' : '') : ''}${pv ? (S.invoices.length && !S.settings.guest ? 'Payments from ' : 'For ') + esc(pv) + ' · ' : ''}${p.eventDate ? esc(fmtLong(p.eventDate)) : ''}${p.venue ? (p.eventDate ? ' · ' : '') + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
+  const tone = img && kind === 'photo' ? coverTone(img, c) : null;
+  return `<div class="portal-hero ph-${kind}${img ? ' has-img' : ''}${tone ? ' cov-' + tone.k : ''}"${tone ? ` style="${tone.css}"` : ''}>${img ? `<img class="ph-img"${kind === 'photo' ? ` data-cover='${esc(JSON.stringify(coverInks(c)))}'` : ''} src="${esc(img)}" alt="">` : ''}<div class="ph-in"><div class="small ph-kick">${c.kicker ? f(c.kicker) : esc(st.name)}</div><h1>${pv ? esc(p.name) : c.title ? f(c.title) : esc(coupleName(ct))}</h1><p>${S.settings.viewer ? 'For ' + esc(S.settings.viewer.name) + (p.eventDate || p.venue ? ' · ' : '') : ''}${pv ? (S.invoices.length && !S.settings.guest ? 'Payments from ' : 'For ') + esc(pv) + ' · ' : ''}${p.eventDate ? esc(fmtLong(p.eventDate)) : ''}${p.venue ? (p.eventDate ? ' · ' : '') + esc(p.venue) : ''}${days != null ? ` · ${days > 0 ? days + ' days to go' : days === 0 ? 'Today!' : 'Married ' + (-days) + ' days'}` : ''}</p>${c.note && !pv ? `<p class="ph-note">${f(c.note)}</p>` : ''}</div></div>`;
 }
 // Every section of a client's page, each drawn on its own. The simple page puts them in cards; a design puts them where the studio placed them.
 function portalSecs(p) {
@@ -166,7 +199,7 @@ function portalSecs(p) {
   const links = p.deliverables.filter(d => d.done && d.link), ab = cfg.about || {}, abImg = portalPhoto(ab.src), own = (cfg.links || []).filter(x => x && x.q && /^https:\/\/[^\s"'<>]+$/i.test(x.a || '')).slice(0, 12);
   const sec = {
     steps: () => gs ? '' : `<div class="card" data-sec="steps"><div class="card-head"><h2>${todos.length ? H('steps') : 'You are all caught up'}</h2></div><div class="stack tight">
-      ${todos.map((t, i) => `<div class="todo"><span class="n">${i + 1}</span><div class="grow"><b>${esc(t.text)}</b><div class="small muted">${esc(t.sub)}</div></div><button class="btn primary sm" data-act="portal.doc" data-kind="${t.kind}" data-id="${t.id}">${t.btn}</button></div>`).join('') || '<p class="muted">Nothing needs your attention right now.</p>'}
+      ${todos.map((t, i) => `<div class="todo"><span class="n">${i + 1}</span><div class="grow"><b>${esc(t.text)}</b><div class="small muted">${esc(t.sub)}</div></div><button class="btn primary sm" ${t.act ? `data-act="${t.act}" data-type="${esc(t.type)}" data-pid="${p.id}"` : `data-act="portal.doc" data-kind="${t.kind}" data-id="${t.id}"`}>${t.btn}</button></div>`).join('') || '<p class="muted">Nothing needs your attention right now.</p>'}
       ${(S.settings.availability || {}).portalBook && !pv ? `<div class="todo"><span class="n">+</span><div class="grow"><b>Book a call with ${esc(first(st.owner))}</b><div class="small muted">Pick a time that works for you</div></div><button class="btn sm" data-act="sched.public" data-pid="${p.id}">See times</button></div>` : ''}</div></div>`,
     about: () => (ab.text && !pv ? `<div class="card portal-about${abImg ? ' has-img' : ''}" data-sec="about">${abImg ? `<img src="${esc(abImg)}" alt="">` : ''}<div><div class="card-head"><h2>${ab.title ? esc(fill(ab.title, p)) : H('about')}</h2></div><p>${esc(fill(ab.text, p)).replace(/\n/g, '<br>')}</p></div></div>` : ''),
     delivery: () => (links.length ? `<div class="card" data-sec="delivery"><div class="card-head"><h2>${H('delivery')}</h2></div><div class="row">${links.map(d => `<a class="btn primary" href="${esc(d.link)}" target="_blank" rel="noopener">${esc(d.name)}</a>`).join('')}</div></div>` : ''),
@@ -175,7 +208,7 @@ function portalSecs(p) {
     documents: () => (!cs.length && !fss.length ? '' : `<div class="card" data-sec="documents"><div class="card-head"><h2>${H('documents')}</h2></div><div class="list">${cs.map(x => `<div class="item click" data-act="portal.doc" data-kind="contract" data-id="${x.id}"><div class="grow"><b>${esc(x.title)}</b><div class="small muted">${x.clientSig ? 'Signed ' + fmtD(ymd(new Date(x.clientSig.ts))) : signersOf(x) && x.signers.some(g => g.sig) ? x.signers.filter(g => g.sig).length + ' of ' + x.signers.length + ' signed' : x.who === 'studio' ? 'For you to read' : 'Waiting for your signature'}${!x.clientSig && x.who !== 'studio' && !sigMine(x).length ? '. You are done here' : ''}</div></div>${x.clientSig ? pill('Signed', 'good') : x.who === 'studio' ? pill('To read') : pill('To sign', 'warn')}</div>`).join('')}${fss.map(x => `<div class="item"><div class="grow"><b>${esc(S.forms.find(f => f.id === x.formId)?.name || 'Questionnaire')}</b><div class="small muted">Completed ${fmtD(ymd(new Date(x.submittedAt)))}</div></div>${pill('Done', 'good')}</div>`).join('')}</div></div>`),
     timeline: () => (p.timeline.length ? `<div class="card" data-sec="timeline"><div class="card-head"><h2>${H('timeline')}</h2></div>${p.timeline.concat(typeof sunRows === 'function' ? sunRows(p.eventDate, p.place) : []).sort((a, b) => a.time.localeCompare(b.time)).map(r => `<div class="tl${r.sun ? ' tl-sun' : ''}"><time>${hm12(hm(r.time))}</time><div><b>${esc(r.title)}</b></div><span></span></div>`).join('')}</div>` : ''),
     links: () => (own.length && !pv ? `<div class="card" data-sec="links"><div class="card-head"><h2>${H('links')}</h2></div><div class="list">${own.map(x => `<div class="item"><div class="grow"><b>${esc(x.q)}</b></div><a class="btn sm" href="${esc(x.a)}" target="_blank" rel="noopener">Open</a></div>`).join('')}</div></div>` : ''),
-    messages: () => gs ? '' : `<div class="card" id="portal-msgs" data-sec="messages"${pv ? ' hidden' : ''}><div class="card-head"><h2>${H('messages')}</h2></div><div class="stack tight">${ms.map(m => `<div class="msg ${m.dir === 'in' ? 'out' : ''}">${m.dir === 'out' ? `<b>${esc(m.subject)}</b>\n` : ''}${m.dir === 'out' ? `<span class="mail-body" style="white-space:normal;display:block">${emailHtml(m.body)}</span>` : esc(m.body)}<small>${m.dir === 'in' ? 'You' : esc(st.owner)} · ${esc(fmtDT(m.ts))}</small></div>`).join('')}</div>
+    messages: () => gs ? '' : `<div class="card" id="portal-msgs" data-sec="messages"${pv ? ' hidden' : ''}><div class="card-head"><h2>${H('messages')}</h2></div><div class="stack tight">${ms.map(m => `<div class="msg ${m.dir === 'in' ? 'out' : ''}">${m.dir === 'out' ? `<b>${esc(m.subject)}</b>\n` : ''}${m.dir === 'out' ? `<span class="mail-body" style="white-space:normal;display:block">${emailHtml(m.body)}</span>${attSent(m)}` : esc(m.body)}<small>${m.dir === 'in' ? 'You' : esc(st.owner)} · ${esc(fmtDT(m.ts))}</small></div>`).join('')}</div>
       <form data-form="portal.msg" class="row nowrap" style="margin-top:12px;align-items:flex-end"><input type="hidden" name="id" value="${p.id}"><label class="field grow"><span>Write to ${esc(first(st.owner))}</span><textarea name="body" id="portal-msg" style="min-height:54px" required></textarea></label><button class="btn primary">Send</button></form></div>`
   };
   return { cfg, pv, sec };
@@ -226,7 +259,7 @@ FORM['portal.msg'] = v => { receiveMessage(proj(v.id), v.body); toast('Message s
 
 /* ---------- client documents ---------- */
 function portalDoc(p) {
-  const back = `<button class="btn sm ghost" data-act="portal.home" style="margin-bottom:10px">${S.settings.guest ? 'Back' : 'Back to your portal'}</button>${['proposal', 'contract', 'invoice'].includes(PD.doc.kind) ? expNote(PD.doc.kind, PD.doc.id) : ''}`, d = PD.doc;
+  const back = `<button class="btn sm ghost pt-back" data-act="portal.home" style="margin-bottom:10px">${S.settings.guest ? 'Back' : 'Back to your portal'}</button>${['proposal', 'contract', 'invoice'].includes(PD.doc.kind) ? expNote(PD.doc.kind, PD.doc.id) : ''}`, d = PD.doc;
   if (d.kind === 'proposal') return back + proposalFlow(S.proposals.find(x => x.id === d.id), p);
   if (d.kind === 'contract') { const c = S.contracts.find(x => x.id === d.id); const main = c && c.kind === 'extra' ? S.contracts.find(x => x.id === c.parentId) : c; if (c && c.kind === 'extra' && !PD.docId) PD.docId = c.id; return back + (!c ? empty('This document was withdrawn', '') : main && bundleList(main).length > 1 ? bundleView(main, p) : signBlock(c, p)); }
   if (d.kind === 'invoice') { const inv = S.invoices.find(x => x.id === d.id); return back + (inv ? payBlock(inv, p) : empty('This invoice was withdrawn', '')); }
@@ -605,6 +638,17 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.37.0', [
+    ['Attach files to emails', 'Press Attach a file under any email, or drop files on it. Email templates and workflow emails can carry files too.'],
+    ['The scheduler on your website looks the way you want', 'Match your brand or your website in one press, make the background see-through, and set the spacing, width, size and layout. Open Scheduler, Look, On your website.'],
+    ['One booking email, with the link in it', 'A Zoom or Google Meet booking now sends one confirmation. It has a Join the call button and an Add it to your calendar button instead of long links.'],
+    ['Sessions they still have to book', 'Tick the sessions that come with a package or add-on, and a booked client is asked to pick a time on their page until it is booked.'],
+    ['A link straight to the questionnaire', 'Use "Their questionnaire" in an email or on a button, and it opens their own copy right away.'],
+    ['Names stay readable on the portal cover photo', 'Elevate checks how light or dark the photo is and picks from your colors.'],
+    ['Forms can fill a field that belongs to a contact', 'Moving a field between a lead and a contact takes its saved answers along.'],
+    ['Clearer steps for connecting Meta ads', 'They now start with making the app, which Meta asks for before anything else.'],
+    ['One Undo box', 'It sits at the bottom, closes sooner, and only puts back what you removed.']
+  ]],
   ['3.36.1', [
     ['Search closes when you pick something', 'The list no longer stays open over the page you just went to.']
   ]],

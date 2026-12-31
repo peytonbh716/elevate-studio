@@ -67,14 +67,14 @@ ACT['fb.ruleRm'] = d => { const fl = FB.fields[Number(d.i)]; fl.logic.splice(Num
 const fbMapName = m => { const x = fieldMapsNow().find(y => y[0] === m); return x && m ? x[1].replace(/^Your field: /, '').replace(/^Contact /, 'their ').replace(/^Partner's name$/, "their partner's name").toLowerCase() : ''; };
 // Where an answer is kept on the lead: a standard field, one of the owner's own fields, or a new one named right here.
 function fbSaveTo(fl, i) {
-  const own = fl.map && fl.map.indexOf('project.cf_') === 0 ? czFields('project').find(f => 'project.' + f.id === fl.map) : null, making = FBX.newField === fl.id;
+  const own = czFields().find(f => fl.map && fl.map.split('.')[1] === f.id) || null, making = FBX.newField === fl.id;
   const list = [['', 'Only keep it with their form answers']].concat(fieldMapsNow().slice(1).map(([k, l]) => [k, l.replace(/^Your field: /, '')]), [['__new', '+ New field of your own']]);
-  return `<div class="fb-saveto"><label class="field full"><span>Save the answer to</span><select data-chg="fb.saveTo" data-i="${i}" id="fb-saveto-${i}">${opts(list, making ? '__new' : (fl.map || ''))}</select></label>
+  return `<div class="fb-saveto"><label class="field full"><span>Save the answer to</span><select data-chg="fb.saveTo" data-i="${i}" id="fb-saveto-${i}">${opts(list, making ? '__new' : own ? own.on + '.' + own.id : (fl.map || ''))}</select></label>
     ${making ? `<div class="fb-newfield"><label class="field full"><span>Name of the new field</span><input id="fb-nf-name" maxlength="40" value="${esc(String(fl.label || '').replace(/[?:]\s*$/, '').slice(0, 40))}"></label>
       <label class="check"><input type="checkbox" id="fb-nf-card" checked><span>Show it on pipeline cards</span></label>
       <p class="small muted">It also shows on each lead's page. Rename or remove it later in Setup, Customize, Your own fields.</p>
       <div class="row" style="gap:8px"><button type="button" class="btn sm primary" data-act="fb.fieldNew" data-i="${i}">Create field</button><button type="button" class="btn sm ghost" data-act="fb.fieldCancel">Cancel</button></div></div>`
-    : own ? `<label class="check"><input type="checkbox" data-chg="cz.pick" data-g="card" data-k="${own.id}" ${cardWant().includes(own.id) ? 'checked' : ''}><span>Show "${esc(own.label)}" on pipeline cards</span></label><p class="small muted">It shows on each lead's page.</p>`
+    : own ? `<label class="check"><input type="checkbox" data-chg="cz.pick" data-g="card" data-k="${own.id}" ${cardWant().includes(own.id) ? 'checked' : ''}><span>Show "${esc(own.label)}" on pipeline cards</span></label><p class="small muted">${own.on === 'contact' ? 'It is kept on the person, so every lead of theirs shows it.' : 'It shows on each lead\'s page.'}</p>`
     : fl.map ? '' : '<p class="small muted">Pick a field to see this answer on the lead\'s page and pipeline card.</p>'}</div>`;
 }
 CHG['fb.saveTo'] = (v, d) => { const fl = FB.fields[Number(d.i)]; if (!fl) return; if (v === '__new') { FBX.newField = fl.id; render(); const el = document.getElementById('fb-nf-name'); if (el) { el.focus(); el.select(); } return; } FBX.newField = null; fl.map = v; fbTouch(); render(); };
@@ -83,10 +83,10 @@ ACT['fb.fieldNew'] = d => {
   const fl = FB.fields[Number(d.i)], el = document.getElementById('fb-nf-name'), card = document.getElementById('fb-nf-card'); if (!fl || !el) return;
   const label = el.value.trim().slice(0, 40); if (!label) return toast('Give the field a name.', 'bad');
   const c = czEdit(); c.fields = c.fields || [];
-  let f = c.fields.find(x => x.on === 'project' && x.label.toLowerCase() === label.toLowerCase());
+  let f = c.fields.find(x => x.label.toLowerCase() === label.toLowerCase());
   if (!f) { if (c.fields.length >= 30) return toast('That is the most fields you can add.', 'bad'); f = { id: 'cf_' + uid('').replace(/\W/g, ''), label, type: fl.type === 'date' ? 'date' : fl.type === 'number' ? 'number' : 'text', on: 'project', options: [] }; c.fields.push(f); }
   if (card && card.checked && !cardWant().includes(f.id)) c.card = { fields: cardWant().concat([f.id]), v2: true, size: (c.card || {}).size || '' };
-  fl.map = 'project.' + f.id; FBX.newField = null; fbTouch(); commit(); toast('"' + label + '" is now a field on every lead');
+  fl.map = f.on + '.' + f.id; FBX.newField = null; fbTouch(); commit(); toast('"' + label + '" is now a field on every lead');
 };
 // One question: what most people change is shown, and the rest waits under "More options".
 function fbFieldSettings(fl, i) {
@@ -767,7 +767,7 @@ ACT['fb.save'] = () => {
   const bad = fbProblems(); if (bad.length) return toast(bad[0], 'bad');
   // Every question on an inquiry form is kept on the lead. A question that is not copied anywhere yet gets a field of its own
   // (Customize, Your own fields), so its answer shows on the lead and can be put on pipeline cards.
-  if (FB.kind === 'lead' && typeof czEdit === 'function') { const ANS = ['text', 'textarea', 'select', 'radio', 'checks', 'url', 'number', 'date', 'tel', 'phone']; FB.fields.forEach(fl => { const label = String(fl.label || '').trim(); if (fl.map || !ANS.includes(fl.type) || !label) return; const c = czEdit(); c.fields = c.fields || []; let cf = c.fields.find(x => x.on === 'project' && String(x.label).toLowerCase() === label.toLowerCase()); if (!cf) { if (c.fields.length >= 30) return; cf = { id: 'cf_' + uid('').replace(/\W/g, ''), label: label.slice(0, 60), type: fl.type === 'date' ? 'date' : 'text', on: 'project', options: [] }; c.fields.push(cf); } fl.map = 'project.' + cf.id; }); }
+  if (FB.kind === 'lead' && typeof czEdit === 'function') { const ANS = ['text', 'textarea', 'select', 'radio', 'checks', 'url', 'number', 'date', 'tel', 'phone']; FB.fields.forEach(fl => { const label = String(fl.label || '').trim(); if (fl.map || !ANS.includes(fl.type) || !label) return; const c = czEdit(); c.fields = c.fields || []; let cf = c.fields.find(x => String(x.label).toLowerCase() === label.toLowerCase()); if (!cf) { if (c.fields.length >= 30) return; cf = { id: 'cf_' + uid('').replace(/\W/g, ''), label: label.slice(0, 60), type: fl.type === 'date' ? 'date' : 'text', on: 'project', options: [] }; c.fields.push(cf); } fl.map = cf.on + '.' + cf.id; }); }
   const i = S.forms.findIndex(x => x.id === FB.id), keep = i >= 0 ? S.forms[i] : {}, f = clone(FB);
   f.token = keep.token || f.token; f.redirect = cfUrl(f.redirect); f.name = String(f.name).trim();
   if (f.kind !== 'lead' || !(f.booking && f.booking.when)) delete f.booking; else { f.booking.with = f.booking.with === 'elevate' ? 'elevate' : 'calendly'; f.booking.url = String(f.booking.url || '').trim(); }

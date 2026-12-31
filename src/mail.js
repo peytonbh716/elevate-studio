@@ -27,7 +27,7 @@ const within = (ms, c, work) => { let timer; return Promise.race([work, new Prom
 // cfg: { host, port, tls, user, pass }. msg: { fromName, to, subject, text, html, replyTo }. With no msg it only checks the login.
 export function smtpSend(cfg, msg) {
   const c = open(cfg.host, cfg.port, cfg.tls);
-  return within(20000, c, (async () => {
+  return within(msg && (msg.files || []).length ? 90000 : 20000, c, (async () => {
     const expect = async code => { let l; do { l = await c.line(); } while (/^\d{3}-/.test(l)); if (!l.startsWith(String(code))) throw Object.assign(new Error(l.slice(4, 200) || 'The mail server refused.'), { code: l.slice(0, 3) }); };
     const say = async (t, code) => { await c.write(t + '\r\n'); await expect(code); };
     await expect(220); await say('EHLO crm.invalid', 250);
@@ -37,11 +37,19 @@ export function smtpSend(cfg, msg) {
       const enc = t => (b64(String(t || '')).match(/.{1,76}/g) || ['']).join('\r\n'), mark = 'crm' + crypto.randomUUID().replace(/-/g, ''), part = (type, t) => `--${mark}\r\nContent-Type: ${type}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${enc(t)}\r\n`;
       // With a designed version, the message holds both; the reader's mail app picks one.
       const body = msg.html ? part('text/plain', msg.text) + part('text/html', msg.html) + `--${mark}--` : enc(msg.text);
+      // Files travel in an outer envelope: the message first, then each file.
+      const files = msg.files || [], outer = 'mix' + crypto.randomUUID().replace(/-/g, ''), fold = b => Buffer.from(b).toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+      const kind = msg.html ? [`Content-Type: multipart/alternative; boundary="${mark}"`] : ['Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64'];
       const head = [`From: ${word(clean(msg.fromName).replace(/["<>]/g, ''))} <${cfg.user}>`, `To: <${msg.to}>`, `Subject: ${word(clean(msg.subject).slice(0, 300))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
-        `Message-ID: <${crypto.randomUUID()}@${cfg.user.split('@')[1] || 'crm.invalid'}>`, 'MIME-Version: 1.0', ...(msg.html ? [`Content-Type: multipart/alternative; boundary="${mark}"`] : ['Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64'])];
+        `Message-ID: <${crypto.randomUUID()}@${cfg.user.split('@')[1] || 'crm.invalid'}>`, 'MIME-Version: 1.0', ...(files.length ? [`Content-Type: multipart/mixed; boundary="${outer}"`] : kind)];
       if (msg.replyTo && !/[<>\s]/.test(msg.replyTo)) head.push(`Reply-To: <${msg.replyTo}>`);
       await say(`MAIL FROM:<${cfg.user}>`, 250); await say(`RCPT TO:<${msg.to}>`, 250); await say('DATA', 354);
-      await say(head.join('\r\n') + '\r\n\r\n' + body + '\r\n.', 250);
+      if (!files.length) await say(head.join('\r\n') + '\r\n\r\n' + body + '\r\n.', 250);
+      else {   // one file at a time, so a big one is never held several times over
+        await c.write(head.join('\r\n') + `\r\n\r\n--${outer}\r\n${kind.join('\r\n')}\r\n\r\n${body}\r\n`);
+        for (const f of files) { const plain = clean(f.name).replace(/[^\x20-\x7e]|["\\]/g, '_'); await c.write(`--${outer}\r\nContent-Type: ${f.type}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(clean(f.name)).replace(/['()*]/g, x => '%' + x.charCodeAt(0).toString(16).toUpperCase())}\r\n\r\n`); await c.write(fold(f.data) + '\r\n'); }
+        await say(`--${outer}--\r\n.`, 250);
+      }
     }
     await c.write('QUIT\r\n');
   })());

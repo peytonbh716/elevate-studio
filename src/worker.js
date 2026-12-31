@@ -465,15 +465,16 @@ const imapHost = cfg => ({ user: cfg.gmailUser, pass: cfg.gmailPass, tls: !VARS.
 async function sendOne(cfg, st, m) {
   const fromName = String(st.name).replace(/[<>"\r\n]/g, ''), subject = String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300);
   // Every email goes out twice in one message: as plain text, and as the designed version (bold, links, images) made from the same text.
-  const text = emailPlain(m.body), html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>${m.pixel ? `<img src="${m.pixel}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}`;
+  if (m.links) m = Object.assign({}, m, { body: `${m.body}\n\n${m.links}` });   // files that go as a download link instead
+  const files = m.att || [], text = emailPlain(m.body), html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>${m.pixel ? `<img src="${m.pixel}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}`;
   if (cfg.outlook) return outlookSend(cfg, st, { to: m.to, subject, html });
   if (cfg.gmail) {
-    try { await smtpSend(smtpHost(cfg), { fromName, to: m.to, subject, text, html }); return { status: 'sent', error: '' }; }
+    try { await smtpSend(smtpHost(cfg), { fromName, to: m.to, subject, text, html, files }); return { status: 'sent', error: '' }; }
     catch (e) { return { status: 'failed', error: e.code === '535' ? 'Google did not accept your Gmail password. Reconnect Gmail in Settings.' : 'Gmail could not send it: ' + String(e.message || e).slice(0, 140) }; }
   }
   try {
-    const res = await fetch(RESEND_URL() + '/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.resendKey, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({ from: `${fromName} <${cfg.fromEmail}>`, to: [m.to], subject, text, html, ...(isEmail(st.email) ? { reply_to: st.email } : {}) }) });
+    const res = await fetch(RESEND_URL() + '/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + cfg.resendKey, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(files.length ? 60000 : 15000),
+      body: JSON.stringify({ from: `${fromName} <${cfg.fromEmail}>`, to: [m.to], subject, text, html, ...(files.length ? { attachments: files.map(f => ({ filename: f.name, content: Buffer.from(f.data).toString('base64') })) } : {}), ...(isEmail(st.email) ? { reply_to: st.email } : {}) }) });
     const j = await res.json().catch(() => ({}));
     return res.ok ? { status: 'sent', error: '', mid: String(j.id || '').slice(0, 80) } : { status: 'failed', error: 'The email service refused it: ' + String(j.message || res.status).slice(0, 160) };
   } catch (e) { return { status: 'failed', error: 'The email service could not be reached. Try again.' }; }
@@ -617,12 +618,34 @@ async function sendOnce(api, st, m) {
     if (row && Date.now() - new Date(row.at).getTime() < 3 * 6e4) return null;
     await q("update sent set at=now() where studio_id=$1 and id=$2", [sid, key]);   // a claim left behind by a run that stopped: take it over
   }
-  const r = await sendOne(api.cfg, st, m);
+  let r = null; if ((m.files || []).length) try { Object.assign(m, await mailFiles(api, m)); } catch (e) { r = { status: 'failed', error: e.say || 'An attached file could not be read. Try again.' }; }
+  if (!r) r = await sendOne(api.cfg, st, m);
   await q('update sent set status=$1, error=$2 where studio_id=$3 and id=$4', [r.status, r.error, sid, key]).catch(() => { });
   return r;
 }
+/* ---------- files that go with an email ----------
+   They are the studio's own files (the files table), and only this client's or the shared guides can be attached. Up to MAIL_FILES go inside the
+   email itself. Past that, and with Outlook, which is reached through another service that takes no files here, the email carries download links:
+   /api/public/mailfile/..., which open only with the long key made for that one email. */
+const MAIL_FILES = 12e6, MAIL_TYPES = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', csv: 'text/csv', txt: 'text/plain', zip: 'application/zip', ics: 'text/calendar' };
+const fileType = n => { const x = (/\.([a-z0-9]+)$/i.exec(n) || [])[1]; return (x && (MAIL_TYPES[x.toLowerCase()] || SEE_TYPES[x.toLowerCase()])) || 'application/octet-stream'; };
+async function fileBytes(f) {
+  if (f.obj) { const o = VARS.GALLERY && await VARS.GALLERY.get(f.obj); if (!o) return null; return Buffer.from(await o.arrayBuffer()); }
+  const parts = await q('select data from file_chunks where file_id=$1 order by n', [f.id]); return parts.length ? Buffer.concat(parts.map(p => Buffer.from(p.data instanceof ArrayBuffer ? new Uint8Array(p.data) : p.data))) : null;
+}
+const mailFileRow = async (sid, pid, id) => (await q("select id, name, size, url, obj from files where id=$1 and studio_id=$2 and project_id in ($3, 'guides')", [String(id), sid, String(pid || '')]))[0];
+async function mailFiles(api, m) {
+  const att = [], links = [], base = api.call('PORTAL_BASE') || ''; let room = api.cfg.outlook && !api.cfg.gmail ? 0 : MAIL_FILES;
+  for (const x of m.files) {
+    const f = await mailFileRow(api.studio.id, m.pid, x.id); if (!f) throw Object.assign(new Error('gone'), { say: `"${String(x.name || 'A file').slice(0, 80)}" was deleted, so it cannot be attached. Take it off and send again.` });
+    const nm = f.name.replace(/[\[\]|]/g, ' ').trim(); if (f.url) { links.push(`[${nm}](${f.url})`); continue; }
+    if (f.size <= room) { const data = await fileBytes(f); if (!data) throw Object.assign(new Error('gone'), { say: `"${f.name}" could not be read. Attach it again.` }); room -= f.size; att.push({ name: f.name, type: fileType(f.name), data }); }
+    else links.push(`[Download ${nm}](${base}/api/public/mailfile/${api.studio.id}/${m.id}/${m.fk}/${f.id})`);
+  }
+  return { att, links: links.join('\n') };
+}
 async function deliverMail(api) {
-  const list = api.call("S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => { if (S.settings.email.track && !m.team && !m.ok) m.ok = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); return { id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body, ok: m.ok || '' }; })");
+  const list = api.call("S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => { if (S.settings.email.track && !m.team && !m.ok) m.ok = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); return { id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body, ok: m.ok || '', pid: m.projectId, files: (m.files || []).slice(0, 10), fk: (m.files || []).length ? (m.fk = m.fk || Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(16).padStart(2, '0')).join('')) : '' }; })");
   if (!list.length) return;
   const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), base = api.call('PORTAL_BASE') || '';
   for (const m of list) {
@@ -2004,6 +2027,12 @@ app.post('/api/public/portal/:token/unlock', limit('punlock', 12, 6e5), wrap(asy
   if (pw && !sameText(String((req.body || {}).password || '').trim().toLowerCase(), pw.toLowerCase())) throw new HttpError(401, 'That password is not right. Check the email from your studio.');
   if (pw) res.cookie(lockName(token), lockKey(token, pw), { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 180 * 864e5, path: '/api/public/portal/' }); res.json({ ok: true });
 }));
+// A file sent as a link in an email. The key belongs to that one email, and the file has to be one that went with it.
+app.get('/api/public/mailfile/:sid/:mid/:key/:id', limit('pget', 120, 6e4), wrap(async (req, res) => {
+  const { sid, mid, key, id } = req.params, no = () => { throw new HttpError(404, 'That file is not available any more.'); }; if (!/^s[a-f0-9]{14}$/.test(sid) || !/^[a-f0-9]{36}$/.test(key)) no();
+  const m = (await withStudio(sid, null, api => api.call('(m => (m && m.fk && (m.files || []).some(f => f.id === a.id) ? { fk: m.fk, pid: m.projectId } : null))(S.messages.find(m => m.id === a.mid))', { mid: String(mid).slice(0, 40), id: String(id).slice(0, 60) })).catch(() => ({}))).out;
+  if (!m || !sameText(m.fk, key) || !(await mailFileRow(sid, m.pid, id))) no(); return sendFile(res, sid, id);
+}));
 // Files the studio chose to share with this client. The link's own project is the only one it can reach.
 const portalProject = async req => { const r = await portal(req, (api, token) => api.call('fileReach(a)', token), true); if (!r.out.out) throw new HttpError(404, 'This link is not valid.'); return { studio: studioOfToken(req.params.token), project: r.out.out.id, given: (r.out.out.given || []).map(String) }; };
 app.get('/api/public/portal/:token/files', limit('pget', 120, 6e4), wrap(async (req, res) => { const x = await portalProject(req); const list = await filesOf(x.studio, x.project, true), mine = x.given.length ? (await filesOf(x.studio, 'guides')).filter(f => x.given.includes(f.id)) : [];   // guides a workflow gave this client
@@ -2024,6 +2053,8 @@ app.post('/api/public/portal/:token/ops', limit('pops', 60, 6e4), wrap(async (re
   const ops = (Array.isArray((req.body || {}).ops) ? req.body.ops : []).slice(0, 10), meta = { ip: req.ip, agent: String(req.get('user-agent') || '').slice(0, 160) };
   const r = await portal(req, (api, token) => { for (const op of ops) { const err = api.call('portalOp(a.t, a.op, a.meta, a.c)', { t: token, op, meta, c: pubCfg(api.cfg) }); if (err) return err; } return ''; });
   if (!r.out.out && ops.some(o => o && o.op === 'autopayOff')) { const pid = r.out.slice.projects[0].id; await q('delete from autopay where studio_id=$1 and project_id=$2', [studioOfToken(req.params.token), pid]); }
+  // A call booked from their page: its Zoom or Meet link is made now, and the confirmation that waits for it goes out.
+  if (!r.out.out && ops.some(o => o && o.op === 'book')) bg((async () => { const sid = studioOfToken(req.params.token), c = await studioCfg(sid); if (c.composio) { await zoomSync(sid, c); await gcalSync(sid, c); } })().catch(() => { }));
   res.json({ state: r.out.slice, error: r.out.out || '' });
 }));
 app.get('/api/public/portal/:token/page/:kind/:id', limit('pget', 240, 6e4), wrap(async (req, res) => {

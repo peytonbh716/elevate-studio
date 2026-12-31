@@ -50,7 +50,7 @@ const mailBtns = t => String(t == null ? '' : t).replace(BTN_RX, (m, w, col, z, 
 const deadBtns = t => [...String(t || '').matchAll(BTN_RX)].filter(m => !btnLive(m[4])).map(m => m[1].trim());
 /* The button for the document that goes with an email. In a template {{file.words}} and {{file.link}} change to match whatever is being sent. */
 const FILE_WORDS = { proposal: 'View your proposal', contract: 'Sign your contract', invoice: 'Pay your invoice', form: 'Fill out your questionnaire' };
-const fileFields = (f, link) => (f && FILE_WORDS[f.kind] ? { 'file.words': FILE_WORDS[f.kind], 'file.link': link + (f.id ? `#${f.kind}-${f.id}` : '') } : {});
+const fileFields = (f, link) => (f && FILE_WORDS[f.kind] ? { 'file.words': FILE_WORDS[f.kind], 'file.link': link + (f.id ? `#${f.kind}-${f.id}` : ''), ...(f.kind === 'form' && f.id ? { 'form.link': `${link}#form-${f.id}` } : {}) } : {});
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = (p = 'x') => p + Math.random().toString(36).slice(2, 9);
 const endDot = s => { s = String(s == null ? '' : s).trim(); return /[.!?]$/.test(s) ? s : s + '.'; };   // ends a sentence with a name such as "Smith Co." without a second period
