@@ -33,7 +33,7 @@
     PORTAL_FILES_BASE = base + '/files';
     render = () => { const p = S.projects[0]; V.portalProject = p.id; document.title = coupleName(contactOf(p)) + ' · ' + S.settings.studio.name; const pc = portalCfg(), pbg = ppHex((pc.style || {}).bg); document.body.style.background = pbg || '';
       const dz = PD.doc ? '' : pdzId(p); document.body.classList.toggle('pdz-on', !!dz); if (dz) { const at = document.getElementById('pdz'); if (at && at.dataset.k === dz) { pdzFill(p); return; } head(); content().innerHTML = pdzView(p) + foot(); return afterRender(); }
-      content().innerHTML = `<div class="portal" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}${foot()}</div>`; applyWords(content(), true); afterRender(); };
+      content().innerHTML = `<div class="portal${ownCols(pc)}" style="${esc(portalVars(pc))}">${head()}${PD.doc ? portalDoc(p) : portalHome(p)}${foot()}</div>`; applyWords(content(), true); afterRender(); };
     selectProposal = (pr, packageId, addonIds, o) => { OPS.push({ op: 'select', id: pr.id, packageId, addonIds, planId: (o || {}).planId || '' }); };
     acceptProposal = pr => { OPS.push({ op: 'accept', id: pr.id }); };
     signContract = (c, sig, o) => { OPS.push({ op: 'sign', id: c.id, at: sig.at || '', sig, fills: (o || {}).fills || {} }); };
@@ -82,7 +82,7 @@
         // Back from paying for a final proposal: straight to its thank-you page.
         if (back) { const q = S.proposals.find(x => x.final && x.status === 'accepted' && (finalInv(x) || { schedule: [] }).schedule.some(y => y.paidAt)); if (q && finalInv(q).schedule.filter(y => y.paidAt).length === 1) { PD.doc = { kind: 'proposal', id: q.id }; PD.step = 4; } }
         // A button in an email that leads to their questionnaire.
-        if (!back && location.hash === '#form') { const fs = S.formSends.find(x => x.status === 'sent'); if (fs) { ACT['portal.doc']({ kind: 'form', id: fs.id }); history.replaceState(null, '', location.pathname); } }
+        if (!back && location.hash === '#form') { const fs = S.formSends.filter(x => x.status === 'sent').pop(); if (fs) { ACT['portal.doc']({ kind: 'form', id: fs.id }); history.replaceState(null, '', location.pathname); } }
         // A button in an email that opens one exact document. The agreement of an open proposal opens inside that proposal.
         { const m = !back && /^#(proposal|contract|invoice|form)-([\w-]{2,40})$/.exec(location.hash); if (m) { let k = m[1], id = m[2]; const c = k === 'contract' && S.contracts.find(x => x.id === id), q = c && S.proposals.find(x => ['sent', 'viewed'].includes(x.status) && (x.contractId === c.id || (c.parentId && x.contractId === c.parentId))); if (q) { k = 'proposal'; id = q.id; } if ({ proposal: S.proposals, contract: S.contracts, invoice: S.invoices, form: S.formSends }[k].some(x => x.id === id && !(k === 'form' && x.status === 'submitted'))) ACT['portal.doc']({ kind: k, id }); history.replaceState(null, '', location.pathname + location.search); } }
         render();
@@ -110,6 +110,7 @@
     if (qs.get('_page')) BK.track.page_url = qs.get('_page').slice(0, 300); if (qs.get('_ref')) BK.track.referrer = qs.get('_ref').slice(0, 300);
     const hs = new URLSearchParams(location.hash.slice(1));   // a form's calendar step passes these after the #, which is never sent to a server
     BK.pre = { name: (qs.get('name') || hs.get('name') || '').slice(0, 120), email: (qs.get('email') || hs.get('email') || '').slice(0, 200) };
+    const SITE = /^[0-9a-f]{6}$/i.test(qs.get('_bg') || '') ? '#' + qs.get('_bg') : '';   // the color of the website behind this, read by embed.js
     if (EMBED) document.body.classList.add('embed');
     let mine = null, picking = false, loadedAt = Date.now(); const fresh = () => pub('GET', api).then(r => { loadedAt = Date.now(); if (OPS.length || BK.busy || BK.done || BK.form) return; S = r.state; render(); }).catch(() => { });
     const tell = msg => { if (EMBED && window.parent !== window) try { window.parent.postMessage(msg, '*'); } catch (e) { /* not inside a frame */ } };
@@ -126,8 +127,10 @@
     render = () => {
       document.title = 'Book with ' + S.settings.studio.name;
       const body = S.missing ? empty('This link is not active', 'Ask the studio for a new link.') : BK.done ? `<h1>${BK.done.moved ? 'Your booking was moved' : 'You are booked'}</h1><div style="margin-top:12px">${bookedBody().replace(/<button[^>]*data-act="modal.close"[^>]*>[^<]*<\/button>/, '')}</div><p class="small muted" style="margin-top:10px">${(S.settings.email || {}).on ? 'A confirmation is on its way to your email.' : 'Add it to your calendar now, so you have it.'}</p>` : mine ? mineBody() : `<h1>Book a time</h1><div style="margin-top:12px">${bookingBody()}</div>`;
-      const chosen = bookLook(bkTypeNow()); if (chosen.bg || chosen.card) tell({ crmBookLook: { bg: chosen.bg || chosen.card, text: chosen.text || bkInk(chosen.bg || chosen.card) } }); if (!EMBED) document.body.style.background = chosen.bg || '';
-      content().innerHTML = bookFrame((S.settings.studio || {}).book || {}, { embed: EMBED, plain: !(S.missing || BK.done || mine), body: S.missing || BK.done || mine ? body : bookingBody(), head: head(), foot: foot() }, document.body); sized();
+      const chosen = EMBED ? bookEm(bookLook(bkTypeNow()), SITE) : bookLook(bkTypeNow()), solid = chosen.bg || chosen.card || chosen.fill || chosen.site; if (solid) tell({ crmBookLook: { bg: solid, text: chosen.text || bkInk(solid) } });
+      // A frame is only see-through when it and the page around it agree on light or dark, whatever the studio's own theme is.
+      if (EMBED) document.documentElement.style.colorScheme = chosen.ebg === 'clear' ? 'light' : ''; if (!EMBED) document.body.style.background = chosen.bg || '';
+      content().innerHTML = bookFrame((S.settings.studio || {}).book || {}, { embed: EMBED, site: SITE, plain: !(S.missing || BK.done || mine), body: S.missing || BK.done || mine ? body : bookingBody(), head: head(), foot: foot() }, document.body); sized();
     };
     openBooking = () => { if (!OPS.length) render(); };   // while a booking is on its way to the server, wait for the answer before showing it
     ACT['bk.pick'] = () => { picking = true; Object.assign(BK, { type: mine.typeId, only: true, move: mine.id, date: null, month: '', done: null, pick: null, form: false }); render(); };

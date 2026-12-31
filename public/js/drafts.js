@@ -18,7 +18,7 @@ function drKeep() {
   if (typeof S === 'undefined' || !S || !S.settings) return;
   if (typeof FB !== 'undefined' && FB && FBX.dirty) drPut('form', FB.id, FB, FB.name);
   if (typeof WFC !== 'undefined' && WFC && WFC_DIRTY) drPut('flow', WFC.id, WFC, WFC.name);
-  const f = drMailForm(); if (f && f.dataset.typed) { const v = formVals(f); if (String(v.body || '').trim() || (String(v.subject || '').trim() && v.subject !== f.dataset.subj)) drPut('mail', v.id, { subject: v.subject || '', body: v.body || '', to: v.to || '' }, ''); else drDrop('mail', v.id); }
+  const f = drMailForm(); if (f && f.dataset.typed) { const v = formVals(f); if (String(v.body || '').trim() || (String(v.subject || '').trim() && v.subject !== f.dataset.subj)) drPut('mail', v.id, { subject: v.subject || '', body: v.body || '', to: v.to || '', files: attOf('m:' + v.id) }, ''); else drDrop('mail', v.id); }
   drDocKeep();
 }
 /* The email that goes with a contract, invoice, proposal or questionnaire. One draft per document, so words meant for one client never show on another's.
@@ -53,10 +53,10 @@ document.addEventListener('change', e => { const f = e.target.closest && e.targe
 // What was half written is put back in its boxes, with one line saying so.
 function drMailBack() {
   const f = drMailForm(); if (!f || f.dataset.back) return; f.dataset.back = '1'; const id = (f.querySelector('[name=id]') || {}).value, sub = f.querySelector('[name=subject]'), body = f.querySelector('textarea[name=body]'), to = f.querySelector('[name=to]'), d = drGet('mail', id); f.dataset.subj = sub ? sub.value : '';
-  if (!d || !sub || !body || body.value.trim()) return; sub.value = d.data.subject; body.value = d.data.body; if (to && d.data.to && to.type !== 'hidden') to.value = d.data.to; rtPull(body.id); f.dataset.typed = '1';
+  if (!d || !sub || !body || body.value.trim()) return; sub.value = d.data.subject; body.value = d.data.body; if ((d.data.files || []).length && !attOf('m:' + id).length) { attSet('m:' + id, d.data.files); attDraw('m:' + id); } if (to && d.data.to && to.type !== 'hidden') to.value = d.data.to; rtPull(body.id); f.dataset.typed = '1';
   if (Date.now() - d.at > 15000) f.insertAdjacentHTML('afterbegin', `<p class="small muted dr-line" id="dr-mail">Your unsent draft from ${esc(drAgo(d))} is back. <button type="button" class="linkbtn" data-act="dr.mailClear" data-id="${esc(id)}">Clear it</button></p>`);
 }
-ACT['dr.mailClear'] = d => { drDrop('mail', d.id); const f = drMailForm(); if (f) { delete f.dataset.typed; const b = f.querySelector('textarea[name=body]'); if (b) b.value = ''; if (f.closest('#modal-root')) { const s = f.querySelector('[name=subject]'); if (s) s.value = f.dataset.subj || ''; if (b) rtPull(b.id); const l = document.getElementById('dr-mail'); if (l) l.remove(); return; } } render(); };
+ACT['dr.mailClear'] = d => { drDrop('mail', d.id); attSet('m:' + d.id, []); attDraw('m:' + d.id); const f = drMailForm(); if (f) { delete f.dataset.typed; const b = f.querySelector('textarea[name=body]'); if (b) b.value = ''; if (f.closest('#modal-root')) { const s = f.querySelector('[name=subject]'); if (s) s.value = f.dataset.subj || ''; if (b) rtPull(b.id); const l = document.getElementById('dr-mail'); if (l) l.remove(); return; } } render(); };
 let DR_OWN = false;   // true while the email being written is the one going out. Any other email to them (a contract, an invoice, one to many) leaves the draft alone.
 { const was = FORM['email.send']; FORM['email.send'] = async (v, f) => { const n = S.messages.length; let r; DR_OWN = true; try { r = was(v, f); } finally { DR_OWN = false; } r = await r; if (S.messages.length > n) { drDrop('mail', v.id); const g = drMailForm(); if (g && String((g.querySelector('textarea[name=body]') || {}).value || '') === v.body) { delete g.dataset.typed; render(); } } return r; }; }
 { const was = sendEmail; sendEmail = function (p, m, o) { const r = was.apply(this, arguments); if (DR_OWN && !(o || {}).auto) { drDrop('mail', p.id); const f = drMailForm(); if (f && (f.querySelector('[name=id]') || {}).value === p.id) delete f.dataset.typed; } return r; }; }

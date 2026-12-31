@@ -13,7 +13,7 @@ function log(p, type, text, ts) { p.activity = p.activity || []; p.activity.unsh
 /* A studio that books through Calendly: its Calendly link stands in for the Scheduler link everywhere. Only a calendly.com address is ever used. */
 const calLinkOk = u => /^https:\/\/calendly\.com\/[\w\-.\/?=&%]{1,200}$/.test(u || '');
 const calBooking = () => { const k = (S.settings || {}).calendly || {}; return k.on && calLinkOk(k.url) ? k.url : ''; };
-const SMART_FIELDS = ['client.firstName', 'client.lastName', 'client.name', 'partner.firstName', 'partner.lastName', 'partner.name', 'partner.email', 'client.names', 'client.fullNames', 'client.address', 'client.email', 'client.phone', 'event.date', 'event.venue', 'lead.referrer', 'date.check', 'delivery.date', 'appt.name', 'appt.when', 'appt.where', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'package.addons', 'invoice.items', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'scheduler.link', 'sample.work', 'today'];
+const SMART_FIELDS = ['client.firstName', 'client.lastName', 'client.name', 'partner.firstName', 'partner.lastName', 'partner.name', 'partner.email', 'client.names', 'client.fullNames', 'client.address', 'client.email', 'client.phone', 'event.date', 'event.venue', 'lead.referrer', 'date.check', 'delivery.date', 'appt.name', 'appt.when', 'appt.where', 'appt.calendar', 'appt.change', 'studio.name', 'studio.owner', 'studio.email', 'studio.phone', 'package.name', 'package.price', 'package.details', 'package.addons', 'invoice.items', 'invoice.total', 'invoice.balance', 'invoice.nextDue', 'invoice.nextAmount', 'payment.schedule', 'portal.link', 'form.link', 'scheduler.link', 'sample.work', 'today'];
 // The studio's own fields (Customize, Your fields) can be written into emails, texts and contracts too, as {{field.ID}}. A date field can also set when a workflow step runs.
 const ownFields = () => ((S && S.settings && S.settings.custom) || {}).fields || [];
 /* Smart fields that are worked out, not listed one by one:
@@ -40,7 +40,21 @@ function wfDate(p, k) { if (!k) return p.eventDate || ''; if (k === 'delivery') 
 const wfDateName = k => (k ? (wfDates().find(d => d[0] === k) || [0, 'a date that was removed'])[1] : 'the event');
 // The booking an email talks about: the next one coming up, or else the last one.
 function apptFor(p) { const l = (S.appts || []).filter(a => a.projectId === p.id && a.status !== 'cancelled').sort((a, b) => a.start.localeCompare(b.start)), now = remindLimit(0); return l.find(a => a.start >= now) || l[l.length - 1] || null; }
-const apptMap = a => (a ? { 'appt.name': a.title, 'appt.when': apptSay(a), 'appt.where': a.location || 'Details to follow' } : { 'appt.name': 'your booking', 'appt.when': 'a time to be set', 'appt.where': 'Details to follow' });
+const apptMap = a => (a ? { 'appt.name': a.title, 'appt.when': apptSay(a), 'appt.where': a.location || 'Details to follow', 'appt.calendar': apptCalLink(a), 'appt.change': apptChangeLink(a) || 'Reply to this email' } : { 'appt.name': 'your booking', 'appt.when': 'a time to be set', 'appt.where': 'Details to follow', 'appt.calendar': '', 'appt.change': 'Reply to this email' });
+/* The same fields in an email, where a long address reads badly: a video link becomes a "Join the call" button and a street address stays an address.
+   Only a field standing by itself is changed. One already inside a button or a link of the studio's own keeps its words, except when there is nothing
+   to open (a button round a street address), which then shows the address. Texts keep the plain link. */
+const onlyLink = v => /^https?:\/\/[^\s()]+$/i.test(String(v || '').trim());
+const joinWords = u => (/(\/|\.)maps?\.|\/maps?[\/?]|goo\.gl\/maps/i.test(u) ? 'Open the map' : 'Join the call');
+function apptMail(text, m) {
+  text = String(text == null ? '' : text); if (!/\{\{\s*appt\.(where|calendar|change)/.test(text)) return text; const w = m['appt.where'], cal = m['appt.calendar'], ch = m['appt.change'];
+  const swap = (t, k, v, own) => { const f = '\\{\\{\\s*' + k.replace('.', '\\.') + '\\s*\\}\\}'; if (!onlyLink(v)) return t.replace(new RegExp('\\[(?:button:)?[^\\]\\n]*\\]\\(' + f + '\\)', 'g'), v ? '{{' + k + '}}' : ''); return t.replace(new RegExp('(\\]\\()?' + f, 'g'), (x, inside) => (inside ? x : own)); };
+  text = swap(text, 'appt.where', w, `[button:${joinWords(w)}|m]({{appt.where}})`); text = swap(text, 'appt.calendar', cal, '[button:Add it to your calendar|s]({{appt.calendar}})'); return swap(text, 'appt.change', ch, '[Change or cancel it]({{appt.change}})');
+}
+const mailFill = (text, p, x) => fill(apptMail(text, Object.assign(apptMap(apptFor(p)), x || {})), p, x);
+// The questionnaire a client still has to fill in: the newest one waiting. Its link opens it at once; with none waiting it opens their page.
+const formDue = p => S.formSends.filter(x => x.projectId === p.id && x.status === 'sent').pop() || null;
+const formLink = (p, fs) => { const u = portalUrl(p); fs = fs || formDue(p); return !u ? '' : fs && fs.status === 'sent' ? `${u}#form-${fs.id}` : u; };
 // Everything on the invoice besides the package itself: add-ons, travel, extra hours.
 const addedWords = invs => invs.filter(i => (i.items || []).some(x => x.pkgId)).flatMap(i => i.items).filter(x => !x.pkgId && !x.planAdj && x.desc).map(x => x.desc + (x.qty > 1 ? ` × ${x.qty}` : '')).join(', ');
 function fieldMap(p, extra) {
@@ -56,7 +70,7 @@ function fieldMap(p, extra) {
     'package.name': pk ? pk.name : 'your package', 'package.price': pk ? pkgMoney(pk) : '', 'package.details': (pk ? pkgWords(pk) : '') + (extra && extra.__invs && addedWords(invs) ? (pk && pk.desc ? (/\n- /.test(pkgWords(pk)) ? '\n- Also included: ' : '. Also included: ') : '') + addedWords(invs) : ''), 'package.addons': addedWords(invs) || 'none', 'invoice.items': invs.flatMap(i => i.items || []).filter(x => x.desc && !x.planAdj).map(x => `${x.desc}${x.qty !== 1 ? ' × ' + x.qty : ''}`).join('\n- '),
     'invoice.total': money(tot.total), 'invoice.balance': money(tot.balance), 'invoice.nextDue': next ? fmtD(next.due) : 'no payments due', 'invoice.nextAmount': next ? money(next.amount) : money(0),
     'payment.schedule': invs.flatMap(i => i.schedule).map(x => `${x.label}: ${money(x.amount)} due ${fmtD(x.due)}`).concat(invs.filter(i => i.monthly).map(i => `After that: ${money(i.monthly)} every month, month to month`)).join('\n') || 'See invoice',
-    'portal.link': portalUrl(p) || '[your client portal link]', 'portal.password': p.portalPw || '', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'sample.work': sampleWork(), 'today': fmtD(today()), 'file.words': 'Open your page', 'file.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''
+    'portal.link': portalUrl(p) || '[your client portal link]', 'portal.password': p.portalPw || '', 'form.link': formLink(p) || '[link to their questionnaire]', 'scheduler.link': calBooking() || (typeof PORTAL_BASE === 'string' && typeof STUDIO_SLUG === 'string' ? PORTAL_BASE + '/book/' + STUDIO_SLUG : '[booking link]'), 'sample.work': sampleWork(), 'today': fmtD(today()), 'file.words': 'Open your page', 'file.link': typeof PORTAL_BASE === 'string' && p.portalToken ? PORTAL_BASE + '/p/' + p.portalToken : ''
   }, extra || {});
 }
 // One sentence for a first reply: whether the date they asked about is free. It checks the events already booked.
@@ -574,7 +588,7 @@ function mailSet(k, on) {
   c[k] = !!on; if (k === 'bookRemind' && on && !mailHrs()) S.settings.availability.remindHrs = 24; if (k === 'cart' && on && S.settings.store) S.settings.store.nudge = true;
 }
 // The receipt for one payment, or for one amount that covered several.
-function receiptMail(p, amount, label, note) { const tpl = S.emailTpls.find(t => t.key === 'receipt') || { subject: 'Receipt for {{payment.amount}}', body: 'Hi {{client.firstName}},\n\nThank you. I received {{payment.amount}} for {{payment.label}}.\n\nYou can see everything here: {{portal.link}}\n\n{{studio.owner}}' }, x = { 'payment.amount': money(amount) + (note || ''), 'payment.label': label }; return { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }; }
+function receiptMail(p, amount, label, note) { const tpl = S.emailTpls.find(t => t.key === 'receipt') || { subject: 'Receipt for {{payment.amount}}', body: 'Hi {{client.firstName}},\n\nThank you. I received {{payment.amount}} for {{payment.label}}.\n\nYou can see everything here: {{portal.link}}\n\n{{studio.owner}}' }, x = { 'payment.amount': money(amount) + (note || ''), 'payment.label': label }; return { files: tpl.files, subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }; }
 // A payment written down starts workflows once. Marked unpaid and recorded again, it does not start them a second time.
 const payFlows = p => S.workflows.filter(w => w.active && (w.trigger.type === 'payment_received' || (w.trigger.type === 'stage_entered' && !p.bookedAt && stageHit(w.trigger.stageId, pipeStageFor(p, 'booked'), p.stage))));
 /* opt.receipt: true or false says it for this payment; left out, the switch decides. opt.flows false: starts no workflow and tells no other app.
@@ -970,7 +984,7 @@ function sendForm(p, formId, opt = {}) {
 function applyMapped(form, answers, p, c) {
   form.fields.forEach(fl => {
     const v = answers[fl.id]; if (!fl.map || v == null || v === '') return;
-    const [obj, key] = fl.map.split('.'); const target = obj === 'contact' ? c : p; if (target) target[key] = v;
+    const [obj, key] = fl.map.split('.'), own = ownFields().find(f => f.id === key); const target = (own ? own.on : obj) === 'contact' ? c : p; if (target) target[key] = v;   // one of the studio's own fields goes where it lives now
   });
 }
 function submitForm(fs, answers, opt = {}) {
@@ -1004,7 +1018,7 @@ function fillLead(p, d) {
 const formLabel = f => String((f && (String(f.alertAs || '').trim() || String(f.name || '').replace(/[()\[\]]/g, ' '))) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const leadWords = l => (!l ? 'lead' : /\bleads?$/i.test(l) ? l.replace(/s$/i, '') : l + ' lead');
 function formExtras(p, form, answers, d) {
-  Object.keys(d).forEach(k => { if (k.startsWith('cf_')) p[k] = d[k]; });   // answers copied into the studio's own fields
+  Object.keys(d).forEach(k => { if (!k.startsWith('cf_')) return; const f = ownFields().find(x => x.id === k); ((f && f.on === 'contact' && contactOf(p)) || p)[k] = d[k]; });   // answers copied into the studio's own fields, on the lead or on the person
   // Hidden fields (ad tracking and other values read from the page address) are kept with the lead.
   const track = {}; form.fields.forEach(fl => { if (fl.type === 'hidden' && answers[fl.id]) track[fl.param || fl.label] = String(answers[fl.id]).slice(0, 500); });
   if (Object.keys(track).length) p.tracking = Object.assign({}, p.tracking || {}, track);
@@ -1109,12 +1123,15 @@ function docFields(f, link) {
   const x = fileFields(f, link), inv = f && f.kind === 'invoice' && S.invoices.find(i => i.id === f.id); if (!inv) return x; const n = (inv.schedule || []).find(y => !y.paidAt);
   return Object.assign(x, { 'invoice.number': inv.number, 'payment.amount': money(n ? n.amount : invTotals(inv).total), 'payment.label': n ? n.label : '', 'payment.due': n && n.due ? (n.due <= today() ? 'today' : fmtD(n.due)) : 'today' });
 }
+// The files that go with an email or sit on a template: up to ten, each a file already kept in Elevate.
+const mailFileList = l => (Array.isArray(l) ? l : []).filter(f => f && f.id).slice(0, 10).map(f => ({ id: String(f.id), name: String(f.name || 'File').slice(0, 120), size: Number(f.size) || 0 }));
 function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
   // Anything still waiting to fill in (a button added in the Send window, a signature) fills in here, so a button always leaves with a real address.
   if (/\{\{/.test(m.body + m.subject)) { const x = Object.assign({}, m.link ? { 'portal.link': m.link } : {}, docFields(m.file, m.link || portalUrl(p))); m = Object.assign({}, m, { body: fill(m.body, p, x), subject: fill(m.subject, p, x) }); }
   const msg = { id: uid('m'), projectId: p.id, dir: 'out', to: m.to || c.email, subject: m.subject, body: mailBtns(m.body), ts: opt.ts || nowISO(), auto: !!opt.auto, status: opt.hold || (opt.ask && mode !== 'log' && autoLevel() === 'ask') ? 'queued' : mode === 'live' ? 'sending' : gmail ? (opt.auto ? 'queued' : 'sending') : 'logged', read: true };
+  { const fl = mailFileList(m.files); if (fl.length) msg.files = fl; }
   if (opt.auto && !opt.quiet && !opt.ts) (autoLog(p, `${msg.status === 'queued' ? 'Got an email ready:' : msg.status === 'logged' ? 'Wrote, but could not send because your email is not connected:' : 'Emailed'} "${m.subject}"`, opt.why || 'An automatic email', 'send') || {}).mid = msg.id;
   S.messages.push(msg);
   if (!opt.auto && !opt.bulk) {   // one email written to many people is not a personal reply: it moves nobody along
@@ -1427,7 +1444,9 @@ function stepDue(step, run, p) {
 const runAppt = (run, p) => (run.apptId ? S.appts.find(a => a.id === run.apptId && a.status !== 'cancelled') : S.appts.filter(a => a.projectId === p.id && a.status !== 'cancelled' && a.start >= remindLimit(0)).sort((a, b) => a.start.localeCompare(b.start))[0]) || null;
 // {{payment.amount}} and {{payment.label}}: the payment that started this workflow, else the last one that came in.
 const runPay = (p, run) => { if (run && run.pay) return run.pay; const l = S.invoices.filter(i => i.projectId === p.id).flatMap(i => i.schedule || []).filter(x => x.paidAt).sort((a, b) => a.paidAt.localeCompare(b.paidAt)).pop(); return l ? { amount: money(l.amount), label: l.label } : null; };
-const runFill = (text, p, run, extra) => fill(text, p, Object.assign(/\{\{\s*payment\.(amount|label)/.test(String(text)) ? (y => (y ? { 'payment.amount': y.amount, 'payment.label': y.label } : {}))(runPay(p, run)) : {}, run && run.apptId ? apptMap(S.appts.find(a => a.id === run.apptId) || null) : {}, extra || {}));
+const runFill = (text, p, run, extra) => fill(text, p, Object.assign(/\{\{\s*payment\.(amount|label)/.test(String(text)) ? (y => (y ? { 'payment.amount': y.amount, 'payment.label': y.label } : {}))(runPay(p, run)) : {}, run && run.apptId ? apptMap(S.appts.find(a => a.id === run.apptId) || null) : {}, run && run.fsId ? (fs => (fs ? { 'form.link': formLink(p, fs) } : {}))(S.formSends.find(x => x.id === run.fsId)) : {}, extra || {}));
+// The body of an email a workflow sends: the same, with the booking's links as buttons.
+const runMail = (text, p, run, extra) => runFill(apptMail(text, apptMap(run && run.apptId ? S.appts.find(a => a.id === run.apptId) || null : apptFor(p))), p, run, extra);
 // Why a step has no time yet, in words, for the list of what is running.
 const dueWhy = s => { const a = (s.delay || {}).anchor || ''; return s.type === 'until' ? 'Waiting until ' + untilText(s) : /_appt$/.test(a) ? 'Waiting for a call or session to be booked' : /_field$/.test(a) ? 'Waiting for a date: ' + wfDateName(s.delay.field) : /_event$/.test(a) ? 'Waiting on the event date' : 'Waiting'; };
 function delayText(d) {
@@ -1477,7 +1496,12 @@ function sendRun(run, s, p, ts) {
   const m = SEND_MAIL[s.what] || SEND_MAIL.link; let doc = null; if (SEND_DOC[s.what]) { doc = sendDoc(s, p); if (!doc) { s.status = 'pending'; delete s.asked; return false; } }
   if (doc) { doc.via = 'email'; if (s.what === 'proposal') sendProposal(doc); else if (s.what === 'contract') sendContract(doc); else { sendInvoice(doc); emit('invoice.sent', p, { invoice: doc.number, total: invTotals(doc).total }); } }
   if (s.what === 'file' && s.fileId && !s.fileUrl) { p.given = (p.given || []).filter(x => x !== s.fileId).concat(s.fileId).slice(-40); }   // this client's own link may open this file, and nobody else's
-  const x = Object.assign({ 'send.link': sendLink(s, p) }, doc ? fileFields({ kind: s.what, id: doc.id }, fill('{{portal.link}}', p)) : {}), sent = sendEmail(p, { subject: runFill(s.subject || m[0], p, run, x), body: runFill(s.body || m[1], p, run, x) }, { auto: true, ts, quiet: true }); if (doc && sent) doc.mailId = sent.id; return true;
+  const x = Object.assign({ 'send.link': sendLink(s, p) }, doc ? fileFields({ kind: s.what, id: doc.id }, fill('{{portal.link}}', p)) : {}), sent = sendEmail(p, { subject: runFill(s.subject || m[0], p, run, x), body: runMail(s.body || m[1], p, run, x) }, { auto: true, ts, quiet: true }); if (doc && sent) doc.mailId = sent.id; return true;
+}
+// A step whose words say where a booking is, while its Zoom or Meet link is still on its way.
+function stepLinkless(s, run, p) {
+  if (!['email', 'text', 'send'].includes(s.type)) return false; const a = run.apptId ? S.appts.find(x => x.id === run.apptId) : apptFor(p); if (!a || !a.linkWait) return false;
+  const t = s.type === 'email' && s.tplId ? S.emailTpls.find(x => x.id === s.tplId) : null; return /appt\.where/.test([s.title, s.subject, s.body, t && t.subject, t && t.body].join(' '));
 }
 function execStep(run, s, p, ts) {
   if (s.type === 'send') { if (sendRun(run, s, p, ts) === false) return false; }
@@ -1487,13 +1511,13 @@ function execStep(run, s, p, ts) {
     // An email step uses a saved template, or its own words (email sequences). The automatic first reply swaps to an away reply when one applies.
     const t = S.emailTpls.find(x => x.id === s.tplId), away = t && t.key === 'autoreply' ? awayReply() : null;
     const m = away || (t ? t : s.subject || s.body ? { subject: s.subject || '', body: s.body || '' } : null);
-    if (m) { const msg = sendEmail(p, { subject: runFill(m.subject, p, run), body: runFill(m.body, p, run) }, { auto: true, ts, quiet: true, hold: !!s.draft }); if (s.draft) msg.draft = true; }   // a draft waits on Home for the owner to finish it
+    if (m) { const msg = sendEmail(p, { subject: runFill(m.subject, p, run), body: runMail(m.body, p, run), files: t && m === t ? t.files : !t ? s.files : [] }, { auto: true, ts, quiet: true, hold: !!s.draft }); if (s.draft) msg.draft = true; }   // a draft waits on Home for the owner to finish it
   }
   else if (s.type === 'task') addTask({ title: runFill(s.title, p, run), projectId: p.id, due: addDays(today(), Number(s.dueIn) || 0), auto: true });
   else if (s.type === 'text') sendText(p, runFill(s.title, p, run), { auto: true, ts });
   // Claude cannot be woken up from here. The job waits in a list Claude reads when the owner asks it to (or on a schedule set in Claude).
   else if (s.type === 'claude') { const t = addTask({ title: fill(s.title, p), projectId: p.id, due: today(), auto: true }); t.forClaude = true; }
-  else if (s.type === 'form') sendForm(p, s.formId, { ts });
+  else if (s.type === 'form') { const fs = sendForm(p, s.formId, { ts }); if (fs) run.fsId = fs.id; }
   else if (s.type === 'stage' && s.fwd) stageForward(p, s.stageId);
   else if (s.type === 'stage' && s.only) { if (stageFits(s, p) && !(s.keep && handOnly(p))) setStage(p, s.stageId, { auto: true, step: true }); }
   else if (s.type === 'stage') setStage(p, s.stageId, { auto: true, step: true });
@@ -1594,6 +1618,7 @@ function tick(force) {
   if (!(S.settings.mails || {}).v) { mailCfg(); changed = true; }
   if (schedFlows()) changed = true;
   if (apptsEnded()) changed = true;
+  if (linksLate()) changed = true;
   if (groupCalls()) changed = true;
   const off = autoPaused();   // "Pause everything": what starts now is kept, and nothing goes out (see heldItems in auto.js)
   for (const run of S.runs) {
@@ -1619,6 +1644,7 @@ function tick(force) {
       if (run.stopOnReply && repliedSince(p, run.startedAt)) { run.status = 'stopped'; log(p, 'workflow', `Workflow stopped, they replied: ${run.name}`); changed = true; break; }
       if (geoTests(s) && milesFromHome(p) === undefined && typeof document === 'undefined') { if (!p.geoAsk) { p.geoAsk = true; changed = true; } break; }   // the server looks the place up, then this step runs
       if (s.type === 'send' && SEND_DOC[s.what] && !sendDoc(s, p)) { if (sentSince(s, p, run)) { s.status = 'done'; s.doneAt = nowISO(); changed = true; continue; } if (!s.asked) { s.asked = true; addTask({ title: `Get the ${s.what} ready for ${coupleName(contactOf(p))}. The workflow "${run.name}" sends it as soon as it is saved.`, projectId: p.id, due: today(), auto: true }); changed = true; } break; }
+      if (stepLinkless(s, run, p)) break;   // it says where the call is, and the Zoom link is still being made
       if (stepAsks(s, p)) { if (s.type === 'quote') quoteMake(run, s, p); s.status = 'approval'; changed = true; break; }
       execStep(run, s, p, s.dueAt); changed = true;
     }
@@ -1639,7 +1665,7 @@ function tick(force) {
     n.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(n).total, due: addDays(td, 7), paidAt: null, method: '' }]; n.recurFrom = inv.id; n.payLink = inv.payLink || ''; if (inv.noCard) n.noCard = true;
     sendInvoice(n); r.next = addMonths(r.next, Number(r.months) || 1); emit('invoice.sent', p, { invoice: n.number, total: invTotals(n).total });
     const tpl = S.emailTpls.find(t => t.key === 'invoice'), x = { 'invoice.number': n.number, 'payment.amount': money(invTotals(n).total), 'payment.due': fmtD(n.schedule[0].due) }; Object.assign(x, fileFields({ kind: 'invoice', id: n.id }, fill('{{portal.link}}', p)));
-    if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, ask: true, why: 'A repeating invoice came due' });
+    if (tpl) sendEmail(p, { files: tpl.files, subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true, ask: true, why: 'A repeating invoice came due' });
     changed = true;
   }
   if (timeTriggers(td)) changed = true;
@@ -1665,7 +1691,7 @@ function tick(force) {
         const x = { 'payment.amount': money(part.amount) + feeSay(part), 'payment.due': fmtD(part.due), 'payment.label': part.label }; Object.assign(x, fileFields({ kind: 'invoice', id: inv.id }, fill('{{portal.link}}', p)));
         if (tpl) { let sj = fill(tpl.subject, p, x), bd = fill(tpl.body, p, x); if (kind === 'soon' && dd === 0) { sj = sj.replace(/^Reminder: (.*) due .*$/, '$1 is due today'); bd = bd.replace('A quick reminder that your', 'Your').replace(' is due on ' + fmtD(part.due), ' is due today, ' + fmtD(part.due)); }   // the first notice on the day itself is not a reminder
           if (kind === 'late' && lateAt > 0) sj = 'Following up: ' + sj;
-          sendEmail(p, { subject: sj, body: bd }, { auto: true, ask: true, why: kind === 'late' ? `${lateAt > 0 ? `Reminder ${lateAt + 1}. ` : ''}${part.label} was due ${fmtD(part.due)}` : `${part.label} is due ${fmtD(part.due)}` }); changed = true; }
+          sendEmail(p, { files: tpl.files, subject: sj, body: bd }, { auto: true, ask: true, why: kind === 'late' ? `${lateAt > 0 ? `Reminder ${lateAt + 1}. ` : ''}${part.label} was due ${fmtD(part.due)}` : `${part.label} is due ${fmtD(part.due)}` }); changed = true; }
       }
     }
   }
@@ -1733,11 +1759,14 @@ const typeBuf = t => { if (t.bufPre != null && t.bufPost != null && t.bufPre !==
 const BOOK_LOOKS = [['', 'Plain'], ['cover', 'Photo on top'], ['side', 'Photo beside it'], ['full', 'Photo behind it']];
 /* Everything here is optional; nothing chosen means the studio's own theme. The same look is used on the studio's booking page, inside a website (embed), in the
    client portal and in the preview. type: an event type with a look of its own (type.look, switched on with look.on) is laid over the main one. */
-const BOOK_SETS = { rad: ['', 'square', 'round'], cal: ['', 'square', 'soft'], times: ['', 'list'], clock: ['', '24'], week: ['', '1'], size: ['', 'l'], phTimes: ['', '1', '3'], qCols: ['', '1'], ebg: ['', 'clear'] };
-const BOOK_COLORS = ['color', 'btnText', 'bg', 'card', 'text', 'muted', 'line2', 'ink'], BOOK_OFF = ['noHost', 'noWhere', 'noDesc', 'noTz', 'noTitle', 'noHead', 'phNoTitle', 'phNoDesc', 'emNoTitle'], BOOK_ON = ['emHead'], BOOK_WORDS = { title: 80, line: 300, btn: 40, pick: 60, next: 40, done: 80 };
+const BOOK_SETS = { rad: ['', 'square', 'round'], cal: ['', 'square', 'soft'], times: ['', 'list'], clock: ['', '24'], week: ['', '1'], size: ['', 'l'], phTimes: ['', '1', '3'], qCols: ['', '1'], ebg: ['', 'clear'], emLay: ['', 'stack', 'swap'], emAlign: ['', 'left', 'right'], emHeadAl: ['', 'center'], emBox: ['', 'none', 'line', 'shadow'] };
+// Only on a website: space, width and size, each a number between two ends. Empty means the usual.
+const BOOK_NUMS = { emPadY: [0, 120], emPadX: [0, 120], emMax: [280, 1600], emGap: [8, 120], emCell: [32, 72], emZoom: [70, 150], emR: [0, 60] };
+const BOOK_COLORS = ['color', 'btnText', 'bg', 'card', 'text', 'muted', 'line2', 'ink', 'emColor', 'emBtnText', 'emBg', 'emCard', 'emText', 'emMuted', 'emLine', 'emSite'], BOOK_OFF = ['noHost', 'noWhere', 'noDesc', 'noTz', 'noTitle', 'noHead', 'phNoTitle', 'phNoDesc', 'emNoTitle'], BOOK_ON = ['emHead', 'emOwn'], BOOK_WORDS = { title: 80, line: 300, btn: 40, pick: 60, next: 40, done: 80 };
 function bookLook(type) {
   const own = type && type.look && type.look.on ? type.look : null, x = Object.assign({}, S.settings.book || (S.settings.studio || {}).book || {}, own ? Object.fromEntries(Object.entries(own).filter(([k, v]) => v !== '' && v != null)) : {}), hex = v => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : '');
-  const out = { style: BOOK_LOOKS.some(l => l[0] === x.style) ? x.style : '', photo: /^\/api\/public\/asset\/[\w.-]+$/.test(x.photo || '') ? x.photo : '', font: /^[A-Za-z0-9 ]{2,40}$/.test(x.font || '') ? x.font : '' };
+  const out = { style: BOOK_LOOKS.some(l => l[0] === x.style) ? x.style : '', photo: /^\/api\/public\/asset\/[\w.-]+$/.test(x.photo || '') ? x.photo : '', font: /^[A-Za-z0-9 ]{2,40}$/.test(x.font || '') ? x.font : '', emFont: /^[A-Za-z0-9 ]{2,40}$/.test(x.emFont || '') ? x.emFont : '' };
+  Object.keys(BOOK_NUMS).forEach(k => { const n = Number(x[k]), [lo, hi] = BOOK_NUMS[k]; out[k] = x[k] !== '' && x[k] != null && isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : ''; });
   BOOK_COLORS.forEach(k => { out[k] = hex(x[k]); }); Object.keys(BOOK_SETS).forEach(k => { out[k] = BOOK_SETS[k].includes(String(x[k] || '')) ? String(x[k] || '') : ''; }); BOOK_OFF.concat(BOOK_ON).forEach(k => { if (x[k]) out[k] = true; });
   Object.keys(BOOK_WORDS).forEach(k => { out[k] = String(x[k] || '').slice(0, BOOK_WORDS[k]); }); if (type && type.btn) out.btn = String(type.btn).slice(0, 40); return out;
 }
@@ -1780,6 +1809,16 @@ function slotsHost(type, dateStr, skipId, hid) {
   }
   return out;
 }
+/* Sessions that come with a package or an add-on (its "Sessions they book"). Until one is booked, their page shows it as a next step. Only for somebody
+   who has booked, whose event is not over, and never for one the studio marked as not needed (p.noSess). A cancelled or missed one counts as not booked. */
+function sessDue(p) {
+  if (!p || p.status !== 'active' || !p.bookedAt || (p.eventDate && p.eventDate < today())) return [];
+  const ids = new Set(), add = k => ((k && k.sess) || []).forEach(i => ids.add(i)), extra = id => add(S.addons.find(a => a.id === id)); add(pkg(p.packageId));
+  S.proposals.forEach(x => { if (x.projectId === p.id && x.status === 'accepted' && x.selected) { add(pkg(x.selected.packageId)); (x.selected.addonIds || []).forEach(extra); } });
+  S.invoices.forEach(i => { if (i.projectId === p.id && i.status !== 'draft' && i.status !== 'void') (i.items || []).forEach(y => { if (y.pkgId) add(pkg(y.pkgId)); if (y.addId) extra(y.addId); }); });
+  if (!ids.size) return []; const mine = S.appts.filter(a => a.projectId === p.id && a.status !== 'cancelled' && a.outcome !== 'noshow'), no = p.noSess || [];
+  return S.settings.sessionTypes.filter(t => ids.has(t.id) && !t.off && !no.includes(t.id) && !mine.some(a => apptIs(a, t.id)));
+}
 // Who takes a new booking at this time: of the hosts who are free, the one with the fewest bookings in the last 30 days and ahead.
 function pickHost(type, dateStr, mins, skipId) {
   const free = hostsOf(type).filter(h => slotsHost(type, dateStr, skipId, h).includes(mins)); if (!free.length) return '';
@@ -1798,9 +1837,18 @@ const apptConfirms = a => { const m = apptType(a).mail; return m === 'on' ? true
 function apptEmail(p, a, key) {
   if (key === 'apptRemind' ? !apptHrs(a) : !apptConfirms(a)) return;
   const tpl = S.emailTpls.find(t => t.key === key) || (key === 'apptRemind' ? { subject: 'Reminder: {{appt.name}}', body: 'Hi {{client.firstName}},\n\nA quick reminder that your {{appt.name}} is {{appt.when}}.\nWhere: {{appt.where}}\n\n{{studio.owner}}' } : null); if (!tpl) return;
-  const link = apptChangeLink(a), cal = key === 'appt' && link ? apptCalLink(a) : '', x = { 'appt.name': a.title, 'appt.when': apptSay(a), 'appt.where': a.location || 'Details to follow', 'appt.change': link || 'Reply to this email' };
-  sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) + (cal ? `\n\nAdd it to your calendar: ${cal}` : '') + (link && !/appt\.change/.test(tpl.body) ? `\n\nChange or cancel this booking: ${link}` : '') }, { auto: true, why: key === 'apptRemind' ? 'Their booking is coming up' : 'They booked or moved a time' });
+  const link = apptChangeLink(a), cal = key === 'appt' && link ? apptCalLink(a) : '', x = apptMap(a), own = k => new RegExp('appt\\.' + k).test(tpl.body);
+  sendEmail(p, { subject: fill(tpl.subject, p, x), files: tpl.files, body: mailFill(tpl.body, p, x) + (cal && !own('calendar') ? `\n\n[button:Add it to your calendar|s](${cal})` : '') + (link && !own('change') ? `\n\n[Change or cancel this booking](${link})` : '') }, { auto: true, why: key === 'apptRemind' ? 'Their booking is coming up' : 'They booked or moved a time' });
 }
+/* The Zoom or Google Meet link for this booking is made by the server a moment after it is saved (zoomTodo), so the confirmation waits for it: one
+   email, with the link in it. linkWait is when the wait began. If the link cannot be made, or takes more than ten minutes, the confirmation goes without. */
+function linkComing(type, hid) {
+  if (!(type.zoom || type.meet) || (type.kind || 'one') !== 'one' || !(HOSTED || typeof document === 'undefined')) return false;
+  const o = id => (id === HOST_ME ? S.settings.availability : hostById(id)) || {}, acct = type.zoom && !type.meet ? String(type.zoomAcct || '') : ''; if (type.meet) return !!o(hid).meetOn;
+  if (/^a/.test(acct) && (S.settings.appAccts || []).some(y => y.id === acct && y.app === 'zoom')) return true; return !!o(acct === HOST_ME || hostById(acct) ? acct : hid).zoomOn;
+}
+function linkDone(a) { if (!a.linkWait) return false; delete a.linkWait; const p = a.projectId && proj(a.projectId); if (p && a.status === 'confirmed') apptEmail(p, a, 'appt'); return true; }
+function linksLate() { const old = new Date(Date.now() - 6e5).toISOString(); let any = false; S.appts.forEach(a => { if (a.linkWait && (a.linkWait < old || a.status === 'cancelled') && linkDone(a)) any = true; }); return any; }
 const remindLimit = hrs => { const d = new Date(Date.now() + hrs * 36e5); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 /* What a booking does to the pipeline is decided by workflows that start on "A call or session is booked", never by the event type.
    Two things those workflows can do that no other can: add somebody new (trigger.add: 'lead', or 'type:' and a kind of project), and a stage step that only
@@ -1874,17 +1922,18 @@ function bookAppt(type, dateStr, mins, who, opt = {}) {
   if (opt.zoomNote) a.zoomNote = String(opt.zoomNote).slice(0, 160);
   if (Number(type.price) > 0) a.price = Number(type.price);
   if (a.start <= remindLimit(apptHrs(a) || mailHrs())) a.reminded = true;   // booked inside the reminder window: the confirmation is the reminder
+  if (!opt.zoom && !opt.zoomNote && linkComing(type, hid)) a.linkWait = nowISO();
   S.appts.push(a);
   if (p && !opt.silent) {
     log(p, 'appt', `${type.name} booked for ${fmtD(dateStr)} at ${hm12(mins)}${a.host ? ' with ' + a.host : ''}` + (answers.length ? '. ' + answers.map(x => `${x.q}: ${x.a}`).join(' · ') : ''));
-    apptEmail(p, a, 'appt');
+    if (!a.linkWait) apptEmail(p, a, 'appt');
     emit('appointment.booked', p, { session: type.name, start: a.start, end: a.end, location: a.location, answers, host: a.hostId || '' });
     if (a.price && type.invoice) {   // a paid session: one invoice for the full price, due now
       const inv = newInvoice(p, { title: type.name, items: [{ desc: `${type.name}, ${fmtLong(dateStr)} at ${hm12(mins)}`, qty: 1, price: a.price }] });
       inv.schedule = [{ id: uid('pp'), label: 'Payment', amount: invTotals(inv).total, due: today(), paidAt: null, method: '' }]; a.invoiceId = inv.id;
       sendInvoice(inv); emit('invoice.sent', p, { invoice: inv.number, total: invTotals(inv).total });
       const tpl = S.emailTpls.find(t => t.key === 'invoice'), x = { 'invoice.number': inv.number, 'payment.amount': money(invTotals(inv).total), 'payment.due': fmtD(today()) };
-      if (tpl) sendEmail(p, { subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true });
+      if (tpl) sendEmail(p, { files: tpl.files, subject: fill(tpl.subject, p, x), body: fill(tpl.body, p, x) }, { auto: true });
     }
     trigger('appointment_booked', p, apptCtx(a));   // a workflow that names no booking type is for sales calls only (see bookHit)
   }
@@ -1895,7 +1944,7 @@ function moveAppt(a, dateStr, mins, opt = {}) {
   a.start = `${dateStr}T${hmStr(mins)}`; a.end = `${dateStr}T${hmStr(mins + dur)}`; a.status = 'confirmed'; delete a.outcome;
   a.reminded = a.start <= remindLimit(apptHrs(a) || mailHrs());
   if (!p) return a;
-  log(p, 'appt', `${a.title} moved to ${fmtD(dateStr)} at ${hm12(mins)}${opt.by === 'client' ? ' by the client' : ''}`); apptEmail(p, a, 'appt');
+  log(p, 'appt', `${a.title} moved to ${fmtD(dateStr)} at ${hm12(mins)}${opt.by === 'client' ? ' by the client' : ''}`); if (!a.linkWait) apptEmail(p, a, 'appt');
   emit('appointment.rescheduled', p, { session: a.title, start: a.start, end: a.end, by: opt.by || 'studio', host: a.hostId || '', location: a.location }, apptCtx(a));
   return a;
 }
@@ -1903,7 +1952,7 @@ function moveAppt(a, dateStr, mins, opt = {}) {
 function apptReminders() {
   const now = remindLimit(0), lims = {}, lim = h => lims[h] || (lims[h] = remindLimit(h)); let changed = false;
   S.appts.forEach(a => {
-    if (a.status !== 'confirmed' || a.reminded || a.start <= now) return; const hrs = apptHrs(a); if (!hrs || a.start > lim(hrs)) return;
+    if (a.status !== 'confirmed' || a.reminded || a.linkWait || a.start <= now) return; const hrs = apptHrs(a); if (!hrs || a.start > lim(hrs)) return;
     a.reminded = true; changed = true; const p = a.projectId && proj(a.projectId); if (p && p.status === 'active' && !p.noAuto) apptEmail(p, a, 'apptRemind');
   });
   return changed;

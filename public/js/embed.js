@@ -26,11 +26,16 @@
   Object.keys(saved).forEach(function (k) { if (KEEP.test(k)) q.set(k, String(saved[k]).slice(0, 500)); });
   here.forEach(function (v, k) { if (k !== 'embed' && k.charAt(0) !== '_') q.set(k, String(v).slice(0, 500)); });
   q.set('_page', location.href.split('#')[0].slice(0, 500)); if (document.referrer) q.set('_ref', document.referrer.slice(0, 500));
+  // The color of the website where this stands, so a see-through calendar can pick words that read on it.
+  var behind = function (el) { try { for (; el && el.nodeType === 1; el = el.parentElement) { var m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+))?/.exec(getComputedStyle(el).backgroundColor); if (m && (m[4] === undefined || Number(m[4]) > 0.6)) return [m[1], m[2], m[3]].map(function (n) { return ('0' + Number(n).toString(16)).slice(-2); }).join(''); if (/url\(/.test(getComputedStyle(el).backgroundImage)) return ''; } } catch (e) { return ''; } return 'ffffff'; };
   if (studio) {
     var type = s.getAttribute('data-type') || '', label = s.getAttribute('data-button');
+    var bh = label ? 'ffffff' : behind(s.parentNode); if (bh) q.set('_bg', bh);
     var b = document.createElement('iframe');
     b.src = base + '/book/' + encodeURIComponent(studio) + (type ? '/' + encodeURIComponent(type) : '') + '?' + q.toString(); b.title = s.getAttribute('data-title') || 'Book a time';
-    b.style.cssText = 'width:100%;border:0;min-height:560px;display:block;background:transparent'; b.setAttribute('allowtransparency', 'true');
+    b.style.cssText = 'width:100%;border:0;min-height:560px;display:block;background:transparent;color-scheme:light;opacity:0;transition:opacity .25s'; b.setAttribute('allowtransparency', 'true');
+    // Nothing shows until it is drawn, so a see-through calendar never flashes a dark or white block first.
+    var seen = function () { b.style.opacity = '1'; }; setTimeout(seen, 6000); var card = null, x = null;
     var box = null;
     if (label) {   // a button on the page; the booking screen opens over it
       var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'crm-book-button'; btn.textContent = label;
@@ -40,15 +45,16 @@
       btn.addEventListener('click', function () {
         if (box) return; box = document.createElement('div'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', b.title);
         box.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto';
-        var card = document.createElement('div'); card.style.cssText = 'position:relative;width:100%;max-width:760px;background:#fff;border-radius:16px;padding:44px 10px 10px;box-shadow:0 20px 60px rgba(0,0,0,.35)';
-        var x = document.createElement('button'); x.type = 'button'; x.textContent = 'Close'; x.style.cssText = 'position:absolute;top:8px;right:10px;font:600 14px system-ui,sans-serif;padding:8px 12px;border:0;border-radius:8px;background:#eee;color:#111;cursor:pointer';
+        card = document.createElement('div'); card.style.cssText = 'position:relative;width:100%;max-width:760px;background:#fff;border-radius:16px;padding:44px 10px 10px;box-shadow:0 20px 60px rgba(0,0,0,.35)';
+        x = document.createElement('button'); x.type = 'button'; x.textContent = 'Close'; x.style.cssText = 'position:absolute;top:8px;right:10px;font:600 14px system-ui,sans-serif;padding:8px 12px;border:0;border-radius:8px;background:#eee;color:#111;cursor:pointer';
         x.addEventListener('click', shut); var onBack = false; box.addEventListener('pointerdown', function (e) { onBack = e.target === box; }); box.addEventListener('click', function (e) { if (e.target === box && onBack) shut(); }); document.addEventListener('keydown', onKey);
         card.appendChild(x); card.appendChild(b); box.appendChild(card); document.body.appendChild(box); x.focus();
       });
     } else { b.loading = 'lazy'; s.parentNode.insertBefore(b, s); }
     window.addEventListener('message', function (e) {
       if (e.source !== b.contentWindow || !e.data) return; var d = e.data; tellWeb(b);
-      if (typeof d.crmBookHeight === 'number') b.style.height = Math.min(6000, Math.max(300, d.crmBookHeight)) + 'px';
+      if (typeof d.crmBookHeight === 'number') { b.style.minHeight = '0'; b.style.height = Math.min(6000, Math.max(120, d.crmBookHeight)) + 'px'; seen(); }
+      if (d.crmBookLook && card) { var hx = /^#[0-9a-f]{6}$/i, lk = d.crmBookLook; if (hx.test(lk.bg) && hx.test(lk.text)) { card.style.background = lk.bg; x.style.color = lk.text; x.style.background = 'rgba(128,128,128,.18)'; } }
       if (d.crmBookStep) toTop(b); if (typeof d.crmBookAt === 'number') toTimes(b, d.crmBookAt);
       if (d.crmBooked) { try { window.dispatchEvent(new CustomEvent('crmbooking:booked', { detail: { type: type } })); } catch (x) { /* older browsers */ } }
       if (typeof d.crmBookRedirect === 'string' && /^https?:\/\//i.test(d.crmBookRedirect)) location.href = d.crmBookRedirect;
@@ -65,8 +71,8 @@
      inside the form's locked box. Which calendar comes from the CRM, never from the form's own page. */
   var cal = null, calBox = null, calKind = '', calCfg = null;
   /* The calendar is fetched while they are still answering, out of sight, so it is there the moment the form is sent. Not for Calendly, which counts every visit. */
-  var asked = false, early = null, earlyAt = 0, calUrl = function (bk, who) { var h = new URLSearchParams(); if (who && who.name) h.set('name', who.name); if (who && who.email) h.set('email', who.email); var e = new URLSearchParams(q.toString()); e.set('embed', '1'); return base + '/book/' + encodeURIComponent(bk.slug) + (bk.type ? '/' + encodeURIComponent(bk.type) : '') + '?' + e.toString() + '#' + h.toString(); };
-  var fetchEarly = function () { if (early || calBox || !calCfg || calCfg.with !== 'elevate' || !calCfg.slug || false) return; if (calCfg.show === 'over' || full) { early = true; return showCal(calCfg, { back: calCfg.when === 'gate' }, true); } early = document.createElement('iframe'); early.src = calUrl(calCfg, null); early.title = 'Pick a time'; early.setAttribute('aria-hidden', 'true'); early.tabIndex = -1; early.setAttribute('allowtransparency', 'true'); early.style.cssText = 'position:absolute;left:-10000px;top:0;width:' + Math.max(280, Math.round(f.getBoundingClientRect().width || 360)) + 'px;height:700px;border:0;visibility:hidden'; var hold = document.createElement('div'); hold.style.cssText = 'width:100%'; hold.appendChild(early); early.hold = hold; f.parentNode.insertBefore(hold, f.nextSibling); earlyAt = 700; };
+  var asked = false, early = null, earlyAt = 0, calUrl = function (bk, who) { var h = new URLSearchParams(); if (who && who.name) h.set('name', who.name); if (who && who.email) h.set('email', who.email); var e = new URLSearchParams(q.toString()); e.set('embed', '1'); if (bk.show !== 'over' && !full) { var bh = behind(f.parentNode); if (bh) e.set('_bg', bh); } return base + '/book/' + encodeURIComponent(bk.slug) + (bk.type ? '/' + encodeURIComponent(bk.type) : '') + '?' + e.toString() + '#' + h.toString(); };
+  var fetchEarly = function () { if (early || calBox || !calCfg || calCfg.with !== 'elevate' || !calCfg.slug || false) return; if (calCfg.show === 'over' || full) { early = true; return showCal(calCfg, { back: calCfg.when === 'gate' }, true); } early = document.createElement('iframe'); early.src = calUrl(calCfg, null); early.style.colorScheme = 'light'; early.title = 'Pick a time'; early.setAttribute('aria-hidden', 'true'); early.tabIndex = -1; early.setAttribute('allowtransparency', 'true'); early.style.cssText = 'color-scheme:light;position:absolute;left:-10000px;top:0;width:' + Math.max(280, Math.round(f.getBoundingClientRect().width || 360)) + 'px;height:700px;border:0;visibility:hidden'; var hold = document.createElement('div'); hold.style.cssText = 'width:100%'; hold.appendChild(early); early.hold = hold; f.parentNode.insertBefore(hold, f.nextSibling); earlyAt = 700; };
   var answer = function (ok) { if (calBox) { calBox.remove(); calBox = null; cal = null; } f.style.display = 'block'; try { f.contentWindow.postMessage({ crmFormBooked: !!ok }, '*'); } catch (x) { /* the form is gone */ } };
   var barOf = null;   // the bar of that window, which takes the calendar's own colors
   var kept = null;   // the window over the page, built ahead of time and still hidden
@@ -101,7 +107,7 @@
     }
     calBox.style.cssText = 'width:100%';
     var bb = null; if (who.back) { bb = document.createElement('button'); bb.type = 'button'; bb.textContent = 'Back to the questions'; bb.style.cssText = 'display:block;margin:0 0 8px;' + btnCss; bb.addEventListener('click', function () { answer(false); }); if (!ready) calBox.appendChild(bb); }
-    cal.style.cssText = 'width:100%;border:0;display:block;' + (calKind === 'calendly' ? 'min-height:700px;' : '') + 'height:' + (calKind === 'calendly' ? '1000px' : '560px') + ';background:transparent';
+    cal.style.cssText = 'width:100%;border:0;display:block;color-scheme:light;' + (calKind === 'calendly' ? 'min-height:700px;' : '') + 'height:' + (calKind === 'calendly' ? '1000px' : '560px') + ';background:transparent';
     if (ready) {   // already loaded: it is shown where it stands (moving a frame would load it again) and told who this is
       calBox = early.hold; calBox.className = 'crm-form-calendar'; early = null; cal.removeAttribute('aria-hidden'); cal.removeAttribute('tabindex'); cal.style.position = 'static'; cal.style.visibility = 'visible'; cal.style.height = earlyAt + 'px'; if (bb) calBox.insertBefore(bb, cal);
       tellWho(who);
