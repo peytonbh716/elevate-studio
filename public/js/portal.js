@@ -605,6 +605,12 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.33.0', [
+    ['A new lead page', 'Everything about someone is on one screen: tasks, the sale, documents and contact on the left, and every email, text, call and note in one timeline on the right. Write from the same place.'],
+    ['Send anything from one button', 'Press Send for a contract, invoice, payment link, proposal, form or their client portal.'],
+    ['Prefer the tabs?', 'Press Tabs at the top right of any lead. It is simpler now too, and your choice is kept.'],
+    ['Reopened sales stop counting', 'Move a closed client back to an earlier stage and your numbers no longer count the sale.']
+  ]],
   ['3.32.0', [
     ['Closed clients stay where you closed them', 'If a pipeline passes new clients on to another one, their card now stays in the closed stage too, with a tag that says where they are now. Each sale still counts once in your numbers.'],
     ['Change the stage from the lead page', 'The stage is a menu beside the name, and in the details. It lists every pipeline you have.'],

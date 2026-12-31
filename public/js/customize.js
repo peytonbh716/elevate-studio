@@ -366,7 +366,7 @@ function dashEditWire() { if (typeof document === 'undefined') return; dashDrag(
    Words that are data (a client's name, a stage) are not outlined: a stage and an Instagram column have their own window behind the same press. */
 const secHid = k => !!((czGet().nav || {}).hidden || {})['s:' + k] && !NAV_LOCK.includes('s:' + k), pageHid = r => !!((czGet().nav || {}).hidden || {})[r] && !NAV_LOCK.includes(r);
 const edMay = () => typeof ME === 'undefined' || !ME || !ME.user || !HOSTED || ((ME.user.role === 'owner' || ME.user.role === 'manager') && !(ME.user.access && !ME.user.access.pages.includes('setup')));
-const ED_TEXT = 'h1,h2,h3,.btn,.page-head p', ED_SKIP = '.list,.item,.kcard,.kcol,table,[data-nowords],.ed-bar,.dash-bar,.toast,.modal,.subnav,.tabs,.tracker,.pill,.box-list,.box-thread,.wf-list,.cal,#portal-list,.portal';
+const ED_TEXT = 'h1,h2,h3,.btn,.page-head p', ED_SKIP = '.list,.item,.kcard,.kcol,table,[data-nowords],.ed-bar,.dash-bar,.toast,.modal,.subnav,.tabs,.pill,.box-list,.box-thread,.wf-list,.cal,#portal-list,.portal';
 const edKey = t => V.route + '|' + t, edNode = el => [...el.childNodes].find(n => n.nodeType === 3 && n.nodeValue.trim());
 const edTextOk = el => !el.closest(ED_SKIP) && !(/^(project|dashboard|call)$/.test(V.route) && el.tagName === 'H1') && !/^(pg|dash)\./.test(el.dataset.act || '');
 function applyTexts(root) {
