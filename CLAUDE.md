@@ -1569,6 +1569,12 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.32.0
+
+- **A sale stays on the board it was made on.** When a pipeline hands its clients to another (`wonTo`, or by hand with `pipeTo`), `p.kept[pipelineId]` holds the stage they closed in. `keptStage(p, id)` answers it for the board, its counts and totals, the leads table and Reports; `p.pipe` and `p.stage` are still where they are now, so money counts once. Closed before this version: `keptStage` reads it from the history. A lead lost later leaves the closed column.
+- **`moveTo(p, stageId, opt)` is how anything moves somebody by hand**, also to another pipeline's stage. `stageMove` (board and lead page) adds the message and Undo. Picking another closed stage of the old board only corrects the sale; an earlier stage brings them back.
+- **The stage is a menu on the lead page** (`stagePick`), beside the name and as "Stage" in the details.
+
 ## 3.31.0
 
 - **An alert about a lead names its form**: `formLabel(form)` (what was typed in `form.alertAs`, or the form's name without brackets) goes along on `lead.created` as `form` and on `lead.again` as `label`. `leadWords` puts "lead" after it once. Leads from anywhere else keep "New lead", with where they came from in the body.
