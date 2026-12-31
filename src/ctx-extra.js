@@ -1249,13 +1249,13 @@ function mcpCall(a) {
   if (name === 'pipeline_summary') {
     const live = S.projects.filter(p => p.status === 'active');
     return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
-      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }; }),
+      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); const on = s.only ? live.filter(p => keptStage(p, s.only) === s.id) : []; return Object.assign({ stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }, s.only ? { pipeline: ((S.settings.pipelines || []).find(x => x.id === s.only) || {}).name || '' } : {}, on.length ? { closed_here_now_in_another_pipeline: on.length, their_value: on.reduce((n, p) => n + projMoney(p).count, 0) } : {}); }),
       owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
   }
   if (name === 'search_projects') {
     const qy = str(d.query, 120).toLowerCase(), st = d.stage ? mcpStage(d.stage) : null, n = Math.min(100, Math.max(1, Number(d.limit) || 25)); if (d.stage && !st) return fail('No stage called "' + str(d.stage, 60) + '". Stages: ' + stagesOn().map(s => s.name).join(', '));
-    const hits = S.projects.filter(p => { if (st && p.stage !== st.id) return false; if (!qy) return true; const c = contactOf(p); return [p.name, c.name, c.partnerName, c.email, p.venue, p.source].some(v => String(v || '').toLowerCase().includes(qy)); });
+    const hits = S.projects.filter(p => { if (st && p.stage !== st.id && keptStage(p, st.only) !== st.id) return false; if (!qy) return true; const c = contactOf(p); return [p.name, c.name, c.partnerName, c.email, p.venue, p.source].some(v => String(v || '').toLowerCase().includes(qy)); });
     return { total: hits.length, projects: hits.sort((x, y) => String(y.created).localeCompare(String(x.created))).slice(0, n).map(mcpRow) };
   }
   if (name === 'get_project') {

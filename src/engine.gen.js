@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.31.0";
+export const VERSION = "3.32.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -659,6 +659,38 @@ function pipeStageFor(p, id) {
   const alt = want && want !== 'lead' ? mine.find(s => s.kind === want) || mine.find(s => s.kind !== 'lead') : null;
   return alt ? alt.id : p.stage;
 }
+/* A sale stays on the board it was made on. When somebody closes in one pipeline and is handed to the next, `p.kept[pipeline]` holds the stage they
+   closed in, so that board goes on showing them there while p.pipe and p.stage follow where they are now. It is one record: money counts once. */
+const isSale = st => (st.role ? st.role === 'won' : st.kind === 'booked' && st.id !== 'editing');
+function keptStage(p, plId) {
+  if (!p || !plId || p.pipe === plId || p.status !== 'active' || !(p.pipes || []).includes(plId)) return '';
+  const pl = (S.settings.pipelines || []).find(x => x.id === plId); if (!pl) return '';
+  const own = stagesOn().filter(s => (s.only ? s.only === pl.id : !(pl.stages || []).length || pl.stages.includes(s.id)) && s.kind !== 'lead' && s.role !== 'none'); if (!own.length) return '';
+  let id = (p.kept || {})[plId];
+  if (id === undefined) {   // closed before this was written down (3.32.0): the history says which stage it was
+    const a = p.activity || [];
+    for (let i = 0; i < a.length - 1 && !id; i++) if (a[i].type === 'stage' && /^Moved to the .+ pipeline$/.test(a[i].text)) { const m = /^Moved to (.+?)( automatically)?$/.exec(a[i + 1].text || ''), hit = m && own.find(s => s.name === m[1]), nx = (S.settings.pipelines || []).find(x => x.id === pl.wonTo); if (hit) id = hit.id; else if (m && nx && a[i].text === `Moved to the ${nx.name} pipeline` && i && / automatically$/.test(a[i - 1].text || '')) id = '-'; }   // handed over from a stage since renamed or removed
+  }
+  if (!id) return ''; if (own.some(s => s.id === id)) return id;
+  return (own.find(isSale) || own[0]).id;   // that stage was removed: the first closed stage there is
+}
+const keptAll = p => (p.pipes || []).map(id => ({ pipe: (S.settings.pipelines || []).find(x => x.id === id), stage: keptStage(p, id) })).filter(x => x.pipe && x.stage);
+/* Put somebody in any stage of any pipeline. A closed stage of a board they already closed on only corrects which sale it was: they stay where they are now.
+   An earlier stage of that board brings them back to it. */
+function moveTo(p, id, opt = {}) {
+  const st = stage(id), pls = S.settings.pipelines || [], to = st.only || (opt.pipe !== undefined ? opt.pipe : p.pipe) || '', cur = pls.some(x => x.id === p.pipe) ? p.pipe : '';
+  if (to !== cur) {
+    if (to && keptStage(p, to) && st.kind !== 'lead' && st.role !== 'none') { if (keptStage(p, to) === id) return 'same'; p.kept = Object.assign({}, p.kept, { [to]: id }); log(p, 'stage', `Sale changed to ${st.name}`, opt.ts); return 'kept'; }
+    pipeTo(p, to);
+  }
+  setStage(p, id, opt); return '';
+}
+// Change which pipeline somebody is in, remembering the one they leave.
+function pipeTo(p, to) {
+  reachNote(p, p.stage, p.stageAt);
+  if (p.pipe && p.pipe !== to) { if (!(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); p.kept = Object.assign({}, p.kept, { [p.pipe]: p.status === 'active' && isSale(stage(p.stage)) ? p.stage : '' }); }
+  if (to) { p.pipe = to; if (p.kept && to in p.kept) { p.kept = Object.assign({}, p.kept); delete p.kept[to]; } } else delete p.pipe;
+}
 function setStage(p, id, opt = {}) {
   if (opt.auto && !opt.step && (S.settings.pipelines || []).some(x => x.id === p.pipe && x.auto === false)) return;   // this pipeline is moved by hand only
   id = pipeStageFor(p, id);
@@ -671,7 +703,7 @@ function setStage(p, id, opt = {}) {
   if (!opt.silent) { emit('stage.changed', p, { stage: id, stage_name: st.name }); trigger('stage_entered', p, { stageId: id, from }); }
   // A pipeline can hand its new clients to another pipeline (a sales pipeline to a delivery one): they land in its first stage.
   const plw = !opt.noHop && st.kind !== 'lead' && st.role !== 'none' ? (S.settings.pipelines || []).find(x => x.id === p.pipe && x.wonTo && x.wonTo !== x.id) : null, to = plw ? (S.settings.pipelines || []).find(x => x.id === plw.wonTo) : null;
-  if (to) { const own2 = stagesOn().filter(s2 => s2.only === to.id), first = (own2.length ? own2 : stagesOn().filter(s2 => !s2.only && (!to.stages || !to.stages.length || to.stages.includes(s2.id))))[0]; if (first) { if (!(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); p.pipe = to.id; log(p, 'stage', `Moved to the ${to.name} pipeline`, opt.ts); setStage(p, first.id, { auto: true, step: true, noHop: true, ts: opt.ts, silent: opt.silent }); } }
+  if (to) { const own2 = stagesOn().filter(s2 => s2.only === to.id), first = (own2.length ? own2 : stagesOn().filter(s2 => !s2.only && (!to.stages || !to.stages.length || to.stages.includes(s2.id))))[0]; if (first) { if (!(p.pipes || []).includes(p.pipe)) p.pipes = (p.pipes || []).concat(p.pipe); p.kept = Object.assign({}, p.kept, { [p.pipe]: st.id }); delete p.kept[to.id]; p.pipe = to.id; log(p, 'stage', `Moved to the ${to.name} pipeline`, opt.ts); setStage(p, first.id, { auto: true, step: true, noHop: true, ts: opt.ts, silent: opt.silent }); } }
 }
 /* The pipeline tells us how a call went: moving someone to "No-show or canceled" marks their call as missed, and
    moving them on from "Call booked" to a later stage means the call happened. */
@@ -4423,13 +4455,13 @@ function mcpCall(a) {
   if (name === 'pipeline_summary') {
     const live = S.projects.filter(p => p.status === 'active');
     return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
-      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); return { stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }; }),
+      stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); const on = s.only ? live.filter(p => keptStage(p, s.only) === s.id) : []; return Object.assign({ stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }, s.only ? { pipeline: ((S.settings.pipelines || []).find(x => x.id === s.only) || {}).name || '' } : {}, on.length ? { closed_here_now_in_another_pipeline: on.length, their_value: on.reduce((n, p) => n + projMoney(p).count, 0) } : {}); }),
       owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
   }
   if (name === 'search_projects') {
     const qy = str(d.query, 120).toLowerCase(), st = d.stage ? mcpStage(d.stage) : null, n = Math.min(100, Math.max(1, Number(d.limit) || 25)); if (d.stage && !st) return fail('No stage called "' + str(d.stage, 60) + '". Stages: ' + stagesOn().map(s => s.name).join(', '));
-    const hits = S.projects.filter(p => { if (st && p.stage !== st.id) return false; if (!qy) return true; const c = contactOf(p); return [p.name, c.name, c.partnerName, c.email, p.venue, p.source].some(v => String(v || '').toLowerCase().includes(qy)); });
+    const hits = S.projects.filter(p => { if (st && p.stage !== st.id && keptStage(p, st.only) !== st.id) return false; if (!qy) return true; const c = contactOf(p); return [p.name, c.name, c.partnerName, c.email, p.venue, p.source].some(v => String(v || '').toLowerCase().includes(qy)); });
     return { total: hits.length, projects: hits.sort((x, y) => String(y.created).localeCompare(String(x.created))).slice(0, n).map(mcpRow) };
   }
   if (name === 'get_project') {
