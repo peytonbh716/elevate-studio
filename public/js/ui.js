@@ -402,7 +402,7 @@ function commit() { tick(); save(); render(); }
 document.addEventListener('click', e => {
   if (e.target.id === 'modal-ask') return LEAVE_W.down === e.target ? ACT['modal.keep']() : undefined;
   if (e.target.id === 'modal-root') { if (LEAVE_W.down === e.target && (!LEAVE_W.up || LEAVE_W.up === e.target)) modalLeave(); return; }
-  const el = e.target.closest('[data-act]'); if (!el) { $('#search-pop')?.classList.add('hide'); return; }
+  const el = e.target.closest('[data-act]'); if (!el) { if (!e.target.closest('.search')) $('#search-pop')?.classList.add('hide'); return; }
   if ((el.tagName === 'A' && !el.hasAttribute('data-out')) || e.target.closest('a[href^="#"]')) e.preventDefault();   // a button inside a linked card must not also follow the link
   const inner = e.target.closest('input,select,textarea,label,a[target]'); if (inner && inner !== el && el.contains(inner)) return;
   const fn = ACT[el.dataset.act]; if (fn) undoable(el.dataset.act, el, () => busyWhile(el, fn(el.dataset, el, e)));
@@ -418,6 +418,8 @@ function searchNow() {
   if (document.activeElement === box) pop.classList.remove('hide');
 }
 document.addEventListener('input', e => { if (e.target.id !== 'search') return; clearTimeout(FIND_T); FIND_T = setTimeout(searchNow, 110); });
+// Something was picked from the list: it has done its job, so it closes and the box is empty for the next search.
+document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('#search-pop [data-act]'))) return; clearTimeout(FIND_T); FIND_T = 0; const box = $('#search'), pop = $('#search-pop'); if (box) { box.value = ''; if (document.activeElement === box) box.blur(); } if (pop) pop.classList.add('hide'); });
 document.addEventListener('keydown', e => { if (FIND_T && e.target.id === 'search' && ['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) searchNow(); });
 /* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
    a few things to try, so people can see what it does without being told. Ctrl K (Cmd K on a Mac) or / opens it from anywhere. */

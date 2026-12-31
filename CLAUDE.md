@@ -1570,6 +1570,10 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.36.1
+
+- Picking anything in the search list closes it and empties the box (the click listener beside `searchNow` in `ui.js`).
+
 ## 3.36.0
 
 - **Speed.** `proj` and `contact` use an index (`byId`). `stageHere` must stay cheap: it runs for every lead on the board, so it only calls `keptStage` for somebody with `p.pipes`. Search waits 110 ms after the last letter (`searchNow`), reads leads from `hayNow`, and reads the settings pages in the background (`findWarm`). Never add a per-lead call that loops over all leads.
