@@ -54,7 +54,7 @@ CHG['au.kind'] = v => { V.logKind = v; V.logN = 100; render(); }; ACT['au.more']
 /* ---------- first replies ---------- */
 CHG['au.replyOn'] = on => { S.settings.replies = Object.assign({}, S.settings.replies, { on: !!on }); toast(on ? (autoLevel() === 'all' ? 'On. Each new lead gets a reply by itself.' : 'On. Each reply waits for your OK.') : 'Off'); commit(); };
 ACT['au.reply'] = () => {
-  const r = replyCfg(), c = auConfig(), who = c.aiProvider === 'anthropic' ? 'Claude' : 'ChatGPT', n = styleSamples(6).length, twice = S.workflows.find(w => w.active && w.trigger.type === 'lead_created' && w.steps[0] && w.steps[0].type === 'email');
+  const r = replyCfg(), c = auConfig(), who = ({ anthropic: 'Claude', xai: 'Grok', gemini: 'Gemini', openrouter: 'your AI' })[c.aiProvider] || 'ChatGPT', n = styleSamples(6).length, twice = S.workflows.find(w => w.active && w.trigger.type === 'lead_created' && w.steps[0] && w.steps[0].type === 'email');
   openModal('First reply to a new lead', `<form data-form="au.reply" class="stack"><p class="small muted">Elevate fills in their name, what they asked about and whether the date is free. It answers price questions from your packages and other questions from your list below. It opens and signs off the way you do in emails you wrote.</p>
     ${fld('Subject', 'subject', r.subject || REPLY_SUBJECT, { id: 'au-sub', req: 1 })}${rich('Your wording', 'body', r.body || REPLY_BODY, { id: 'au-body', h: 220, req: 1 })}
     <p class="small muted">{{lead.about}}, {{lead.answers}} and {{date.check}} fill in by themselves, and leave no gap when there is nothing to say.</p>

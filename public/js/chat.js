@@ -22,7 +22,7 @@ function chAll(ig) {
     g.name = p ? coupleName(c) : ig ? w.name || last.igName || (user ? '@' + user : 'Someone on Instagram') : teamNum(num) || num || 'Unknown number'; if (ig) { g.sub = last.igSub; g.st = igState(g.sub); } return g;
   }).sort((a, b) => (b.w.pin && ig ? 1 : 0) - (a.w.pin && ig ? 1 : 0) || b.last.ts.localeCompare(a.last.ts));
 }
-const chSaid = t => { const b = String(t.body || '').replace(/\s+/g, ' ').trim(), ty = String(((t.medias || [])[0] || t.media || {}).type || ''), h = !ty ? '' : /^image/.test(ty) ? 'a photo' : /^audio/.test(ty) ? 'a voice message' : 'a video', me = t.dir === 'out'; return b ? (me ? 'You: ' : '') + b.slice(0, 90) : h ? (me ? 'You sent ' : 'Sent ') + h : t.kind === 'mention' ? 'Mentioned you in their story' : t.kind === 'share' ? (me ? 'You sent a post' : 'Sent a post') : t.kind === 'story' ? 'Replied to a story' : 'Message'; };
+const chSaid = t => (t.status === 'draft' ? 'Waiting for your OK: ' + String(t.body || '') : chSaid0(t)), chSaid0 = t => { const b = String(t.body || '').replace(/\s+/g, ' ').trim(), ty = String(((t.medias || [])[0] || t.media || {}).type || ''), h = !ty ? '' : /^image/.test(ty) ? 'a photo' : /^audio/.test(ty) ? 'a voice message' : 'a video', me = t.dir === 'out'; return b ? (me ? 'You: ' : '') + b.slice(0, 90) : h ? (me ? 'You sent ' : 'Sent ') + h : t.kind === 'mention' ? 'Mentioned you in their story' : t.kind === 'share' ? (me ? 'You sent a post' : 'Sent a post') : t.kind === 'story' ? 'Replied to a story' : 'Message'; };
 function chPick(rows, ig) {
   const q = CH.q.trim().toLowerCase().replace(/^@/, ''); return rows.filter(g => (!ig || CH.f === 'all' || (CH.f === 'unread' ? g.unread || g.k === chKeyNow() && CH.held === g.k : g.st.stage === CH.f)) && (ig || CH.f !== 'unread' || g.unread) && (!q || [g.name, g.user, g.last.from, g.last.to].join(' ').toLowerCase().includes(q) || g.l.some(t => String(t.body || '').toLowerCase().includes(q))));
 }
@@ -75,6 +75,7 @@ function chInfo(g) {
     <div class="ch-is"><span>Mark as</span><div class="ch-marks">${igCols().filter(c => !c.off || c.id === g.st.stage).map(c => `<button type="button" class="${c.id === g.st.stage ? 'on' : ''}" aria-pressed="${c.id === g.st.stage}" data-act="ch.mark" data-sub="${esc(g.sub)}" data-v="${esc(c.id)}"><i style="background:${igDot(c.id)}"></i>${esc(c.name)}</button>`).join('')}<button type="button" class="add" data-act="ig.col" data-id="">+ New</button></div></div>
     <div class="ch-is"><label><span>Follow up on</span><input type="date" id="ig-follow" data-chg="ig.follow" data-sub="${esc(g.sub)}" value="${esc(g.st.follow)}"></label></div>
     <div class="ch-is"><span>${g.p ? 'Client' : 'Not in your pipeline yet'}</span>${g.p ? `<button type="button" class="ch-pill" data-act="go" data-to="project-${g.p.id}">Open ${esc(coupleName(g.c))}</button>` : `<button type="button" class="ch-pill pri" data-act="dm.lead" data-sub="${esc(g.sub)}">Move to pipeline</button><button type="button" class="ch-pill" data-act="dm.link" data-sub="${esc(g.sub)}">Link to a client</button>`}</div>
+    ${igAiCfg().on || igAiCfg().app ? `<div class="ch-is"><label class="check"><input type="checkbox" data-chg="igai.one" data-sub="${esc(g.sub)}" id="igai-one" ${w.noAi ? '' : 'checked'}><span>Your AI may answer this person</span></label></div>` : ''}
     <div class="ch-is"><button type="button" class="ch-del" data-act="ch.del" data-k="${esc(g.k)}">Delete chat</button></div></aside>`;
 }
 
@@ -98,7 +99,7 @@ VIEWS.texts = () => {
 const igBoardView = VIEWS.instagram;
 VIEWS.instagram = () => {
   const subs = igSubs(); if (!igOn() && !subs.length) return igBoardView(); const board = V.igTab === 'board', n = chAll(true).filter(g => g.unread).length, tab = (v, l, x) => `<button type="button" role="tab" aria-selected="${board === (v === 'board')}" class="${board === (v === 'board') ? 'on' : ''}" data-act="ig.tab" data-v="${v}">${l}${x ? `<span class="count">${x}</span>` : ''}</button>`;
-  return `<div class="ch-top"><h1>Instagram</h1><div class="seg ch-seg" role="tablist" aria-label="Instagram">${tab('dms', 'DMs', n)}${tab('board', 'Pipeline')}</div><span class="grow"></span>${dmNote()}</div>${board ? igBoardView(true) : chScreen(true)}`;
+  return `<div class="ch-top"><h1>Instagram</h1><div class="seg ch-seg" role="tablist" aria-label="Instagram">${tab('dms', 'DMs', n)}${tab('board', 'Pipeline')}</div><span class="grow"></span>${dmNote()}${igaiBtn()}</div>${board ? igBoardView(true) : chScreen(true)}`;
 };
 ACT['ig.tab'] = d => { V.igTab = d.v; chPopOff(); render(); };
 ACT['ig.open'] = d => { V.igTab = 'dms'; CH.f = 'all'; CH.q = ''; ACT['ch.open']({ k: 'ig:' + d.sub }); };

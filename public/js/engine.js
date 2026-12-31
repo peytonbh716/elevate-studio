@@ -1543,6 +1543,12 @@ const phoneE164 = v => { const d = String(v || '').replace(/[^\d+]/g, ''); if (/
 const phoneWho = v => { const k = phoneKey(v); return k.length < 10 ? [] : S.contacts.filter(c => phoneKey(c.phone) === k || (c.partnerPhone && phoneKey(c.partnerPhone) === k)); };
 /* The assistant that answers texts. Off until the owner turns it on. "ask" writes a draft and waits; "send" answers by itself. */
 function textAiCfg() { const t = S.settings.textAi || {}, hr = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : ''); return { on: !!t.on, mode: t.mode === 'send' ? 'send' : 'ask', name: String(t.name || '').trim().slice(0, 40) || 'the assistant', tone: String(t.tone || '').slice(0, 300), rules: String(t.rules || '').slice(0, 1500), from: hr(t.from), to: hr(t.to), pause: [1, 4, 12, 24, 72].includes(Number(t.pause)) ? Number(t.pause) : 4 }; }
+/* The same for Instagram messages. It only ever answers: a chat has to have a message from that person in the last day (igOpen), and nothing
+   here can write to someone who never wrote first. app: the owner lets a connected assistant send without an OK. who "new": only chats that began after it was switched on. */
+function igAiCfg() { const t = S.settings.igAi || {}, hr = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : ''); return { on: !!t.on, mode: t.mode === 'send' ? 'send' : 'ask', who: t.who === 'new' ? 'new' : 'all', since: String(t.since || ''), name: String(t.name || '').trim().slice(0, 40) || 'the assistant', tone: String(t.tone || '').slice(0, 300), about: String(t.about || '').slice(0, 1500), rules: String(t.rules || '').slice(0, 1500), book: String(t.book || ''), prices: !!t.prices, tell: t.tell !== false, app: !!t.app, from: hr(t.from), to: hr(t.to), pause: [1, 4, 12, 24, 72].includes(Number(t.pause)) ? Number(t.pause) : 12 }; }
+const IG_DAY = 864e5, igThread = sub => igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub)), igLastIn = sub => igThread(sub).filter(t => t.dir === 'in').slice(-1)[0] || null;
+// Whether an automatic answer is still allowed: they wrote, and it was less than a day ago (a little early, so it is never sent at the last second).
+const igOpen = sub => { const t = igLastIn(sub); return !!t && Date.now() - Date.parse(t.ts) < IG_DAY - 6e5; };
 function sendText(p, body, opt = {}) {
   const c = contactOf(p), to = phoneE164(opt.to || c.phone), text = String(body || '').trim().slice(0, 1200), media = opt.media && /^https?:\/\//.test(opt.media.url || '') ? { url: String(opt.media.url).slice(0, 600), type: String(opt.media.type || '').slice(0, 60), name: String(opt.media.name || '').slice(0, 120) } : null; if (!text && !media) return null;
   const wa = !!opt.wa, why = !to ? 'No mobile number for this client.' : c.noText && !wa ? 'This client replied STOP, so texts to them are off.' : '';
@@ -1572,7 +1578,7 @@ const igPerson = sub => (S.igPeople || []).find(x => x.id === sub) || null;
 function igPersonOf(sub) { S.igPeople = S.igPeople || []; let x = igPerson(sub); if (!x) { const t = (S.texts || []).find(y => y.ch === 'ig' && y.igSub === sub); x = { id: sub, projectId: t ? t.projectId || '' : '' }; S.igPeople.push(x); } return x; }
 const igSort = l => l.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
 function igState(sub) {
-  const ts = igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub)); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
+  const ts = igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub && t.status !== 'draft')); let best = null; ts.forEach(t => { if (t.igAt && (!best || t.igAt >= best.igAt)) best = t; });
   const last = ts[ts.length - 1] || null, linked = ts.some(t => t.projectId && proj(t.projectId)), set = best && igHas(best.igStage);
   return { stage: set ? best.igStage : linked ? 'moved' : ts.some(t => t.dir === 'out') ? 'talk' : 'new', follow: set ? best.igFollow || '' : '', last, linked, set: !!set, n: ts.length };
 }
@@ -1584,12 +1590,14 @@ const igCarry = (t, st, stage) => { if (st.set || stage) { t.igStage = stage || 
 /* opt.media { url, type } sends a photo, voice message or video; opt.re is the message being answered; opt.heart sends Instagram's own heart. */
 function sendDm(sub, body, opt = {}) {
   const text = String(body || '').trim().slice(0, 1000), id = String(sub || '').trim(), md = opt.media && /^https?:\/\//.test(String(opt.media.url || '')) ? { url: opt.media.url, type: opt.media.type || '' } : null; if ((!text && !md) || !id) return null;
+  if (!opt.draft) S.texts = (S.texts || []).filter(t => !(t.ch === 'ig' && t.igSub === id && t.ai && t.status === 'draft'));   // an answer that was waiting is out of date once something else is sent
   const all = igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === id)), last = all.slice(-1)[0], p = last ? proj(last.projectId) : null, who = igPerson(id) || {}, inn = all.filter(t => t.dir === 'in').slice(-1)[0];
   const t = { id: uid('x'), ch: 'ig', projectId: p ? p.id : '', igSub: id, igName: (last && last.igName) || who.name || '', igUser: (last && last.igUser) || who.user || '', dir: 'out', body: md ? '' : text, ts: opt.ts || nowISO(), auto: !!opt.auto, status: 'sending', error: '' };
   if (md) t.medias = [md]; if (opt.heart) t.heart = true; if (opt.re) t.re = String(opt.re);
-  if (!opt.auto && inn && Date.now() - Date.parse(inn.ts) > 864e5) t.late = true;   // a person answering after a day: Instagram has its own rule for that
+  if (opt.ai) { t.ai = true; t.aiName = opt.aiName || ''; if (!inn || !igOpen(id)) return null; } if (opt.by) t.by = opt.by; if (opt.draft) { t.status = 'draft'; (S.texts = S.texts || []).push(t); return t; }   // an assistant only ever answers
+  if (!opt.auto && !opt.ai && inn && Date.now() - Date.parse(inn.ts) > 864e5) t.late = true;   // a person answering after a day: Instagram has its own rule for that
   { const st = igState(id); igCarry(t, st, st.set && st.stage === 'new' ? 'talk' : ''); }
-  (S.texts = S.texts || []).push(t); if (p) log(p, 'text', 'Instagram message sent'); if (md && text) sendDm(id, text, Object.assign({}, opt, { media: null, re: '', ts: new Date(Date.parse(t.ts) + 5).toISOString() })); return t;
+  (S.texts = S.texts || []).push(t); if (p) log(p, 'text', opt.ai ? 'The assistant answered an Instagram message' : 'Instagram message sent'); if (md && text) sendDm(id, text, Object.assign({}, opt, { media: null, re: '', ts: new Date(Date.parse(t.ts) + 5).toISOString() })); return t;
 }
 function linkDm(sub, pid) { const p = proj(pid); if (!p) return false; const c = contactOf(p); if (c) c.igSub = sub; (S.texts || []).forEach(t => { if (t.ch === 'ig' && t.igSub === sub) t.projectId = p.id; }); igPersonOf(sub).projectId = p.id; setIgStage(sub, 'moved', ''); return true; }
 /* ---------- away replies: a different first reply when the studio cannot answer ---------- */
