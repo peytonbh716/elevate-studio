@@ -1570,6 +1570,10 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.37.1
+
+- Meta ads steps (`#meta-how` in hosted.js): app, employee, app access, ad account, Facebook pages, token, account ID, in that order.
+
 ## 3.37.0
 
 - **Files on emails.** `attRow(key, pid)` (hosted.js) is the one attach row; `message.files`, `emailTpl.files` and a workflow email step's `files` hold `{ id, name, size }` of rows in the `files` table. The server reads them in `mailFiles` (worker.js) and only takes files of that lead or of `guides`. Past 12 MB together, and always with Outlook, they go as `/api/public/mailfile/` links that need the email's own key (`message.fk`).
