@@ -273,7 +273,8 @@ ACT['contract.export'] = d => {
 };
 
 /* invoices */
-ACT['invoice.new'] = d => { const p = proj(d.id), pk = pkg(p.packageId); const inv = newInvoice(p, { title: pk ? pk.name : 'Services', items: pk ? [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: pk.price }] : [{ desc: 'Services', qty: 1, price: 0 }] }); save(); ACT['invoice.open']({ id: inv.id }); render(); };
+ACT['invoice.new'] = d => { const p = proj(d.id), pk = pkg(p.packageId), idle = S.invoices.find(i => i.projectId === p.id && i.status === 'draft' && !i.held && !i.notes && !(invTotals(i).total > 0)); if (idle) return ACT['invoice.open']({ id: idle.id });   // one that was opened and left empty is used again
+  const inv = newInvoice(p, { title: pk ? pk.name : 'Services', items: pk ? [{ desc: pk.name, inc: pkgLines(pk), qty: 1, price: pk.price }] : [{ desc: 'Services', qty: 1, price: 0 }] }); save(); ACT['invoice.open']({ id: inv.id }); render(); };
 // Under a line of an invoice: billed as usual, left out of the studio's own numbers. Only the studio sees it.
 const cutTick = (it, i, dead) => (it.planAdj && !(it.price > 0) ? '' : `<label class="check it-nc" title="Your client still pays it and sees it on the invoice. Only your own numbers leave it out."><input type="checkbox" name="nocount[]" value="${i}" id="it-c${i}" ${it.noCount ? 'checked' : ''} ${dead ? 'disabled' : ''}><span>Don't count in my numbers</span></label>`);
 const cutSay = inv => { const c = invCut(inv); return c ? `<div class="row between small muted" id="inv-cut" style="margin-top:8px"><span>In your numbers, only you see this</span><span class="num">${money(r2(invTotals(inv).total - c))}</span></div>` : ''; };

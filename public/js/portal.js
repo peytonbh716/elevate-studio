@@ -605,10 +605,16 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.34.0', [
+    ['Your stages run across the top again', 'One slim line shows every stage, where they are now, and the day they got there. Press a stage to move them.'],
+    ['What to do next knows what is going on', 'A call coming up says Prepare for this call and opens one screen with their details, date, venue, answers, last messages and a box for notes. Replies, contracts, no-shows and late payments get their own button too.'],
+    ['Send from Documents and payments', 'Contract, Invoice and Payment link buttons sit right on the card.'],
+    ['More fits on the lead page', 'The boxes are smaller, and one button at the top right switches between the one-page and tabs views.']
+  ]],
   ['3.33.0', [
     ['A new lead page', 'Everything about someone is on one screen: tasks, the sale, documents and contact on the left, and every email, text, call and note in one timeline on the right. Write from the same place.'],
     ['Send anything from one button', 'Press Send for a contract, invoice, payment link, proposal, form or their client portal.'],
-    ['Prefer the tabs?', 'Press Tabs at the top right of any lead. It is simpler now too, and your choice is kept.'],
+    ['Prefer the tabs?', 'Press Switch to tabs view at the top right of any lead. It is simpler now too, and your choice is kept.'],
     ['Reopened sales stop counting', 'Move a closed client back to an earlier stage and your numbers no longer count the sale.']
   ]],
   ['3.32.0', [
