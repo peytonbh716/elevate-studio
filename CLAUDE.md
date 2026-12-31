@@ -1570,13 +1570,21 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.34.0
+
+- **The stages run across the top of the lead page** (`stageLine` in `lead.js`), in both layouts. `stageSteps` leaves out side stages (no-show, cancelled, needs a new time) and Lost unless somebody is in one, and shows several closed stages as one step (`lead.close` asks which). Over 14 steps, only the ones near the current stage show their name. On a phone it is a bar with one "Move to" link. The day under a step comes from `p.stageAt` and the history.
+- **What to do next** (`nextBar`) is one bar under the stages. `nextStep` asks `nextNow` first: a call within a day, then late money and ended proposals, then countersign, how a call went, an unanswered message (`waitingReply`; automatic emails are not an answer), a later call, a missed call, a waiting contract or proposal, a call that just happened. The stage only decides when nothing is going on. The fourth item is a key; Dismiss remembers that, so the same thing stays away and a new one shows.
+- **Getting ready for a call** (`call.prep`): works without a booking. A stage counts as "call booked" by its role or its name (`callStage`).
+- `quickDocs` is Contract, Invoice and Payment link on the documents card. `invoice.new` opens an empty $0 draft again instead of making another.
+- The smaller boxes are scoped to `.lead-one` and `.lead-tabs`.
+
 ## 3.33.0
 
 - **The lead page has two layouts** and each person picks (`leadLook`, kept in `settings.meta.leadLook` by user id and on the device). `one` is `leadOne` in `public/js/lead.js`; `tabs` is the rest of `VIEWS.project` in `views-a.js`. `leadHead` is the top of both. Edit this page always shows the tabs, because that is what it edits.
 - **`leadFeed` builds the timeline** from messages, texts, appointments, notes, call recordings and `p.activity`. The history lines that only repeat an email or text are left out. Showing a message there marks it read. `V.tab` of `emails` or `texts` opens the writing box instead.
 - **Payment link** (`pay.link`): the client link of an open invoice, or a new one-payment invoice with no tax and `custom` set, so nothing rebuilds its amount.
 - **Reopened sales**: `setStage` clears `bookedAt` when somebody goes back to a lead stage (`p.unbooked` gives the date back if they close again the same day), and `leadCall` no longer counts them as won. Somebody who closed on another board still counts.
-- The numbered circles on the lead page are gone; the stage menu does that job. `nextStep` returns `true` third when there is nothing particular to do, and the page then says nothing.
+- `nextStep` returns `true` third when there is nothing particular to do, and the page then says nothing.
 
 ## 3.32.0
 

@@ -14,7 +14,9 @@ ACT['lead.look'] = d => {
   if (d.v === leadLook()) return; const m = S.settings.meta, me = (typeof meId === 'function' && meId()) || 'me'; m.leadLook = Object.assign({}, m.leadLook, { [me]: d.v }); try { localStorage.setItem(lkKey(), d.v); } catch (e) { /* kept in settings */ }
   V.tab = 'overview'; commit();
 };
-const lookSwitch = () => { const k = leadLook(); return `<div class="seg lead-look" role="group" aria-label="Layout of this page">${[['one', 'One page'], ['tabs', 'Tabs']].map(([v, l]) => `<button type="button" class="${k === v ? 'on' : ''}" aria-pressed="${k === v}" data-act="lead.look" data-v="${v}" id="look-${v}">${l}</button>`).join('')}</div>`; };
+const lookSwitch = () => { const to = leadLook() === 'one' ? 'tabs' : 'one'; return `<button type="button" class="btn sm lead-look" data-act="lead.look" data-v="${to}" id="look-${to}" title="Everything is on both. Your choice is kept."><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h11l-3-3M16 13H5l3 3"/></svg>${to === 'tabs' ? 'Switch to tabs view' : 'Switch to one-page view'}</button>`; };
+// The three things sent most, right where the documents and payments are.
+const quickDocs = p => { const b = (act, l, k) => `<button type="button" class="btn sm" data-act="${act}" data-id="${p.id}" data-quick="${k}">+ ${l}</button>`; return `<div class="quick-docs" role="group" aria-label="Send something">${b('contract.new', 'Contract', 'contract')}${b('invoice.new', 'Invoice', 'invoice')}${b('pay.link', 'Payment link', 'pay')}</div>`; };
 
 /* ---------- shared by both layouts ---------- */
 // Everything that can be sent to a client, in one menu. A press outside, or Escape, closes it.
@@ -141,10 +143,110 @@ function leadTimeline(p) {
   ${html || `<div class="card">${empty('Nothing here yet', 'Emails, texts, calls and notes show up here as they happen.')}</div>`}${l.length > show.length ? `<button type="button" class="btn block" data-act="lc.more" id="lc-older">Show older (${l.length - show.length})</button>` : ''}`;
 }
 
+/* ---------- the stages across the top ----------
+   One slim line in both layouts: what is behind is filled, where they are is marked, the rest is waiting. Press one to move them there. Side stages
+   (no-show, cancelled, needs a new time) and Lost only show while somebody is in one; the stage menu still has them all. Several closed stages are
+   one step, because a sale goes to one of them. */
+const SIDE_ROLES = ['lost', 'noshow', 'cancelled', 'resched', 'none'];
+function stageSteps(p) {
+  let on = stagesIn(pipeOf(p)); if (!on.some(x => x.id === p.stage)) on = stagesOn().filter(x => !x.only || x.id === p.stage);
+  on = on.filter(st => st.id === p.stage || !(st.side || SIDE_ROLES.includes(st.role)));
+  const won = on.filter(isSale), keep = won.length > 1 ? won.find(x => x.id === p.stage) || won[0] : null;
+  return on.filter(st => !keep || !isSale(st) || st === keep).map(st => ({ id: st.id, name: st.name, side: st.side || SIDE_ROLES.includes(st.role), many: st === keep && st.id !== p.stage }));
+}
+// The day they reached a stage, from the history. Somebody who was imported has no such days.
+function stepDay(p, name, now) { if (p.imp) return ''; if (now && p.stageAt) return dayOf(p.stageAt); const a = (p.activity || []).find(x => x.type === 'stage' && String(x.text || '').replace(/ automatically$/, '') === 'Moved to ' + name); return a ? dayOf(a.ts) : ''; }
+function stageLine(p) {
+  if (leadViewNow().cards.steps === false) return ''; const l = stageSteps(p), at = l.findIndex(x => x.id === p.stage); if (l.length < 2 || at < 0) return '';
+  const lost = p.status === 'lost', closed = kw('Booked', 'Closed'), nx = lost ? null : l[at + 1], act = x => (x.many ? `data-act="lead.close" data-id="${p.id}"` : `data-act="proj.step" data-id="${p.id}" data-v="${esc(x.id)}"`), name = x => (x.many ? closed : x.name);
+  return `<nav class="steps-x${lost ? ' lost' : ''}${l.length > 14 ? ' many' : ''}" id="stage-line" aria-label="Pipeline stages"><ol>${l.map((x, n) => { const day = n <= at ? stepDay(p, x.name, n === at) : ''; return `<li class="${n < at ? 'done' : n === at ? 'on' : ''}${n === at && x.side ? ' side' : ''}${Math.abs(n - at) <= 1 ? ' near' : ''}"><button type="button" ${n === at ? 'aria-current="step" tabindex="-1"' : act(x)} title="${esc(name(x))}${day ? ', ' + esc(fmtD(day)) : ''}${n === at ? '' : '. Press to move them here'}"><i aria-hidden="true"></i><span>${esc(name(x))}</span>${day ? `<small>${esc(fmtD(day, { month: 'short', day: 'numeric' }))}</small>` : ''}</button></li>`; }).join('')}</ol>
+    <div class="steps-say"><span>${l[at].side || lost ? esc(lost ? 'Lost' : l[at].name) : `Stage ${at + 1} of ${l.length}`}</span>${nx ? `<button type="button" class="linkbtn" ${act(nx)}>Move to ${esc(name(nx))} ›</button>` : ''}</div></nav>`;
+}
+ACT['proj.step'] = d => { const p = proj(d.id); if (!p || p.stage === d.v) return; confirmModal('Change stage', `Move ${projLabel(p)} to "${stage(d.v).name}"? Workflows set to start at that stage will start.`, 'proj.step2', { id: d.id, v: d.v }, 'Move'); };
+ACT['proj.step2'] = d => { closeModal(); CHG['proj.stage'](d.v, d); };
+
+/* ---------- what to do next ---------- */
+const clockNow = () => { const d = new Date(); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const minsTo = t => Math.round((new Date(t) - Date.now()) / 6e4);
+// Is it a call, a meeting in person, or a shoot? Only for the words on the button.
+function apptKind(a) { const t = (S.settings.sessionTypes || []).find(x => x.id === a.typeId) || {}, w = `${a.title || ''} ${a.location || ''}`; if (t.projType || /\b(session|shoot|boudoir|photos|filming)\b/i.test(a.title || '')) return 'session'; return /^https?:/i.test(a.location || '') || /\b(call|zoom|phone|video|facetime|teams)\b/i.test(w) || !a.location ? 'call' : 'meeting'; }
+const dayWordy = day => { const n = dayDiff(day, today()); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : (n > 1 && n < 7 ? 'on ' + fmtD(day, { weekday: 'long' }) : 'on ' + fmtD(day, { weekday: 'short', month: 'short', day: 'numeric' })); };
+const apptAt = a => `${dayWordy(a.start.slice(0, 10))} at ${hm12(hm(a.start.slice(11)))}`;
+const joinUrl = a => (/^https:\/\//i.test((a && a.location) || '') ? a.location : '');
+const callStage = p => { const st = stage(p.stage); return st.kind === 'lead' && (st.role === 'call' || p.stage === 'consult' || (st.custom && !SIDE_ROLES.includes(st.role) && /\b(call|consult\w*|meeting)\b.*\b(booked|scheduled|set)\b|\b(book|schedul)\w*\b.*\b(call|consult\w*|meeting)\b/i.test(st.name))); };
+// The last thing that passed between you, when it was theirs and nobody has answered. What Elevate sent by itself is not an answer.
+function waitingReply(p) {
+  let i = null, o = ''; const seen = (ts, inn, x) => { if (inn) { if (!i || ts > i.ts) i = Object.assign({ ts }, x); } else if (ts > o) o = ts; };
+  S.messages.forEach(m => { if (m.projectId !== p.id) return; if (m.dir === 'in') seen(m.ts, true, { id: m.id, tab: 'emails', what: m.subject || m.body }); else if (m.status === 'sent' && !m.auto) seen(m.ts, false); });
+  (S.texts || []).forEach(t => { if (t.projectId === p.id) { if (t.dir === 'in') seen(t.ts, true, { id: t.id, tab: 'texts', what: t.body }); else if (!t.auto) seen(t.ts, false); } });
+  (p.activity || []).forEach(a => { if (a.type === 'call' && /^Call: /.test(a.text || '') && a.ts > o) o = a.ts; });
+  return i && i.ts > o && dayDiff(today(), dayOf(i.ts)) <= 21 ? i : null;
+}
+function nextNow(p, soonOnly) {
+  if (p.status !== 'active') return null;
+  const c = contactOf(p), who = first(c.name) || 'They', now = clockNow(), td = today(), st = stage(p.stage), lead = st.kind === 'lead', old = ts => dayDiff(td, dayOf(ts || nowISO()));
+  const b = (label, act, id, more = '', main = true) => `<button type="button" class="btn${main ? ' primary' : ''}" data-act="${act}" data-id="${esc(id)}" ${more}>${label}</button>`, tab = (label, t, main = true) => b(label, 'tab', p.id, `data-tab="${t}"`, main);
+  const appts = S.appts.filter(a => a.projectId === p.id && a.start).sort((x, y) => x.start.localeCompare(y.start)), next = appts.find(a => a.status !== 'cancelled' && !a.outcome && (a.end || a.start) > now);
+  const prep = (a, main = true) => b(`Prepare for ${a ? `this ${apptKind(a)}` : 'the call'}`, 'call.prep', p.id, a ? `data-appt="${esc(a.id)}"` : '', main);
+  if (next) {
+    const m = minsTo(next.start), url = joinUrl(next), join = main => `<a class="btn${main ? ' primary' : ''}" href="${esc(url)}" target="_blank" rel="noopener">Join</a>`;
+    if (m <= 0) return [`${next.title} is on now.`, (url ? join(true) : '') + prep(next, !url), false, `now:${next.id}`];
+    if (m <= 60) return [`${next.title} starts in ${m} minute${m === 1 ? '' : 's'}.`, (url ? join(true) : '') + prep(next, !url), false, `hour:${next.id}`];
+    if (m <= 1440) return [`${next.title} is ${apptAt(next)}.`, prep(next), false, `day:${next.id}`];
+  }
+  if (soonOnly) return null;
+  { const x = S.contracts.find(y => y.projectId === p.id && y.status === 'signed'); if (x) return [`${who} signed "${x.title || 'the contract'}". It needs your signature.`, b('Countersign', 'contract.open', x.id), false, `sign:${x.id}`]; }
+  const past = appts.filter(a => a.status !== 'cancelled' && (a.end || a.start) <= now).pop();
+  if (past && !past.outcome && apptKind(past) !== 'session' && dayDiff(td, past.start.slice(0, 10)) <= 14) return [`${past.title} was ${apptAt(past)}. Did ${who === 'They' ? 'they' : who} show up?`, b('They showed', 'appt.outcome', past.id, 'data-v="showed"') + b('No-show', 'appt.outcome', past.id, 'data-v="noshow"', false), false, `out:${past.id}`];
+  { const r = waitingReply(p); if (r) { const w = String(r.what || '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return [`${who} wrote ${daysAgo(r.ts)} and is waiting for a reply${w ? `: "${w.length > 90 ? w.slice(0, 88).trim() + '…' : w}"` : '.'}`, tab('Reply', r.tab), false, `msg:${r.id}`]; } }
+  if (next) return [`${next.title} is ${apptAt(next)}.`, prep(next), false, `next:${next.id}`];
+  const lastAp = appts[appts.length - 1];
+  if (lead && lastAp && (lastAp.outcome === 'noshow' || lastAp.status === 'cancelled') && dayDiff(td, lastAp.start.slice(0, 10)) <= 30) return [lastAp.outcome === 'noshow' ? `${who} missed ${lastAp.title} ${dayWordy(lastAp.start.slice(0, 10))}.` : `${lastAp.title} was cancelled.`, b('Book a new time', 'sched.public', p.id, `data-pid="${p.id}"`) + tab('Write to them', wayTab(p), false), false, `miss:${lastAp.id}`];
+  const wait = (x, what, open) => { const n = old(x.sentAt || x.created), seen = x.viewedAt; return [`${what} sent ${n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'}. ${seen ? `${who} opened it ${daysAgo(seen)}, but has not ${what === 'Contract' ? 'signed' : 'answered'} yet.` : `${who} has not opened it yet.`}`, n >= 2 ? tab('Follow up', wayTab(p)) + b('Open it', open, x.id, '', false) : b('Open it', open, x.id), n < 1, `wait:${x.id}`]; };
+  { const x = S.contracts.filter(y => y.projectId === p.id && ['sent', 'viewed'].includes(y.status)).pop(); if (x) { if (docFailed(x)) return [`The email with "${x.title || 'the contract'}" did not go out.`, b('Fix it', 'contract.open', x.id), false, `fail:${x.id}`]; if (old(x.sentAt || x.created) <= 45) return wait(x, 'Contract', 'contract.open'); } }
+  if (p.stage !== 'proposal') { const x = S.proposals.filter(y => y.projectId === p.id && ['sent', 'viewed'].includes(y.status)).pop(); if (x && old(x.sentAt || x.created) <= 45) return wait(x, 'Proposal', 'proposal.open'); }
+  if (lead && past && past.outcome === 'showed' && dayDiff(td, past.start.slice(0, 10)) <= 10) return [`You talked ${dayWordy(past.start.slice(0, 10))}. Send the next step while it is fresh.`, b('Create proposal', 'proposal.new', p.id) + b('Send a contract', 'contract.new', p.id, '', false), false, `talk:${past.id}`];
+  if (callStage(p) && !appts.length) return [`${who} is in ${st.name}, but there is no call on your Elevate calendar.`, prep(null) + b('Add the time', 'sched.public', p.id, `data-pid="${p.id}"`, false), false, `nocall:${p.stage}`];
+  if (lead && st.custom && !p.firstResponseAt && !p.imp && old(p.created) <= 14 && (!st.role || st.role === 'lead')) return [`${who} has not had a personal reply yet.`, tab('Write reply', wayTab(p)), false, `new:${p.id}`];
+  if (!lead && st.custom && st.kind === 'booked' && p.eventDate && S.settings.studio.kind !== 'other') { const n = dayDiff(p.eventDate, td); if (n >= 0 && n <= 60) return [`${n === 0 ? 'The event is today.' : n === 1 ? 'The event is tomorrow.' : `${n} days until the event.`} ${(p.timeline || []).length ? 'The timeline is started.' : 'There is no timeline yet.'}`, tab('Event day timeline', 'day'), false, `event:${n <= 7 ? 'week' : 'soon'}`]; }
+  return null;
+}
+function nextBar(p) {
+  if (leadViewNow().cards.next === false) return ''; const s = nextStep(p); if (s[2] || p.nextOff === s[0] || (s[3] && p.nextOff === s[3])) return '';
+  return `<section class="next-bar" id="lead-next" aria-label="What to do next"><div class="grow"><b>What to do next</b><p>${esc(s[0])}</p></div><div class="row">${s[1]}<button type="button" class="btn ghost" data-act="proj.nextOff" data-id="${p.id}" id="next-off">Dismiss</button></div></section>`;
+}
+
+/* ---------- getting ready for a call ----------
+   Everything worth knowing before you pick up, on one screen, and a box for what is said. Works without a booking too (a call set up elsewhere). */
+function prepAnswers(p, a) {
+  const out = [], put = (q, v) => { v = Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v).trim(); if (v && !out.some(x => x[1] === v && x[0] === q)) out.push([q, v]); };
+  if (a) { (a.answers || []).forEach(x => put(x.q, x.a)); if (a.notes) put('Message with the booking', a.notes); }
+  S.formSends.filter(x => x.projectId === p.id && x.submittedAt && x.answers).sort((x, y) => String(y.submittedAt).localeCompare(String(x.submittedAt))).slice(0, 2).forEach(fs => { const f = S.forms.find(x => x.id === fs.formId); if (f) (f.fields || []).forEach(fl => { if (!['heading', 'paragraph', 'divider', 'image', 'hidden', 'file', 'name', 'email', 'phone'].includes(fl.type) && !/^contact\.(name|email|phone)/.test(fl.map || '')) put(fl.label, fs.answers[fl.id]); }); });
+  if (p.notes) put('Notes', p.notes); return out;
+}
+ACT['call.prep'] = d => {
+  const p = proj(d.id); if (!p) return; const c = contactOf(p), a = S.appts.find(x => x.id === d.appt) || null, mm = projMoney(p), wed = S.settings.studio.kind !== 'other', tel = String(c.phone || '').replace(/[^+\d]/g, ''), url = joinUrl(a), kind = a ? apptKind(a) : 'call';
+  const row = (l, v) => (v ? `<div class="kv"><span>${l}</span><b>${v}</b></div>` : ''), pk = pkg(p.packageId), away = p.eventDate ? dayDiff(p.eventDate, today()) : 0, conf = conflictsFor(p);
+  const ans = prepAnswers(p, a), told = new Set(ans.map(x => x[1].toLowerCase()));   // the studio's own fields, without the ones that only repeat an answer or say which ad it was
+  const facts = row('Email', c.email && `<a class="reach" href="mailto:${esc(c.email)}">${esc(c.email)}</a>`) + row('Phone', c.phone && `<a class="reach" href="tel:${esc(tel)}">${esc(c.phone)}</a>`) + row(kw('Event date', 'Start date'), p.eventDate && `${esc(fmtD(p.eventDate, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}${away > 0 ? `<small class="muted">${away} days away</small>` : ''}`) + row(kw('Venue', 'Location'), p.venue && `<a class="reach" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.venue + (p.city ? ', ' + p.city : ''))}" target="_blank" rel="noopener" title="Open on a map">${esc(p.venue)}${p.city ? ', ' + esc(p.city) : ''}</a>`) + row(kw('Package', 'Offer'), pk && esc(pk.name)) + row('Budget', p.budget && esc(p.budget)) + row(mm.est ? 'Estimated value' : 'Billed', mm.total ? money(mm.total) : '') + row('Still owed', !mm.est && mm.balance > 0 ? money(mm.balance) : '') + row('Found you through', p.source && esc(p.source) + (p.referrer ? ` (${esc(p.referrer)})` : '')) + row('Stage', esc(stage(p.stage).name)) + czFields('project').map(f => (f.type === 'checkbox' || p[f.id] == null || p[f.id] === '' || told.has(String(p[f.id]).trim().toLowerCase()) || /\b(utm|traffic|campaign|ad ?set|fbclid|gclid|(ad|form|click|pixel) id)\b/i.test(f.label) || /^\d{11,}$/.test(String(p[f.id]).trim()) ? '' : row(esc(f.label), esc(f.type === 'date' ? fmtD(p[f.id]) : p[f.id])))).join('');
+  const lead = stage(p.stage).kind === 'lead', miss = !lead ? [] : [wed && !p.eventDate && 'the date', wed && !p.venue && 'the venue', wed && !p.budget && !pk && !mm.total && 'their budget', !c.phone && 'a phone number', !p.source && 'how they found you'].filter(Boolean), miss2 = miss.length > 1 ? miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] : miss[0];
+  const said = S.messages.filter(m => m.projectId === p.id && (m.dir === 'in' || (m.status === 'sent' && !m.auto))).map(m => ({ ts: m.ts, inn: m.dir === 'in', how: 'Email', t: [m.subject, m.dir === 'in' ? m.body : ''].filter(Boolean).join(': ') })).concat((S.texts || []).filter(t => t.projectId === p.id && t.body).map(t => ({ ts: t.ts, inn: t.dir === 'in', how: t.ch === 'ig' ? 'Instagram' : 'Text', t: t.body }))).sort((x, y) => String(y.ts).localeCompare(String(x.ts))).slice(0, 4);
+  const notes = (p.activity || []).filter(x => x.type === 'note' || x.type === 'meeting' || (x.type === 'call' && /^Call: /.test(x.text || ''))).slice(0, 4), cut = (t, n) => { t = String(t || '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).trim() + '…' : t; };
+  const when = a ? `${fmtD(a.start.slice(0, 10), { weekday: 'long', month: 'long', day: 'numeric' })} at ${hm12(hm(a.start.slice(11)))}` : '', m = a ? minsTo(a.start) : 0, theirs = a && zoneOk(a.tz) && studioTz() && a.tz !== studioTz() ? zSay(a.start, studioTz(), a.tz) : null, own = theirs && zSay(a.start, studioTz(), studioTz()), soon = a && m > 0 && m <= 1440 ? (m < 60 ? `in ${m} min` : `in ${Math.round(m / 60)} hour${Math.round(m / 60) === 1 ? '' : 's'}`) : '';
+  openModal(`${kind === 'call' ? 'Call' : kind === 'session' ? 'Session' : 'Meeting'} with ${coupleName(c) || projLabel(p)}`, `<div class="prep" id="prep">
+    <div class="prep-top"><div class="grow"><b>${a ? esc(a.title) : 'No time on your calendar yet'}</b><p>${a ? esc(when) : 'Add the time and Elevate can remind you both.'}${soon ? ` <span class="tag">${soon}</span>` : ''}${theirs && (theirs.time !== own.time || theirs.day !== own.day) ? `<br><span class="muted">For them it is ${esc(`${theirs.day === own.day ? '' : theirs.dow + ' '}${theirs.time} ${theirs.zone}`.trim())}</span>` : ''}${a && a.location && !url ? `<br><span class="muted">${esc(a.location)}</span>` : ''}</p></div><div class="row">${url ? `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">Join</a>` : ''}${tel ? `<a class="btn${url ? '' : ' primary'}" href="tel:${esc(tel)}">Call</a>` : ''}${a && HOSTED && Math.abs(m) < 120 ? `<button type="button" class="btn" data-act="calls.rec" data-appt="${esc(a.id)}" data-pid="${p.id}">Record</button>` : ''}${a ? `<button type="button" class="btn" data-act="appt.move" data-id="${esc(a.id)}">Move</button>` : `<button type="button" class="btn" data-act="sched.public" data-pid="${p.id}">Add the time</button>`}</div></div>
+    ${conf.length && lead ? `<div class="note warn"><b>Date already taken.</b><span>You have ${esc(conf.map(o => projLabel(o)).join(', '))} booked on ${esc(fmtD(p.eventDate))}.</span></div>` : ''}
+    ${miss.length ? `<div class="note" id="prep-ask"><b>Worth asking</b><span>You do not have ${esc(miss2)} yet.</span></div>` : ''}
+    <div class="prep-cols"><section><h3>The details</h3><div class="kvs">${facts}</div></section>
+    <section><h3>What they told you</h3>${ans.length ? `<dl>${ans.map(([q, v]) => `<dt>${esc(q)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<p class="muted">No form or booking answers yet.</p>'}</section></div>
+    ${said.length || notes.length ? `<div class="prep-cols">${said.length ? `<section><h3>Last messages</h3>${said.map(x => `<p class="prep-said"><b>${x.inn ? esc(first(c.name) || 'Them') : 'You'}</b> <span class="small muted">${x.how}, ${esc(daysAgo(x.ts))}</span><br>${esc(cut(x.t, 220))}</p>`).join('')}</section>` : ''}${notes.length ? `<section><h3>Your notes</h3>${notes.map(x => `<p class="prep-said"><span class="small muted">${esc(daysAgo(x.ts))}</span><br>${esc(cut(String(x.text).replace(/^Call: /, ''), 300))}</p>`).join('')}</section>` : ''}</div>` : ''}
+    <form data-form="proj.note" class="stack tight"><input type="hidden" name="id" value="${p.id}"><label class="field"><span>Notes from the ${kind}</span><textarea class="inp" name="text" id="prep-notes" rows="4" required placeholder="Type while you talk. It saves to their page."></textarea></label><div class="modal-foot"><button type="button" class="btn" data-act="modal.close">Close</button><button class="btn primary" value="call">Save notes</button></div></form></div>`, { wide: true, noFocus: true });
+};
+
 /* ---------- the left side ---------- */
 function leadTasks(p) {
-  const ts = S.tasks.filter(t => t.projectId === p.id && !t.hidden && !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')), td = today(), show = LC.allTasks ? ts : ts.slice(0, 5), st = nextStep(p), nx = leadViewNow().cards.next !== false && !st[2] && p.nextOff !== st[0] ? st : null;
-  return `<section class="card" id="lead-tasks"><div class="card-head"><h2>Tasks</h2></div>${nx ? `<div class="lead-next" id="lead-next"><p>${esc(nx[0])}</p><div class="row">${nx[1]}<button type="button" class="btn sm ghost" data-act="proj.nextOff" data-id="${p.id}">Dismiss</button></div></div>` : ''}
+  const ts = S.tasks.filter(t => t.projectId === p.id && !t.hidden && !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')), td = today(), show = LC.allTasks ? ts : ts.slice(0, 5);
+  return `<section class="card" id="lead-tasks"><div class="card-head"><h2>Tasks</h2></div>
     ${show.length ? `<div class="list lead-todo">${show.map(t => `<div class="item"><label class="check"><input type="checkbox" data-chg="task.toggle" data-id="${t.id}" aria-label="Done: ${esc(t.title)}"><span></span></label><button type="button" class="linkish grow task-title" data-act="task.edit" data-id="${t.id}">${esc(t.title)}</button>${t.due ? `<span class="small nowrap ${t.due < td ? 'due-late' : t.due === td ? 'due-now' : 'muted'}">${t.due === td ? 'Today' : t.due === addDays(td, -1) ? 'Yesterday' : t.due === addDays(td, 1) ? 'Tomorrow' : esc(fmtD(t.due))}</span>` : ''}</div>`).join('')}</div>` : ''}${ts.length > show.length ? `<button type="button" class="linkbtn" data-act="lc.tasks">${ts.length - show.length} more</button>` : ''}
     <form data-form="task.add" class="row nowrap task-quick"><input type="hidden" name="projectId" value="${p.id}"><input class="inp" name="title" id="lt-title" data-smartdue required placeholder="Add a task, like: call Friday" aria-label="Add a task" autocomplete="off"><button class="btn sm">Add</button>${sdBits}</form></section>`;
 }
@@ -164,8 +266,8 @@ function leadDocs(p) {
   S.proposals.filter(x => x.projectId === p.id).forEach(x => (x.status === 'draft' ? add(3, 'proposal', x, 'Draft', b('Send', 'proposal.open', x.id)) : x.status === 'accepted' ? add(7, 'proposal', x, 'Accepted', b('Open', 'proposal.open', x.id), 'good') : add(2, 'proposal', x, x.viewedAt ? 'Opened ' + ago(x.viewedAt) : 'Sent, not opened yet', b('Open', 'proposal.open', x.id))));
   S.formSends.filter(x => x.projectId === p.id).forEach(x => add(x.submittedAt ? 5 : 2, 'form', Object.assign({ title: (S.forms.find(f => f.id === x.formId) || {}).name || 'Form' }, x), x.submittedAt ? 'Answered ' + ago(x.submittedAt) : 'Waiting for their answers', b(x.submittedAt ? 'Read' : 'Open', 'formsend.open', x.id), x.submittedAt ? 'good' : ''));
   L2.sort((a, z) => a.o - z.o || String(z.ts).localeCompare(String(a.ts))); const seen = {}, l = L2.filter(x => { if (x.o !== 4 && x.o !== 3) return true; const k = x.kind + x.x.title; if (seen[k]) return false; return (seen[k] = 1); }), show = l.slice(0, 4), url = HOSTED ? portalUrl(p) : '', tel = String(contactOf(p).phone || '').replace(/[^+\d]/g, '');
-  return `<section class="card" id="lead-docs"><div class="card-head"><h2>Documents and payments</h2></div>${awayNote(p)}
-    ${show.length ? `<div class="list">${show.map(x => `<div class="item" data-doc="${x.kind}"><div class="grow"><b>${esc(x.x.title || x.kind)}</b><div class="small ${x.tone ? 'say-' + x.tone : 'muted'}">${x.say}</div></div>${x.act}</div>`).join('')}</div>` : `<p class="small muted">Nothing sent yet. Press Send at the top.</p>`}
+  return `<section class="card" id="lead-docs"><div class="card-head"><h2>Documents and payments</h2></div>${quickDocs(p)}${awayNote(p)}
+    ${show.length ? `<div class="list">${show.map(x => `<div class="item" data-doc="${x.kind}"><div class="grow"><b>${esc(x.x.title || x.kind)}</b><div class="small ${x.tone ? 'say-' + x.tone : 'muted'}">${x.say}</div></div>${x.act}</div>`).join('')}</div>` : `<p class="small muted">Nothing sent yet.</p>`}
     <button type="button" class="linkbtn" data-act="tab" data-tab="files" id="docs-all">${L2.length > show.length ? `See all ${L2.length}` : 'Open'}, record a payment or add files</button>
     ${url ? `<div class="lead-portal"><b>Client portal</b><p class="small muted">Their own page: contract, invoices and files.</p><div class="row"><button type="button" class="btn sm" data-act="portal.copy" data-id="${p.id}" id="proj-copy">Copy link</button>${tel ? `<button type="button" class="btn sm" data-act="lead.textLink" data-id="${p.id}" data-k="portal">Text it</button>` : ''}<button type="button" class="btn sm" data-act="portal.open" data-id="${p.id}">Open</button></div></div>` : ''}</section>`;
 }
@@ -184,13 +286,13 @@ function leadHead(p, c, conf, walkBar, one) {
   const ways = msgWay(p) === 'text' ? [text, email] : [email, text];   // the usual way to write to clients comes first
   return `<div class="row between lead-bar">${wayBack(p.bookedAt ? 'projects' : 'pipeline')}<div class="row">${walkBar}${lookSwitch()}</div></div>
   <div class="row between top lead-headrow"><div style="min-width:0"><div class="row lead-top"><h1>${esc(projLabel(p))}</h1>${stagePick(p, 'lead-stage')}${keptAll(p).map(x => `<span class="tag k-now">${esc(stage(x.stage).name)} in ${esc(x.pipe.name)}</span>`).join('')}${p.status === 'lost' ? pill('Lost', 'bad') : ''}</div>${sub ? `<p class="small muted lead-sub">${sub}</p>` : ''}</div>
-    <div class="row proj-acts">${sendMenu(p)}${ways.join('')}${tel ? `<a class="btn" href="tel:${esc(tel)}" id="reach-call">Call</a>` : ''}${one && (S.settings.sessionTypes || []).some(t => !t.off) && p.status !== 'lost' && typeof ACT['sched.public'] === 'function' ? `<button type="button" class="btn" data-act="sched.public" data-pid="${p.id}" id="reach-book" data-wide>Book a time</button>` : ''}<button type="button" class="btn" data-act="proj.more" data-id="${p.id}" id="lead-more">More</button></div></div>${autoOff(p)}${dateClash(p, conf)}`;
+    <div class="row proj-acts">${sendMenu(p)}${ways.join('')}${tel ? `<a class="btn" href="tel:${esc(tel)}" id="reach-call">Call</a>` : ''}${one && (S.settings.sessionTypes || []).some(t => !t.off) && p.status !== 'lost' && typeof ACT['sched.public'] === 'function' ? `<button type="button" class="btn" data-act="sched.public" data-pid="${p.id}" id="reach-book" data-wide>Book a time</button>` : ''}<button type="button" class="btn" data-act="proj.more" data-id="${p.id}" id="lead-more">More</button></div></div>${autoOff(p)}${dateClash(p, conf)}${stageLine(p)}`;
 }
 function leadOne(p, c, mm, conf, walkBar, body) {
   lcFor(p); if (V.tab === 'emails') { V.tab = 'overview'; LC.mode = 'email'; } else if (V.tab === 'texts') { V.tab = 'overview'; LC.mode = dmsOf(p.id).length && !textsOf(p.id).length ? 'ig' : 'text'; }
   const lv = leadViewNow(), show = k => lv.cards[k] !== false, runs = S.runs.filter(r => r.projectId === p.id), head = leadHead(p, c, conf, walkBar, true);
   if (V.tab !== 'overview') { const n = V.tab === 'alltexts' ? 'Texts' : (tabsNow(true).find(x => x[0] === V.tab) || [])[1] || '', t = n === 'Tasks and activity' ? 'Time and history' : n; return `${head}<div class="lead-full"><button type="button" class="linkbtn lead-back" data-act="tab" data-tab="overview" id="lead-back">‹ Back to ${esc(projLabel(p))}</button><h2>${t}</h2>${V.tab === 'alltexts' ? PT.texts(p) : body()}</div>`; }
-  return `${head}<div class="seg lead-panes" role="group" aria-label="Show">${[['feed', 'Timeline'], ['info', 'Details']].map(([v, l]) => `<button type="button" class="${LC.pane === v ? 'on' : ''}" aria-pressed="${LC.pane === v}" data-act="lc.pane" data-v="${v}">${l}</button>`).join('')}</div>
+  return `${head}${nextBar(p)}<div class="seg lead-panes" role="group" aria-label="Show">${[['feed', 'Timeline'], ['info', 'Details']].map(([v, l]) => `<button type="button" class="${LC.pane === v ? 'on' : ''}" aria-pressed="${LC.pane === v}" data-act="lc.pane" data-v="${v}">${l}</button>`).join('')}</div>
   <div class="lead-one" id="lead-one" data-pane="${LC.pane}"><div class="lead-info stack">${leadTasks(p)}${show('pay') ? leadSale(p, c, mm) : ''}${leadDocs(p)}${show('client') ? leadContact(p, c, true) : ''}${leadDetails(p, c, lv, show('pay') ? ['value', 'package', 'stage'] : ['stage'])}${show('team') && runs.some(r => r.status === 'active') ? leadRuns(p, runs) : ''}${leadRest(p)}</div>
   <div class="lead-feed stack">${leadWrite(p, c)}${leadTimeline(p)}</div></div>`;
 }
