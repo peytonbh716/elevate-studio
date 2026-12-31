@@ -1570,6 +1570,18 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.37.0
+
+- **Files on emails.** `attRow(key, pid)` (hosted.js) is the one attach row; `message.files`, `emailTpl.files` and a workflow email step's `files` hold `{ id, name, size }` of rows in the `files` table. The server reads them in `mailFiles` (worker.js) and only takes files of that lead or of `guides`. Past 12 MB together, and always with Outlook, they go as `/api/public/mailfile/` links that need the email's own key (`message.fk`).
+- **One confirmation per booking.** A booking whose Zoom or Meet link the server still has to make gets `linkWait`; no confirmation, reminder or workflow email that says where it is goes out until `zoomDone` or, after ten minutes, `linksLate`. The portal's booking makes its link right after saving.
+- `apptMail` / `mailFill` / `runMail` turn `{{appt.where}}`, `{{appt.calendar}}` and `{{appt.change}}` into buttons and links in emails only. Texts use `fill` and keep the plain address. Any new place that fills an email body uses `mailFill`.
+- `{{form.link}}` opens the client's newest waiting questionnaire (`formLink`); in a workflow it is the one that run sent (`run.fsId`).
+- `sessDue(p)`: sessions ticked on a package or add-on (`sess`) that are not booked. `p.noSess` holds the ones marked not needed. The client's page gets names only (`sessDue` in `portalSlice`).
+- `coverTone` / `coverRead` (portal.js) pick the words' colors on a cover photo by measuring it. `own-col` on `.portal` makes theme buttons follow the portal's own page colors.
+- A field of the studio's own can live on the project or the contact (`on`). `fieldMove` moves answers and form maps; form answers always go where the field lives now.
+- `undoPart` (ui.js): Undo merges back only what that action changed. `toastUndo` shows one box.
+- **The scheduler on a website**: `bookEm(look, site)` works out the look there; `em*` keys in `settings.book` and `type.look` are only for it, with limits in `BOOK_NUMS`. embed.js sends the website's background as `_bg`. A see-through frame needs `color-scheme: light` on both sides or browsers paint it solid.
+
 ## 3.36.1
 
 - Picking anything in the search list closes it and empties the box (the click listener beside `searchNow` in `ui.js`).
