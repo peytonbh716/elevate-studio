@@ -638,6 +638,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.37.1', [
+    ['Meta ads: assign your Facebook pages', 'The connection steps now include your pages, and what to do when something you assigned does not show.']
+  ]],
   ['3.37.0', [
     ['Attach files to emails', 'Press Attach a file under any email, or drop files on it. Email templates and workflow emails can carry files too.'],
     ['The scheduler on your website looks the way you want', 'Match your brand or your website in one press, make the background see-through, and set the spacing, width, size and layout. Open Scheduler, Look, On your website.'],
