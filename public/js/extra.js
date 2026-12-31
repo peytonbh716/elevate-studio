@@ -166,7 +166,7 @@ FORM['text.send'] = v => { const p = proj(v.id), how = v.how || howNow(p), t = s
 /* New texts show by themselves. While a conversation is on screen Elevate looks every 4 seconds (a very small question: has anything changed?),
    and slows down when nobody is there. Someone typing a reply keeps their cursor: only the conversation above it is redrawn. */
 const TXL = { ids: null }, onTexts = () => typeof ME !== 'undefined' && !!ME && (V.route === 'texts' || (V.route === 'instagram' && ME.config.manychat) || V.tab === 'texts') && document.visibilityState === 'visible' && !!(ME.config.twilio || ME.config.sendblue || ME.config.manychat);
-setInterval(() => { if (!onTexts() || flushing) return; const idle = Date.now() - (DMW.act || 0); if (idle > 18e5) return; if (idle > 3e5 && Math.floor(Date.now() / 4000) % 5) return; flush(); }, 4000);
+setInterval(() => { if ((!onTexts() && !(V.route === 'project' && LC.mode === 'text' && textsHere() && document.visibilityState === 'visible')) || flushing) return; const idle = Date.now() - (DMW.act || 0); if (idle > 18e5) return; if (idle > 3e5 && Math.floor(Date.now() / 4000) % 5) return; flush(); }, 4000);
 function textsFresh(typing) { const inn = L('texts').filter(t => t.dir === 'in'), had = TXL.ids; TXL.ids = new Set(inn.map(t => t.id)); if (!had) return; const news = inn.filter(t => !had.has(t.id) && Date.now() - Date.parse(t.ts) < 9e5);
   if (V.route === 'texts' || V.route === 'instagram') { if (typing) chRedraw(); news.filter(t => txKey(t) !== chKeyNow() && ((t.ch === 'ig') !== chIg())).slice(-2).forEach(freshSay); return; }
   const list = document.querySelector('#texts-card .tx-list'); if (typing && list) { list.innerHTML = textsOf(V.id).map(textBubble).join(''); list.scrollTop = list.scrollHeight; }

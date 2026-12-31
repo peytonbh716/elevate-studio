@@ -102,7 +102,9 @@ function reachNote(p, id, ts) { const r = (S.settings.stages.find(s => s.id === 
    For history from before leads kept track, it reads what is there: the stage they sit in now, and calls or meetings on their record. */
 function leadCall(p, met) {
   const st = S.settings.stages.find(s => s.id === p.stage) || {}, has = r => (p.reached || []).includes(r) || (p.status !== 'lost' && st.role === r), acts = p.activity || [];
-  const won = p.status !== 'lost' && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead'));
+  // Moved back to a lead stage: the sale is off, unless they closed on another board and only started something new here.
+  const off = st.kind === 'lead' && st.role !== 'none' && !keptAll(p).length;
+  const won = p.status !== 'lost' && !off && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead'));
   const call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(has) || (met ? met.has(p.id) : false) || acts.some(a => a.type === 'meeting' || a.type === 'call notes');
   const took = has('taken') || (call && (won || has('followup'))) || acts.some(a => a.type === 'call notes'), miss = !took && (has('noshow') || has('cancelled'));
   return { call, took, miss, won };
@@ -237,7 +239,9 @@ function setStage(p, id, opt = {}) {
   const from = p.stage; reachNote(p, from, p.stageAt); p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id); reachNote(p, id, opt.ts);
   const st = stage(id); if (opt.auto && !opt.silent && !opt.step) autoLog(p, 'Moved to ' + st.name, opt.why || 'The stage before it was finished', 'move');
   log(p, 'stage', `Moved to ${st.name}${opt.auto ? ' automatically' : ''}`, opt.ts);
-  if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }
+  if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = p.unbooked && dayOf(p.unbooked.on) === today() ? p.unbooked.at : opt.ts || nowISO(); delete p.unbooked; ensureDeliverables(p); }
+  // Taken back to a lead stage: no longer a booking, so no number counts it. Closed again the same day, it keeps its first date.
+  else if (st.kind === 'lead' && st.role !== 'none' && p.bookedAt && (S.settings.stages.find(s => s.id === from) || {}).kind !== 'lead' && !keptAll(p).length) { p.unbooked = { at: p.bookedAt, on: nowISO() }; p.bookedAt = null; }
   if (!opt.silent) { emit('stage.changed', p, { stage: id, stage_name: st.name }); trigger('stage_entered', p, { stageId: id, from }); }
   // A pipeline can hand its new clients to another pipeline (a sales pipeline to a delivery one): they land in its first stage.
   const plw = !opt.noHop && st.kind !== 'lead' && st.role !== 'none' ? (S.settings.pipelines || []).find(x => x.id === p.pipe && x.wonTo && x.wonTo !== x.id) : null, to = plw ? (S.settings.pipelines || []).find(x => x.id === plw.wonTo) : null;

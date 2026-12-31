@@ -100,6 +100,7 @@ that way.
 | Colours, fonts, corner shapes of a look | `public/css/app.css` (the four token blocks at the top) and `LOOKS` in `public/js/core.js` |
 | Navigation and page frame | `public/js/ui.js` (`NAV`, `renderShell`, `render`) |
 | Dashboard, pipeline board, leads table, a project's page | `public/js/views-a.js` |
+| The lead page on one screen (timeline, writing box, Send menu, payment links) | `public/js/lead.js` |
 | Galleries (photo and film delivery) | `src/gallery.js` (server), the "galleries" part of `public/js/extra.js` (studio screens), `public/js/gallery.js` and `public/css/gallery.css` (the client's page) |
 | Upload from Lightroom | `public/lightroom` (the add-on's own files), `public/js/lightroom.js` (the window, the download, finishing photos), `src/lightroom.js` (what the add-on may ask) |
 | Gallery designs (templates and the builder for galleries) | `public/js/galdesign.js` (templates `GDT`, picker, the parts only a gallery has). It runs the website builder (`canvas.js`, `extra.js`) with `SBG` set to a design's id, so a change to the builder reaches both. Drawn for clients by `siteHtml(..., { gallery })` in `src/site.js` |
@@ -1568,6 +1569,14 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **A document goes out with the link of whoever is in the To box** (`guestByMail`). `docWho` picks who it starts with; `p.docsTo` remembers the last choice. Such an email is marked `py`, so it never shows on the page.
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
+
+## 3.33.0
+
+- **The lead page has two layouts** and each person picks (`leadLook`, kept in `settings.meta.leadLook` by user id and on the device). `one` is `leadOne` in `public/js/lead.js`; `tabs` is the rest of `VIEWS.project` in `views-a.js`. `leadHead` is the top of both. Edit this page always shows the tabs, because that is what it edits.
+- **`leadFeed` builds the timeline** from messages, texts, appointments, notes, call recordings and `p.activity`. The history lines that only repeat an email or text are left out. Showing a message there marks it read. `V.tab` of `emails` or `texts` opens the writing box instead.
+- **Payment link** (`pay.link`): the client link of an open invoice, or a new one-payment invoice with no tax and `custom` set, so nothing rebuilds its amount.
+- **Reopened sales**: `setStage` clears `bookedAt` when somebody goes back to a lead stage (`p.unbooked` gives the date back if they close again the same day), and `leadCall` no longer counts them as won. Somebody who closed on another board still counts.
+- The numbered circles on the lead page are gone; the stage menu does that job. `nextStep` returns `true` third when there is nothing particular to do, and the page then says nothing.
 
 ## 3.32.0
 

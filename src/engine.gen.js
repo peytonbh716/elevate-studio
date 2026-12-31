@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.32.0";
+export const VERSION = "3.33.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -564,7 +564,9 @@ function reachNote(p, id, ts) { const r = (S.settings.stages.find(s => s.id === 
    For history from before leads kept track, it reads what is there: the stage they sit in now, and calls or meetings on their record. */
 function leadCall(p, met) {
   const st = S.settings.stages.find(s => s.id === p.stage) || {}, has = r => (p.reached || []).includes(r) || (p.status !== 'lost' && st.role === r), acts = p.activity || [];
-  const won = p.status !== 'lost' && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead'));
+  // Moved back to a lead stage: the sale is off, unless they closed on another board and only started something new here.
+  const off = st.kind === 'lead' && st.role !== 'none' && !keptAll(p).length;
+  const won = p.status !== 'lost' && !off && ((p.reached || []).some(r => r === 'won' || r === 'active' || r === 'done') || (st.role ? ['won', 'active', 'done'].includes(st.role) : st.kind !== 'lead'));
   const call = ['call', 'taken', 'noshow', 'cancelled', 'resched'].some(has) || (met ? met.has(p.id) : false) || acts.some(a => a.type === 'meeting' || a.type === 'call notes');
   const took = has('taken') || (call && (won || has('followup'))) || acts.some(a => a.type === 'call notes'), miss = !took && (has('noshow') || has('cancelled'));
   return { call, took, miss, won };
@@ -699,7 +701,9 @@ function setStage(p, id, opt = {}) {
   const from = p.stage; reachNote(p, from, p.stageAt); p.stage = id; p.stageAt = opt.ts || nowISO(); stageCallOutcome(p, from, id); reachNote(p, id, opt.ts);
   const st = stage(id); if (opt.auto && !opt.silent && !opt.step) autoLog(p, 'Moved to ' + st.name, opt.why || 'The stage before it was finished', 'move');
   log(p, 'stage', `Moved to ${st.name}${opt.auto ? ' automatically' : ''}`, opt.ts);
-  if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = opt.ts || nowISO(); ensureDeliverables(p); }
+  if (st.kind !== 'lead' && st.role !== 'none' && !p.bookedAt) { p.bookedAt = p.unbooked && dayOf(p.unbooked.on) === today() ? p.unbooked.at : opt.ts || nowISO(); delete p.unbooked; ensureDeliverables(p); }
+  // Taken back to a lead stage: no longer a booking, so no number counts it. Closed again the same day, it keeps its first date.
+  else if (st.kind === 'lead' && st.role !== 'none' && p.bookedAt && (S.settings.stages.find(s => s.id === from) || {}).kind !== 'lead' && !keptAll(p).length) { p.unbooked = { at: p.bookedAt, on: nowISO() }; p.bookedAt = null; }
   if (!opt.silent) { emit('stage.changed', p, { stage: id, stage_name: st.name }); trigger('stage_entered', p, { stageId: id, from }); }
   // A pipeline can hand its new clients to another pipeline (a sales pipeline to a delivery one): they land in its first stage.
   const plw = !opt.noHop && st.kind !== 'lead' && st.role !== 'none' ? (S.settings.pipelines || []).find(x => x.id === p.pipe && x.wonTo && x.wonTo !== x.id) : null, to = plw ? (S.settings.pipelines || []).find(x => x.id === plw.wonTo) : null;
