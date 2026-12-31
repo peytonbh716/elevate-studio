@@ -410,13 +410,15 @@ document.addEventListener('click', e => {
 document.addEventListener('submit', e => { const f = e.target.closest('form[data-form]'); if (!f) return; e.preventDefault(); const fn = FORM[f.dataset.form]; if (!fn) return; LEAVE_W.saving = true; let r; try { r = fn(formVals(f), f, e.submitter); } finally { Promise.resolve(r).catch(() => { }).then(() => { LEAVE_W.saving = false; }); } busyWhile(e.submitter, r); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-chg]'); if (el && CHG[el.dataset.chg]) CHG[el.dataset.chg](el.type === 'checkbox' ? el.checked : el.value, el.dataset, el); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing) { modalLeave(); $('#search-pop')?.classList.add('hide'); } });
-document.addEventListener('input', e => {
-  if (e.target.id !== 'search') return;
-  const q = e.target.value.trim().toLowerCase(), pop = $('#search-pop');
-  if (q.length < 2) return searchStart();
+// The letters always show at once; the results follow when the typing pauses. Enter and the arrows never wait for that.
+let FIND_T = 0;
+function searchNow() {
+  clearTimeout(FIND_T); FIND_T = 0; const box = $('#search'), pop = $('#search-pop'); if (!box || !pop) return; const q = box.value.trim().toLowerCase(); if (q.length < 2) return searchStart();
   pop.innerHTML = (typeof findAll === 'function' ? findAll(q) : cmdMatch(q) + searchAll(q)) || '<div class="empty">Nothing matches that. Try a client\'s name, or one or two words such as "invoice", "domain" or "reminders". <button type="button" class="btn sm" data-act="go" data-to="features">See everything Elevate can do</button></div>';
-  pop.classList.remove('hide');
-});
+  if (document.activeElement === box) pop.classList.remove('hide');
+}
+document.addEventListener('input', e => { if (e.target.id !== 'search') return; clearTimeout(FIND_T); FIND_T = setTimeout(searchNow, 110); });
+document.addEventListener('keydown', e => { if (FIND_T && e.target.id === 'search' && ['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) searchNow(); });
 /* The search box is also a command bar: type a page ("invoices") or a job ("new lead") and press Enter. With nothing typed it shows
    a few things to try, so people can see what it does without being told. Ctrl K (Cmd K on a Mac) or / opens it from anywhere. */
 function cmdList() {
@@ -691,13 +693,22 @@ const renderBase = render; render = function () { const r = renderBase.apply(thi
 
 /* ---------- search: everything in the CRM ----------
    People and projects first, then what was said (emails, texts, notes), then documents, tasks, stages and pages. */
+// What each lead and contact can be found by, put together once and used while somebody types.
+let HAY = { at: 0 };
+function hayNow() {
+  if (HAY.p === S.projects && HAY.c === S.contacts && HAY.n === S.projects.length + '|' + S.contacts.length && Date.now() - HAY.at < 5000) return HAY;
+  const cf = typeof czFields === 'function' ? czFields().map(f => f.id) : [], low = l => l.filter(Boolean).join(' ').toLowerCase(), used = new Set(S.projects.map(p => p.contactId));
+  HAY = { at: Date.now(), p: S.projects, c: S.contacts, n: S.projects.length + '|' + S.contacts.length, leads: S.projects.map(p => { const c = contactOf(p); return low([p.name, p.venue, p.city, p.source, p.referrer, p.notes, c.name, c.partnerName, c.email, c.phone].concat(cf.map(k => cfVal(p, k)))); }), people: S.contacts.map(c => (used.has(c.id) ? '' : low([c.name, c.partnerName, c.email, c.phone]))) };
+  return HAY;
+}
 function searchAll(q) {
+  const H = hayNow(), firstN = (list, hay, n) => { const l = []; for (let i = 0; i < list.length && l.length < n; i++) if (hay[i] && hay[i].includes(q)) l.push(list[i]); return l; };
   const has = (...xs) => xs.filter(Boolean).join(' ').toLowerCase().includes(q), out = [], cut = (t, n = 70) => { t = String(t || '').replace(/\s+/g, ' ').trim(); const i = t.toLowerCase().indexOf(q); return i > 30 ? '…' + t.slice(i - 20, i - 20 + n) : t.slice(0, n); };
   const add = (kind, title, sub, to, tab) => out.push(`<button data-act="go" data-to="${to}"${tab ? ` data-tab="${tab}"` : ''}><span><b>${esc(title)}</b><br><span class="small muted">${esc(sub || '')}</span></span><span class="small muted nowrap">${kind}</span></button>`);
   const who = p => { const c = contactOf(p) || {}, n = String(c.name ? coupleName(c) : '').trim(); return n && !String(p.name || '').toLowerCase().includes(n.toLowerCase()) && !String(p.name || '').toLowerCase().includes(String(c.name).toLowerCase()) ? n : ''; };   // the person, when the lead is named after a business
   const pn = id => { const p = proj(id); return p ? p.name + (who(p) ? ' (' + who(p) + ')' : '') : ''; }, lim = (list, n) => list.slice(0, n);
-  lim(S.projects.filter(p => { const c = contactOf(p); return has(p.name, p.venue, p.city, p.source, p.referrer, p.notes, c.name, c.partnerName, c.email, c.phone, (typeof czFields === 'function' ? czFields().map(f => cfVal(p, f.id)).join(' ') : '')); }), 6).forEach(p => add(p.status === 'lost' ? 'Lost' : p.bookedAt ? 'Client' : 'Lead', projLabel(p), [who(p), stage(p.stage).name, p.venue, contactOf(p).email].filter(Boolean).join(' · '), 'project-' + p.id));
-  lim(S.contacts.filter(c => has(c.name, c.partnerName, c.email, c.phone) && !S.projects.some(p => p.contactId === c.id)), 3).forEach(c => add('Contact', c.name, c.email, 'contacts'));
+  firstN(S.projects, H.leads, 6).forEach(p => add(p.status === 'lost' ? 'Lost' : p.bookedAt ? 'Client' : 'Lead', projLabel(p), [who(p), stage(p.stage).name, p.venue, contactOf(p).email].filter(Boolean).join(' · '), 'project-' + p.id));
+  firstN(S.contacts, H.people, 3).forEach(c => add('Contact', c.name, c.email, 'contacts'));
   lim(S.messages.filter(m => proj(m.projectId) && has(m.subject, m.body)).sort((a, b) => String(b.ts).localeCompare(String(a.ts))), 4).forEach(m => add('Email', m.subject || '(no subject)', pn(m.projectId) + ' · ' + cut(m.body), 'project-' + m.projectId, 'emails'));
   lim((S.texts || []).filter(t => proj(t.projectId) && has(t.body)).sort((a, b) => String(b.ts).localeCompare(String(a.ts))), 3).forEach(t => add('Text', cut(t.body, 50), pn(t.projectId), 'project-' + t.projectId, 'texts'));
   lim(S.tasks.filter(t => !t.hidden && has(t.title, t.notes)), 3).forEach(t => add(t.done ? 'Task, done' : 'Task', t.title, pn(t.projectId), t.projectId && proj(t.projectId) ? 'project-' + t.projectId : 'tasks', t.projectId ? 'tasks' : ''));

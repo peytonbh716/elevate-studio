@@ -249,11 +249,12 @@ function setStage(p, id, opt = {}) {
 }
 /* The pipeline tells us how a call went: moving someone to "No-show or canceled" marks their call as missed, and
    moving them on from "Call booked" to a later stage means the call happened. */
+const apptAhead = a => String(a.start || '').slice(0, 16) > studioNow().slice(0, 16);
 function stageCallOutcome(p, from, to) {
-  const td = today(), a = S.appts.filter(x => x.projectId === p.id && x.status !== 'cancelled' && !x.outcome && x.start.slice(0, 10) <= td).sort((x, y) => y.start.localeCompare(x.start))[0]; if (!a) return;
+  const td = today(), l = S.appts.filter(x => x.projectId === p.id && x.status !== 'cancelled' && !x.outcome && x.start.slice(0, 10) <= td).sort((x, y) => y.start.localeCompare(x.start)); if (!l.length) return;
   const rf = (S.settings.stages.find(s => s.id === from) || {}).role, rt = (S.settings.stages.find(s => s.id === to) || {}).role;
-  if (to === 'noshow' || rt === 'noshow' || rt === 'cancelled') a.outcome = 'noshow';
-  else if (rt ? ['taken', 'followup', 'won'].includes(rt) && (!rf || ['call', 'noshow', 'resched', 'cancelled', 'lead'].includes(rf)) : (from === 'consult' || from === 'noshow') && stageIdx(to) > stageIdx('consult')) a.outcome = 'showed';
+  if (to === 'noshow' || rt === 'noshow' || rt === 'cancelled') l[0].outcome = 'noshow';
+  else if (rt ? ['taken', 'followup', 'won'].includes(rt) && (!rf || ['call', 'noshow', 'resched', 'cancelled', 'lead'].includes(rf)) : (from === 'consult' || from === 'noshow') && stageIdx(to) > stageIdx('consult')) { const a = l.find(x => !apptAhead(x)); if (a) a.outcome = 'showed'; }   // a call later today has not happened yet
 }
 /* Studios set up before this stage existed get it added once, right after "Call booked". */
 /* Contracts name people in full. The starter contracts used to say "Mark & Emily", so one that is still word for word the starter is
@@ -274,6 +275,16 @@ const apptCtx = a => ({ apptId: a.id, typeId: a.typeId || '', title: a.title || 
 function cancelAppt(a, opt = {}) {
   a.status = 'cancelled'; const p = a.projectId && proj(a.projectId); if (!p) return;
   log(p, 'appt', `${a.title} cancelled${opt.by === 'client' ? ' by the client' : ''}`); emit('appointment.cancelled', p, { session: a.title, start: a.start, by: opt.by || 'studio', host: a.hostId || '' }, apptCtx(a));
+}
+// You wrote to them. Only a brand-new lead moves, and only to a stage that means "replied". A Follow up stage is for after a call or an offer, so an
+// email never puts anybody there, and somebody with a call still ahead stays where they are.
+const REPLIED = /\b(replied|responded|contacted|engaged|in touch|in contact|conversation)\b/i;
+function wroteTo(p) {
+  if (!isNewStage(p) || S.appts.some(a => a.projectId === p.id && a.status !== 'cancelled' && !a.outcome && apptAhead(a))) return;
+  const to = pipeStageFor(p, 'responded'), st = S.settings.stages.find(x => x.id === to) || {}; if (to !== 'responded' && !REPLIED.test(st.name || '')) {
+    const pl = p.pipe, hit = stagesOn().find(s => pl && s.only === pl && s.kind === 'lead' && !s.side && REPLIED.test(s.name || '')); if (hit && stageIdx(hit.id) > stageIdx(p.stage)) setStage(p, hit.id, { auto: true, why: MOVE_WHY.responded }); return;
+  }
+  advance(p, 'responded');
 }
 function advance(p, id, opt) { const to = pipeStageFor(p, id); if (stageIdx(to) > stageIdx(p.stage)) setStage(p, to, Object.assign({ auto: true, why: MOVE_WHY[id] }, opt)); }
 function markLost(p, reason) { const was = p.status; p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); if (was !== 'lost') trigger('marked_lost', p); }
@@ -1108,7 +1119,7 @@ function sendEmail(p, m, opt = {}) {
   S.messages.push(msg);
   if (!opt.auto && !opt.bulk) {   // one email written to many people is not a personal reply: it moves nobody along
     if (!p.firstResponseAt) p.firstResponseAt = msg.ts;
-    advance(p, 'responded');
+    wroteTo(p);
   }
   log(p, 'email', msg.status === 'logged' && !opt.ts ? `Not sent, your email is not connected: ${m.subject}` : `${opt.auto ? 'Automated email' : 'Email'}${msg.status === 'queued' ? ' waiting for your approval' : ''}: ${m.subject}`, opt.ts);
   return msg;

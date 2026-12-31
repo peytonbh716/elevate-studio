@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.34.0";
+export const VERSION = "3.36.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -292,6 +292,31 @@ function merge3(base, mine, theirs) {
   }
   return mine;
 }
+/* The parts of `mine` that differ from `base`, as { b, v }: two small copies that merge3 turns back into the same result. Objects are gone into, and
+   lists of records when the same records are still in the same order. Anything else that changed is sent whole. null: nothing changed. */
+function partOf(base, mine) {
+  if (JSON.stringify(base) === JSON.stringify(mine)) return null;
+  if (isPlainObj(base) && isPlainObj(mine)) {
+    const b = {}, v = {};
+    for (const k of new Set(Object.keys(base).concat(Object.keys(mine)))) {
+      if (k === '__proto__') continue; const inB = k in base, inM = k in mine; if (!inM) { b[k] = base[k]; continue; } if (!inB) { v[k] = mine[k]; continue; }
+      const x = partOf(base[k], mine[k]); if (x) { b[k] = x.b; v[k] = x.v; }
+    }
+    return { b, v };
+  }
+  if (isRecList(base) && isRecList(mine) && base.length > 1 && base.length === mine.length && base.every((x, i) => x.id === mine[i].id) && new Set(base.map(x => x.id)).size === base.length) {
+    const b = [], v = []; base.forEach((x, i) => { const y = partOf(x, mine[i]); if (y) { b.push(Object.assign({ id: x.id }, y.b)); v.push(Object.assign({ id: x.id }, y.v)); } }); if (b.length) return { b, v };
+  }
+  return { b: base, v: mine };
+}
+// Something I changed a piece of may be gone, or be something else, by the time my piece arrives. Then the piece is dropped: it must never come back as a stump.
+function partFit(b, v, theirs) {
+  for (const k of Object.keys(v)) {
+    if (!(k in b)) continue; const x = b[k], y = v[k], t = theirs[k], box = z => isPlainObj(z) || isRecList(z); if (!box(x) || !box(y)) continue;
+    if (isPlainObj(x) && isPlainObj(y)) { if (isPlainObj(t)) partFit(x, y, t); else { delete b[k]; delete v[k]; } }
+    else if (isRecList(x) && isRecList(y)) { if (!isRecList(t)) { delete b[k]; delete v[k]; } else { const m = new Map(t.map(r => [r.id, r])), bx = new Map(x.map(r => [r.id, r])); y.forEach(r => { if (m.has(r.id) && bx.has(r.id)) partFit(bx.get(r.id), r, m.get(r.id)); }); } }
+  }
+}
 /* Makes the list `cur` hold exactly what `next` holds, but keeps the same objects for records that still exist,
    so a screen or dialog that is holding one of them keeps working. */
 function adoptList(cur, next) {
@@ -315,8 +340,16 @@ function listChanges(list, baseRecs, baseOrder) {
 }
 
 /* lookups */
-const proj = id => S.projects.find(p => p.id === id);
-const contact = id => S.contacts.find(c => c.id === id);
+// By id, through an index kept per list. The record found is always checked, and anything not where the index says is looked for the long way, so a
+// list that was reordered or edited in place can never give a wrong answer.
+const BY_ID = new WeakMap();
+function byId(list, id) {
+  if (id == null || !Array.isArray(list)) return undefined; let x = BY_ID.get(list);
+  if (!x || x.n !== list.length) { x = { n: list.length, at: new Map() }; for (let i = 0; i < list.length; i++) { const k = list[i] && list[i].id; if (!x.at.has(k)) x.at.set(k, i); } BY_ID.set(list, x); }
+  const r = list[x.at.get(id)]; return r && r.id === id ? r : list.find(y => y && y.id === id);
+}
+const proj = id => byId(S.projects, id);
+const contact = id => byId(S.contacts, id);
 const contactOf = p => contact(p.contactId) || { name: 'Unknown', email: '' };
 const stage = id => S.settings.stages.find(s => s.id === id) || S.settings.stages[0];
 const stageIdx = id => S.settings.stages.findIndex(s => s.id === id);
@@ -711,11 +744,12 @@ function setStage(p, id, opt = {}) {
 }
 /* The pipeline tells us how a call went: moving someone to "No-show or canceled" marks their call as missed, and
    moving them on from "Call booked" to a later stage means the call happened. */
+const apptAhead = a => String(a.start || '').slice(0, 16) > studioNow().slice(0, 16);
 function stageCallOutcome(p, from, to) {
-  const td = today(), a = S.appts.filter(x => x.projectId === p.id && x.status !== 'cancelled' && !x.outcome && x.start.slice(0, 10) <= td).sort((x, y) => y.start.localeCompare(x.start))[0]; if (!a) return;
+  const td = today(), l = S.appts.filter(x => x.projectId === p.id && x.status !== 'cancelled' && !x.outcome && x.start.slice(0, 10) <= td).sort((x, y) => y.start.localeCompare(x.start)); if (!l.length) return;
   const rf = (S.settings.stages.find(s => s.id === from) || {}).role, rt = (S.settings.stages.find(s => s.id === to) || {}).role;
-  if (to === 'noshow' || rt === 'noshow' || rt === 'cancelled') a.outcome = 'noshow';
-  else if (rt ? ['taken', 'followup', 'won'].includes(rt) && (!rf || ['call', 'noshow', 'resched', 'cancelled', 'lead'].includes(rf)) : (from === 'consult' || from === 'noshow') && stageIdx(to) > stageIdx('consult')) a.outcome = 'showed';
+  if (to === 'noshow' || rt === 'noshow' || rt === 'cancelled') l[0].outcome = 'noshow';
+  else if (rt ? ['taken', 'followup', 'won'].includes(rt) && (!rf || ['call', 'noshow', 'resched', 'cancelled', 'lead'].includes(rf)) : (from === 'consult' || from === 'noshow') && stageIdx(to) > stageIdx('consult')) { const a = l.find(x => !apptAhead(x)); if (a) a.outcome = 'showed'; }   // a call later today has not happened yet
 }
 /* Studios set up before this stage existed get it added once, right after "Call booked". */
 /* Contracts name people in full. The starter contracts used to say "Mark & Emily", so one that is still word for word the starter is
@@ -736,6 +770,16 @@ const apptCtx = a => ({ apptId: a.id, typeId: a.typeId || '', title: a.title || 
 function cancelAppt(a, opt = {}) {
   a.status = 'cancelled'; const p = a.projectId && proj(a.projectId); if (!p) return;
   log(p, 'appt', `${a.title} cancelled${opt.by === 'client' ? ' by the client' : ''}`); emit('appointment.cancelled', p, { session: a.title, start: a.start, by: opt.by || 'studio', host: a.hostId || '' }, apptCtx(a));
+}
+// You wrote to them. Only a brand-new lead moves, and only to a stage that means "replied". A Follow up stage is for after a call or an offer, so an
+// email never puts anybody there, and somebody with a call still ahead stays where they are.
+const REPLIED = /\b(replied|responded|contacted|engaged|in touch|in contact|conversation)\b/i;
+function wroteTo(p) {
+  if (!isNewStage(p) || S.appts.some(a => a.projectId === p.id && a.status !== 'cancelled' && !a.outcome && apptAhead(a))) return;
+  const to = pipeStageFor(p, 'responded'), st = S.settings.stages.find(x => x.id === to) || {}; if (to !== 'responded' && !REPLIED.test(st.name || '')) {
+    const pl = p.pipe, hit = stagesOn().find(s => pl && s.only === pl && s.kind === 'lead' && !s.side && REPLIED.test(s.name || '')); if (hit && stageIdx(hit.id) > stageIdx(p.stage)) setStage(p, hit.id, { auto: true, why: MOVE_WHY.responded }); return;
+  }
+  advance(p, 'responded');
 }
 function advance(p, id, opt) { const to = pipeStageFor(p, id); if (stageIdx(to) > stageIdx(p.stage)) setStage(p, to, Object.assign({ auto: true, why: MOVE_WHY[id] }, opt)); }
 function markLost(p, reason) { const was = p.status; p.status = 'lost'; p.lostReason = reason || ''; log(p, 'stage', 'Marked lost' + (reason ? ': ' + reason : '')); if (was !== 'lost') trigger('marked_lost', p); }
@@ -1570,7 +1614,7 @@ function sendEmail(p, m, opt = {}) {
   S.messages.push(msg);
   if (!opt.auto && !opt.bulk) {   // one email written to many people is not a personal reply: it moves nobody along
     if (!p.firstResponseAt) p.firstResponseAt = msg.ts;
-    advance(p, 'responded');
+    wroteTo(p);
   }
   log(p, 'email', msg.status === 'logged' && !opt.ts ? `Not sent, your email is not connected: ${m.subject}` : `${opt.auto ? 'Automated email' : 'Email'}${msg.status === 'queued' ? ' waiting for your approval' : ''}: ${m.subject}`, opt.ts);
   return msg;
@@ -4262,10 +4306,11 @@ function applyPatch(patch, same, who) {
     const before = JSON.stringify(S[k]); let clean = !!same[k];
     if (k === 'settings') {
       if (!isPlainObj(p.v)) continue;
-      if (JSON.stringify(p.b) !== before) clean = false;
-      const roles = S.settings.roles; S.settings = clean ? p.v : merge3(isPlainObj(p.b) ? p.b : {}, p.v, S.settings);
+      if (!p.part && JSON.stringify(p.b) !== before) clean = false;   // part: only what changed was sent (partOf in core.js), so it is always merged in
+      if (p.part && !clean) partFit(isPlainObj(p.b) ? p.b : {}, p.v, S.settings);
+      const roles = S.settings.roles; S.settings = clean && !p.part ? p.v : merge3(isPlainObj(p.b) ? p.b : {}, p.v, S.settings);
       if (p.lockRoles && JSON.stringify(S.settings.roles) !== JSON.stringify(roles)) { if (roles === undefined) delete S.settings.roles; else S.settings.roles = roles; clean = false; }   // the server sets lockRoles for everyone but the owner
-      holds[k] = clean ? JSON.stringify(p.v) : null; continue;
+      holds[k] = clean ? JSON.stringify(S.settings) : null; continue;
     }
     if (!Array.isArray(S[k])) continue;
     const list = S[k], at = new Map(list.map((r, i) => [r && r.id, i])), gone = new Set(), may = guard ? guard(k) : null;

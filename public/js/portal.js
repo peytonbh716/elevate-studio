@@ -605,6 +605,15 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.36.0', [
+    ['Your signature shows as you write', 'It sits under the message exactly as it goes out. Untick it to leave it off one email.'],
+    ['Faster with a lot of leads', 'Typing in search, moving and deleting cards, and editing your website are all quicker.']
+  ]],
+  ['3.35.0', [
+    ['One place to email, text and call', 'On the one-page lead view, the box beside the timeline does it all, so the second set of buttons is gone. Press Call there to dial, then log what was said.'],
+    ['Emails no longer move leads to Follow Up', 'Writing to somebody only moves a brand-new lead, and only to a stage such as Replied. Anyone with a call coming up stays put.'],
+    ['Calls wait until they happen', 'Moving a card no longer marks a call as showed up before it has started.']
+  ]],
   ['3.34.0', [
     ['Your stages run across the top again', 'One slim line shows every stage, where they are now, and the day they got there. Press a stage to move them.'],
     ['What to do next knows what is going on', 'A call coming up says Prepare for this call and opens one screen with their details, date, venue, answers, last messages and a box for notes. Replies, contracts, no-shows and late payments get their own button too.'],
