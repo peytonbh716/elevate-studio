@@ -2068,3 +2068,12 @@ html:root :is(.card,.kcol,.col,.pcol,.cn,.setup-card,.subnav a,.home-hero,.home-
 .embed[data-emlay=stack] .bk-pick{display:block!important} .embed[data-emlay=stack] .bk-pick .bk-cal{max-width:none} .embed[data-emlay=stack] .bk-times{margin-top:var(--em-gap,18px);padding-top:18px;border-top:1px solid var(--line)} .embed[data-emlay=stack] .bk-cal-grid{justify-items:center}
 @container (min-width:620px){.embed[data-emlay=swap] .bk-pick{grid-template-columns:minmax(0,1fr) minmax(300px,400px)} .embed[data-emlay=swap] .bk-pick .bk-days{order:2;grid-column:2} .embed[data-emlay=swap] .bk-pick .bk-times{order:1;grid-column:1;grid-row:1}}
 body.embed[data-bkclear]::before,body.embed[data-bkclear]::after,html:has(body.embed[data-bkclear])::before,html:has(body.embed[data-bkclear])::after{display:none!important} html:has(body.embed[data-bkclear]){background:transparent!important}
+
+/* The event editor's sections: slim rows, the name and what it is set to on one line. */
+details.card.et-sec,#content details.card.et-sec{padding:0;margin-bottom:6px;border-radius:14px} .et-sec>summary{padding:10px 40px 10px 16px;min-height:44px;display:flex;align-items:center} .et-sec>summary>span{display:flex;align-items:baseline;gap:2px 12px;flex-wrap:wrap;min-width:0;flex:1} .et-sec summary b{font-size:15px;flex:none} .et-sec summary small{margin:0;font-size:13.5px;min-width:0;flex:0 1 auto} .et-sec>summary::after{right:18px;width:8px;height:8px} .et-in{padding:4px 16px 16px}
+.et-then{margin:8px 0 12px;padding-left:20px;display:grid;gap:5px;font-size:15px;overflow-wrap:anywhere}
+/* Its top bar is solid, so the rows do not show through it while scrolling. */
+#content .et-bar{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px 10px;box-shadow:0 6px 18px rgba(0,0,0,.07)}
+@media(max-width:760px){#content .et-bar{gap:6px;padding:6px 8px} #content .et-bar .btn{padding:0 11px;min-height:44px;font-size:14px} #content .et-baracts{gap:6px;width:100%;flex-wrap:nowrap} #content .et-baracts .se-sw{margin-right:auto} #content .et-title{font-size:16px}}
+.et-sec{scroll-margin-top:90px} @media(max-width:760px){.et-sec{scroll-margin-top:130px}}
+#igai .note>b,#txai .note>b{display:block;margin-bottom:2px}
