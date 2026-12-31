@@ -1570,6 +1570,12 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.35.0
+
+- **Writing to a lead** (`wroteTo`, called by `sendEmail`) moves only a brand-new lead (`isNewStage`) with no call ahead, and only to `responded` or a stage whose name says replied (`REPLIED`). It used to land on a pipeline's Follow up stage, which also marked today's call as showed up.
+- `stageCallOutcome` never marks a call as showed before it starts (`apptAhead`). Moving somebody to a no-show or cancelled stage still counts, because that says the call will not happen.
+- On the one-page layout the header has no Email, Text or Call: `leadWrite` is the only place, and its Call part dials. The tabs layout keeps them.
+
 ## 3.34.0
 
 - **The stages run across the top of the lead page** (`stageLine` in `lead.js`), in both layouts. `stageSteps` leaves out side stages (no-show, cancelled, needs a new time) and Lost unless somebody is in one, and shows several closed stages as one step (`lead.close` asks which). Over 14 steps, only the ones near the current stage show their name. On a phone it is a bar with one "Move to" link. The day under a step comes from `p.stageAt` and the history.
