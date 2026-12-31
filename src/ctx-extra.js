@@ -1052,10 +1052,11 @@ function applyPatch(patch, same, who) {
     const before = JSON.stringify(S[k]); let clean = !!same[k];
     if (k === 'settings') {
       if (!isPlainObj(p.v)) continue;
-      if (JSON.stringify(p.b) !== before) clean = false;
-      const roles = S.settings.roles; S.settings = clean ? p.v : merge3(isPlainObj(p.b) ? p.b : {}, p.v, S.settings);
+      if (!p.part && JSON.stringify(p.b) !== before) clean = false;   // part: only what changed was sent (partOf in core.js), so it is always merged in
+      if (p.part && !clean) partFit(isPlainObj(p.b) ? p.b : {}, p.v, S.settings);
+      const roles = S.settings.roles; S.settings = clean && !p.part ? p.v : merge3(isPlainObj(p.b) ? p.b : {}, p.v, S.settings);
       if (p.lockRoles && JSON.stringify(S.settings.roles) !== JSON.stringify(roles)) { if (roles === undefined) delete S.settings.roles; else S.settings.roles = roles; clean = false; }   // the server sets lockRoles for everyone but the owner
-      holds[k] = clean ? JSON.stringify(p.v) : null; continue;
+      holds[k] = clean ? JSON.stringify(S.settings) : null; continue;
     }
     if (!Array.isArray(S[k])) continue;
     const list = S[k], at = new Map(list.map((r, i) => [r && r.id, i])), gone = new Set(), may = guard ? guard(k) : null;
