@@ -1570,6 +1570,25 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.38.0: AI answers on Instagram
+
+`settings.igAi` (`igAiCfg` in `engine.js`), `dmAiNext` and `dmAiDone` in `src/ctx-extra.js`, `dmAnswer` in `src/worker.js`, the window `igai.open` in
+`public/js/extra.js`. Assistant tools: `list_instagram_chats`, `read_instagram_chat`, `reply_instagram`. Keep these rules:
+
+- It only answers. Nothing automatic may ever start an Instagram chat, and no tool may take a username. The owner asked for the ban warning
+  (`igaiWarn`) to be shown in the window, on Integrations and in `MCP_HELP`; do not remove it.
+- An automatic answer needs a message from that person in the last 24 hours (`igOpen`), checked when it is written and again in `dmsOut`. It never uses
+  Instagram's human agent tag, which is for people only.
+- An assistant can send without an OK only when `igAi.app` is on, and `crm_settings_write` refuses `igAi`, so it cannot switch that on itself.
+- Limits: 20 answers a day to one person, 40 an hour in all, two per message for a connected app, no same words to more than three people.
+- A client's payments and private page are never in `igFacts`.
+- Through Composio it answers only while the inbox is open, because there is no background check (the owner's choice, see below).
+- `AI_HOSTS` is the fixed list of AI companies. Never add a box for an address of the studio's own.
+
+## 3.37.2
+
+- Event editor: section `after` ("After they schedule") holds the redirect (`type.redirect`, chosen with `afterGo`) and lists what follows a booking. `ET.redirOn` only lives while editing. `webFull` adds a missing https://.
+
 ## 3.37.1
 
 - Meta ads steps (`#meta-how` in hosted.js): app, employee, app access, ad account, Facebook pages, token, account ID, in that order.
