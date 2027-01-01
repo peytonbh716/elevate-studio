@@ -1575,7 +1575,7 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 ## 3.46.0: the signature on list emails
 
 - `campaigns[].sig` (a sequence or a campaign) adds the studio's signature to list emails; `step.noSig` leaves one email of a sequence out. Sequences from before 3.46.0 have no `sig` and go out as they always did. New ones start with it on.
-- `listSigned(body)` (engine.js, used by the server and by "Send me a test") adds it once. Lines at the very end that the signature already says (the name, the same link) make room for it. `sendEmail` is separate and unchanged.
+- `listSigned(body)` (engine.js, used by the server and by "Send me a test") adds it once. Lines at the very end that the signature already says (the name, the same link) make room for it. `sendEmail` is separate and unchanged. An email that ends in "Sent from my iPhone" gets none.
 - `{foot}` on a line of its own marks where the address and unsubscribe link start. `emailHtml` lays them out apart, otherwise a `{side}` or `{mid}` signature would swallow them.
 - A wait in a sequence can be part of a day (0.25 is six hours). The editor keeps it.
 
