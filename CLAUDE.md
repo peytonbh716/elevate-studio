@@ -1572,6 +1572,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.52.0: shipping prices, and an address for free orders
+
+- `settings.store.post = { home, in, out }`, one price per order. `orderCreate` works it out (`postCfg`); the page only shows it. The client picks the country in the cart, and
+  Stripe's checkout is then limited to that one country, so nobody can pay the home price and type an address abroad. Stripe gets it as its own line, `Shipping`.
+- A coupon is for the products only. A gift card is money, so it pays for shipping too. `order.post` is the shipping in the total, in cents.
+- An order with something to send and nothing to pay: `orderCreate` answers `{ address: true }` and saves nothing until the page sends `addr` (`addrOf` checks it).
+
 ## 3.51.0: where the store ships
 
 - `settings.store.ship`: a list of country codes, or `'all'`. Not chosen yet: the country of the currency (`landHome` in core.js), so it follows a change of currency.

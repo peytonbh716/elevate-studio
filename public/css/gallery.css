@@ -152,3 +152,4 @@ html[data-t] body{font:400 17px/1.6 var(--text);background:var(--bg);color:var(-
 .g-grid.two>div:not(.g-it){display:grid;gap:var(--pg,6px);min-width:0}
 .g-grid.two .g-it,#g-photos .g-grid.two .g-it{width:100%!important;height:auto!important;aspect-ratio:var(--ar)}.g-grid.two>.g-it{grid-column:1/-1}
 .g-ship{margin:0;font-size:14px;opacity:.75} .g-ship summary{cursor:pointer}
+.g-to{display:flex;align-items:center;gap:12px;font-size:16px}.g-to span{flex:none}.g-sheet select{width:100%;min-width:0;font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
