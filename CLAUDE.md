@@ -1571,6 +1571,24 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.39.0: the test group, going back, and error notes
+
+**Releasing.** Merging to `main` no longer reaches everyone. Copies follow the `steady` branch; a copy with `early-updates.txt` (the test group) follows `main`.
+
+- `.github/workflows/steady.yml` runs `scripts/steady.mjs` once a day and moves `steady` to the last version of a day that is three days old. It only runs in the
+  public project. To send a fix to everyone now: GitHub, Actions, "Steady version", Run workflow, type the number.
+- Found something bad in a version that has not reached everyone? Add its number to `scripts/steady-skip.txt`, then publish the fix.
+- Every copy's nightly job runs `scripts/apply-update.sh` from `main`, so that file takes effect everywhere the same night. Test it with real git before changing it.
+  If `steady` cannot be read it changes nothing. `checkUpdate` reads the number from the same branch the copy follows.
+- A copy made with the install button starts on `main`, the newest version, and then follows `steady`.
+
+**Going back** is Cloudflare's Rollback. `/previous` is a plain page with the steps and uses none of the app's files; keep it that way. Because of it, a new version
+must leave data an older one can still open: add tables and fields, never rename or remove them.
+
+**Error notes.** `public/js/errs.js` (first script on every page), `probAdd` in `src/worker.js`, at most 20 in `meta.problems`, listed on Status. A note has the kind of
+error, the place in the code, the page and the version. Anything in quotes, emails, addresses and long numbers are taken out, in the browser and again on the server.
+Nothing is sent without somebody pressing Send. Client pages load it with `data-quiet` and never ask. `REPORT_HOOK` = "off" stops sending.
+
 ## 3.38.0: AI answers on Instagram
 
 `settings.igAi` (`igAiCfg` in `engine.js`), `dmAiNext` and `dmAiDone` in `src/ctx-extra.js`, `dmAnswer` in `src/worker.js`, the window `igai.open` in
