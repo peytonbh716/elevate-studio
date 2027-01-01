@@ -240,10 +240,19 @@ const STORE_KINDS = ['print', 'digital', 'digital-all', 'other'], centsOf = v =>
 function storeFace() {
   const st = S.settings.store || {}; if (!st.on) return null; const td = today(), pr = st.promo || {};
   const products = (st.products || []).filter(p => p && !p.off && STORE_KINDS.includes(p.kind) && centsOf(p.price) > 0).slice(0, 40).map(p => ({ id: p.id, name: str(p.name, 80), kind: p.kind, cents: centsOf(p.price), price: money(Number(p.price)), desc: str(p.desc, 200) }));
-  return products.length ? { products, promo: pr.text && (!pr.until || pr.until >= td) ? { text: str(pr.text, 160), code: str(pr.code, 30) } : null, currency: (S.settings.currency || 'USD').toLowerCase(), ship: (S.settings.store || {}).ship === 'all' ? 'all' : shipTo() } : null;
+  return products.length ? { products, promo: pr.text && (!pr.until || pr.until >= td) ? { text: str(pr.text, 160), code: str(pr.code, 30) } : null, currency: (S.settings.currency || 'USD').toLowerCase(), ship: shipTo(), any: (S.settings.store || {}).ship === 'all', post: postCfg().on ? postCfg() : null } : null;
+}
+/* Shipping: one price for each order, by where it goes. settings.store.post = { home, in, out }: the business's own country, the price there and the price everywhere else. */
+function postCfg() { const x = (S.settings.store || {}).post || {}, h = landHome(), a = centsOf(x.in), b = centsOf(x.out); return { on: a + b > 0, home: LANDS.includes(x.home) ? x.home : h.length === 1 ? h[0] : '', in: a, out: b }; }
+const physical = l => l.kind === 'print' || l.kind === 'other';
+// An address typed here, for an order a code pays for in full: nobody asks for it at the payment page then.
+const ZIP_LANDS = ['US', 'CA', 'GB', 'AU', 'NZ'].concat(LAND_EU.filter(c => c !== 'IE'));
+function addrOf(a, to) {
+  const o = { name: str(a.name, 120).trim(), line1: str(a.line1, 160).trim(), line2: str(a.line2, 160).trim(), city: str(a.city, 80).trim(), state: str(a.state, 80).trim(), zip: str(a.zip, 20).trim(), country: to || (shipTo().includes(a.country) ? a.country : '') };
+  return o.name.length < 2 || o.line1.length < 3 || o.city.length < 2 ? { error: 'Type a name, street address and city.' } : !o.country ? { error: 'Choose the country to ship to.' } : ZIP_LANDS.includes(o.country) && o.zip.length < 3 ? { error: 'Type the ZIP or postal code.' } : o;
 }
 // A code typed at checkout is a coupon (a discount) or a gift card (money already paid). Returns what it takes off, in cents.
-function storeCode(code, subtotal) {
+function storeCode(code, subtotal, post = 0) {   // a coupon is for the products; a gift card is money, so it pays for shipping too
   const st = S.settings.store || {}, c = String(code || '').trim().toLowerCase(); if (!c) return { off: 0 };
   // An order that has been started but not paid yet still holds its code for a day (as long as its checkout page stays open), so the same
   // gift card or last coupon use cannot be spread over several checkouts opened at once.
@@ -251,7 +260,7 @@ function storeCode(code, subtotal) {
   const cp = (st.coupons || []).find(x => String(x.code || '').toLowerCase() === c);
   if (cp) { if ((cp.until && cp.until < today()) || (Number(cp.max) > 0 && (Number(cp.uses) || 0) + held.filter(o => o.coupon === cp.id).length >= Number(cp.max))) return { error: 'That code has ended.' }; return { coupon: cp.id, label: cp.code, off: Math.min(subtotal, cp.type === 'amount' ? centsOf(cp.value) : centsR(subtotal * Math.min(100, Math.max(0, Number(cp.value) || 0)) / 100)) }; }
   const gf = (st.gifts || []).find(x => String(x.code || '').toLowerCase() === c);
-  if (gf) { const bal = Math.max(0, centsOf(gf.balance) - held.filter(o => o.gift === gf.id).reduce((n, o) => n + (Number(o.discount) || 0), 0)); if (!bal) return { error: centsOf(gf.balance) ? 'That gift card is being used on another order. Finish that order, or try again tomorrow.' : 'That gift card has been used up.' }; return { gift: gf.id, label: gf.code, off: Math.min(subtotal, bal) }; }
+  if (gf) { const bal = Math.max(0, centsOf(gf.balance) - held.filter(o => o.gift === gf.id).reduce((n, o) => n + (Number(o.discount) || 0), 0)); if (!bal) return { error: centsOf(gf.balance) ? 'That gift card is being used on another order. Finish that order, or try again tomorrow.' : 'That gift card has been used up.' }; return { gift: gf.id, label: gf.code, off: Math.min(subtotal + post, bal) }; }
   return { error: 'That code is not valid.' };
 }
 function orderSettle(o, ref, ship) {
@@ -259,7 +268,7 @@ function orderSettle(o, ref, ship) {
   if (o.coupon) { const cp = (st.coupons || []).find(x => x.id === o.coupon); if (cp) cp.uses = (Number(cp.uses) || 0) + 1; }
   if (o.gift) { const gf = (st.gifts || []).find(x => x.id === o.gift); if (gf) gf.balance = Math.max(0, centsOf(gf.balance) - o.discount) / 100; }
   addTask({ title: `New order from ${o.name || o.email}: ${money(o.total / 100)}`, projectId: p ? p.id : '', due: today(), auto: true, notes: o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}`).join('\n') });
-  if (p) { log(p, 'payment', `Gallery order paid: ${money(o.total / 100)} by ${o.name || o.email}`); if (mailOn('order')) sendEmail(p, { to: o.email, subject: `Your order from ${S.settings.studio.name}`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nThank you. Here is your order:\n\n${o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}: ${money(l.cents * l.qty / 100)}`).join('\n')}${o.discount ? `\nDiscount (${o.code}): -${money(o.discount / 100)}` : ''}\nTotal: ${money(o.total / 100)}\n\nSee it, and download anything digital, here:\n${o.url}` }, { auto: true }); }
+  if (p) { log(p, 'payment', `Gallery order paid: ${money(o.total / 100)} by ${o.name || o.email}`); if (mailOn('order')) sendEmail(p, { to: o.email, subject: `Your order from ${S.settings.studio.name}`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nThank you. Here is your order:\n\n${o.lines.map(l => `${l.qty} × ${l.name}${l.itemName ? ' (' + l.itemName + ')' : ''}: ${money(l.cents * l.qty / 100)}`).join('\n')}${o.post ? `\nShipping: ${money(o.post / 100)}` : ''}${o.discount ? `\nDiscount (${o.code}): -${money(o.discount / 100)}` : ''}\nTotal: ${money(o.total / 100)}\n\nSee it, and download anything digital, here:\n${o.url}` }, { auto: true }); }
 }
 // d.items is the list of this gallery's photos (id to file name), read from the database by the server just before this runs.
 function orderCreate(d) {
@@ -270,11 +279,13 @@ function orderCreate(d) {
     if (!whole && pr.kind !== 'other' && !d.items[item]) return { error: 'A photo in your cart is no longer in this gallery. Remove it and try again.' }; const key = pr.id + '|' + item; if (seen.has(key)) continue; seen.add(key);
     lines.push({ productId: pr.id, name: pr.name, kind: pr.kind, cents: pr.cents, qty, itemId: pr.kind === 'other' ? '' : item, itemName: item && d.items[item] ? str(d.items[item], 140) : '' });
   }
-  if (!lines.length) return { error: 'Your cart is empty.' }; const subtotal = lines.reduce((n, l) => n + l.cents * l.qty, 0), code = storeCode(d.code, subtotal); if (code.error) return { error: code.error };
-  const o = { id: uid('or'), token: str(d.token, 60), galleryId: str(d.galleryId, 40), gallery: str(d.gallery, 120), projectId: proj(d.projectId) ? d.projectId : '', email: str(d.email, 254), name: str(d.name, 80), lines, subtotal, discount: code.off, code: code.label || '', coupon: code.coupon || '', gift: code.gift || '', total: subtotal - code.off, status: 'pending', created: nowISO(), url: str(d.url, 400) };
+  if (!lines.length) return { error: 'Your cart is empty.' }; const subtotal = lines.reduce((n, l) => n + l.cents * l.qty, 0), phys = lines.some(physical), pc = postCfg(), allow = shipTo(), to = !phys ? '' : allow.includes(d.to) ? d.to : allow.length === 1 ? allow[0] : '';
+  if (phys && pc.on && !to) return { error: 'Choose the country to ship to.' }; const post = phys && pc.on ? (to === pc.home ? pc.in : pc.out) : 0, code = storeCode(d.code, subtotal, post); if (code.error) return { error: code.error };
+  const total = subtotal + post - code.off; let addr = null; if (phys && !total) { if (!d.addr) return { address: true, to: pc.on ? to : '' }; addr = addrOf(d.addr, pc.on ? to : ''); if (addr.error) return { error: addr.error, address: true, to: pc.on ? to : '' }; }
+  const o = { id: uid('or'), token: str(d.token, 60), galleryId: str(d.galleryId, 40), gallery: str(d.gallery, 120), projectId: proj(d.projectId) ? d.projectId : '', email: str(d.email, 254), name: str(d.name, 80), lines, subtotal, discount: code.off, code: code.label || '', coupon: code.coupon || '', gift: code.gift || '', ...(post ? { post } : {}), total, status: 'pending', created: nowISO(), url: str(d.url, 400) };
   (S.orders = S.orders || []).push(o); if (S.orders.length > 3000) S.orders.splice(0, S.orders.length - 3000);
-  if (o.total === 0) orderSettle(o, 'No payment needed', null);
-  return { id: o.id, token: o.token, total: o.total, paid: o.status === 'paid', print: lines.some(l => l.kind === 'print' || l.kind === 'other'), ship: shipTo(), label: `${S.settings.studio.name}: order from ${o.gallery}`, currency: face.currency };
+  if (o.total === 0) orderSettle(o, 'No payment needed', addr);
+  return { id: o.id, token: o.token, total: o.total, paid: o.status === 'paid', print: phys, ship: phys && pc.on ? [to] : allow, post: Math.min(post, total), label: `${S.settings.studio.name}: order from ${o.gallery}`, currency: face.currency };
 }
 // A film in a gallery that the client pays to unlock. d.cents is that film's own price, read from the database by the server just before this runs.
 function filmOrder(d) {
@@ -291,7 +302,7 @@ function orderPaid(d) {
   const a = d.ship || null, ship = a ? { name: str(a.name, 120), line1: str(a.line1, 160), line2: str(a.line2, 160), city: str(a.city, 80), state: str(a.state, 80), zip: str(a.zip, 20), country: str(a.country, 4) } : null; orderSettle(o, d.ref, ship && ship.line1 ? ship : null); return 'paid';
 }
 const orderByToken = (gid, tok) => (S.orders || []).find(x => x.token && x.token === tok && x.galleryId === gid);
-function orderView(d) { const o = orderByToken(d.galleryId, d.token); return o ? { status: o.status, total: money(o.total / 100), discount: o.discount ? money(o.discount / 100) : '', code: o.code, lines: o.lines.map(l => ({ name: l.name, kind: l.kind, qty: l.qty, itemId: l.itemId, itemName: l.itemName, price: money(l.cents * l.qty / 100) })) } : null; }
+function orderView(d) { const o = orderByToken(d.galleryId, d.token); return o ? { status: o.status, total: money(o.total / 100), post: o.post ? money(o.post / 100) : '', discount: o.discount ? money(o.discount / 100) : '', code: o.code, lines: o.lines.map(l => ({ name: l.name, kind: l.kind, qty: l.qty, itemId: l.itemId, itemName: l.itemName, price: money(l.cents * l.qty / 100) })) } : null; }
 // What a paid order lets its buyer download: 'all', a list of photo ids, or nothing.
 function orderAllows(d) { const o = orderByToken(d.galleryId, d.token); if (!o || (o.status !== 'paid' && o.status !== 'fulfilled')) return null; if (o.lines.some(l => l.kind === 'digital-all')) return 'all'; const ids = o.lines.filter(l => l.kind === 'digital' && l.itemId).map(l => l.itemId); return ids.length ? ids : null; }
 // A reminder to someone who left things in their cart, through the normal email queue.
