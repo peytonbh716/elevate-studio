@@ -41,7 +41,7 @@ again and press **Deploy**.
 | Card payments | The normal fees from Stripe, PayPal or Square |
 | Texting | Optional, billed by the service you connect |
 
-Full details are on the [terms page](https://elevatecrm.co/terms).
+Full details are on the [terms page](https://elevatecrm.co/terms). How your information is handled is in the [privacy policy](https://elevatecrm.co/privacy).
 
 ## What is in it
 

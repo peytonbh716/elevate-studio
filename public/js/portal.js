@@ -486,8 +486,14 @@ function maybeWelcome(force) {
   }
   if (!m.setup) return welcomeStudio();
   if (WL_AUTO && !force) return;   // automated tests open the later screens themselves
-  welcomeKind();
+  welcomeBeta();
 }
+// The very first screen of a new copy. One press and it never comes back. Skipped where the owner has read it already.
+function welcomeBeta() {
+  if (!HOSTED || S.settings.meta.betaOk) return welcomeKind();
+  openModal('Welcome to Elevate', `<div class="wl-beta" data-nowords><p class="wl-club-lead">Before you start: <b>Elevate is in beta.</b></p><p>Every feature works and has been tested, but you may find a bug now and then.</p><p>When you do, please tell us. It takes a few seconds, and it is how Elevate gets better.</p><div class="beta-how">${BUG_ICON}<span><b>Report a problem</b> is in the menu, and under <b>Help</b> at the top of every page.</span></div></div>${welcomeFoot(false, '<button type="button" class="btn primary" data-act="welcome.beta">Got it, set me up</button>')}`, { noFocus: true });
+}
+ACT['welcome.beta'] = () => { S.settings.meta.betaOk = new Date().toISOString().slice(0, 10); save(); welcomeKind(); };
 function welcomeStudio() { const st = S.settings.studio;
   openModal('Set up your studio', `<form data-form="welcome"><p class="small muted" style="margin-bottom:12px">These appear on your proposals, contracts, invoices and emails. You can change them any time in Settings.</p><div class="fgrid">${fld('Studio name', 'name', '', { req: 1, attrs: 'placeholder="' + esc(st.name) + '"' })}${fld('Your name', 'owner', '', { req: 1 })}${fld('Studio email', 'email', '', { type: 'email' })}${fld('Phone', 'phone', '')}</div>${welcomeFoot(true, '<button class="btn primary">Continue</button>')}</form>`);
 }
@@ -618,12 +624,12 @@ function tutorialHTML(id, part) {
     <div class="tut-main"><h3 id="tut-title">${esc(t[1])}</h3><video class="wl-video" id="wl-video" controls playsinline preload="metadata" src="/help-video/${t[0]}.mp4"${HOSTED ? '' : ' hidden'}></video>${t[0] === 'domain' ? `<div id="tut-more">${domGuideHTML(part)}</div>` : `<ol class="howto tut-steps" id="tut-steps">${t[2].map(s => `<li>${esc(s)}</li>`).join('')}</ol>`}</div></div>`;
 }
 function welcomeTour(first, id, part) {
-  openModal(first ? 'How to use Elevate' : 'Tutorials', `${tutorialHTML(id || 'tour', part)}${first ? '<p class="small muted" style="margin-top:10px">Elevate is in beta. Stuck, or something looks wrong? Press Help at the top of any page.</p>' : ''}${welcomeFoot(false, `<button type="button" class="btn primary" data-act="welcome.done">${first ? 'Start using Elevate' : 'Close'}</button>`)}`, { wide: true, noFocus: true });
+  openModal(first ? 'How to use Elevate' : 'Tutorials', `${tutorialHTML(id || 'tour', part)}${first ? '<p class="small muted" style="margin-top:10px">Stuck, or something looks wrong? Press Help at the top of any page.</p>' : ''}${welcomeFoot(false, `<button type="button" class="btn primary" data-act="welcome.done">${first ? 'Start using Elevate' : 'Close'}</button>`)}`, { wide: true, noFocus: true });
   const v = document.getElementById('wl-video'); if (v) v.addEventListener('error', () => { v.hidden = true; });
   V.tutFirst = !!first; const on = document.querySelector('.tut-item.on'), li = on && on.parentElement; if (li) { li.scrollTop = Math.max(0, on.offsetTop - li.offsetTop - 60); li.scrollLeft = Math.max(0, on.offsetLeft - li.offsetLeft - 20); } const dt = document.querySelector('.dom-tabs .on'); if (dt) dt.parentElement.scrollLeft = Math.max(0, dt.offsetLeft - dt.parentElement.offsetLeft - 40);
 }
 ACT['help.open'] = d => welcomeTour(V.tutFirst, d.id, d.part);
-FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; commit(); if (WL_AUTO) { S.settings.meta.welcomed = true; closeModal(); toast('Welcome, ' + first(v.owner)); save(); return; } welcomeKind(); };
+FORM.welcome = v => { Object.assign(S.settings.studio, { name: v.name, owner: v.owner, email: v.email || S.settings.studio.email, phone: v.phone }); S.settings.meta.setup = true; commit(); if (WL_AUTO) { S.settings.meta.welcomed = true; closeModal(); toast('Welcome, ' + first(v.owner)); save(); return; } welcomeBeta(); };
 ACT['welcome.skip'] = () => { S.settings.meta.setup = true; S.settings.meta.welcomed = true; closeModal(); save(); };
 ACT['welcome.kind'] = d => { applyKind(d.k); S.settings.meta.welcomed = true; if (!S.settings.meta.hints) S.settings.meta.hints = {}; commit(); welcomePick(); };
 // Second screen of the first run: the free group. One press joins (in a new tab), the other carries on. Either way the tour is next.
@@ -638,6 +644,10 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.43.0', [
+    ['Report a problem without leaving Elevate', 'Elevate is in beta, so you may find a bug now and then. Press Report a problem in the menu, or under Help, and tell us what happened.'],
+    ['Terms and privacy', 'Both pages are updated and easy to find, under Help and on the login page. They say what Elevate sends us, and what it never does.']
+  ]],
   ['3.42.1', [
     ['Refer friends, unlock the monthly workshops', 'Share your own link. When 3 wedding photographers or filmmakers install Elevate through it, you get into the monthly workshops in Wedding Pro Collective. Open Setup, then Refer friends.'],
     ['What this sends', 'To count installs, Elevate tells elevatecrm.co a random ID, this address, your version and a referral code. Your leads, clients, messages, payments and galleries are never sent.']
@@ -1079,7 +1089,18 @@ function whatsNew() { if (typeof ME === 'undefined' || !ME || !ME.version || typ
   if (!seen || verNum(seen) >= verNum(ME.version) || !WHATS_NEW.some(x => verNum(x[0]) > verNum(seen)) || !S.settings.meta.welcomed) return;
   const t = document.createElement('div'); t.className = 'toast undo'; t.id = 'news-toast'; t.setAttribute('role', 'status'); const s = document.createElement('span'); s.textContent = 'Elevate was updated.'; const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-undo'; b.textContent = 'See what changed'; b.addEventListener('click', () => { t.remove(); ACT['help.news']({ since: seen }); }); t.append(s, b); const host = document.getElementById('toasts'); if (host) { host.appendChild(t); setTimeout(() => t.remove(), 20000); } }
 ACT['help.news'] = d => { const since = d && d.since ? verNum(d.since) : 0, list = WHATS_NEW.filter(x => verNum(x[0]) > since).slice(0, 4); openModal('What changed', `<div class="stack" id="news">${(list.length ? list : WHATS_NEW.slice(0, 2)).map(x => `<div><h4 style="margin-bottom:6px">Version ${x[0]}</h4><ul class="news-list">${x[1].map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`).join('')}</div><div class="modal-foot"><button type="button" class="btn primary" data-act="modal.close">Done</button></div>`); };
-ACT['help.report'] = () => { const v = typeof ME !== 'undefined' && ME && ME.version ? ME.version : ''; window.open(REPORT_URL + (v ? '?v=' + encodeURIComponent(v) : ''), '_blank', 'noopener'); };
+/* Report a problem, without leaving Elevate. It sends what was typed, the name of the screen (never a client's page address), the kind of
+   browser and the version, and the person's email only when the box is ticked. The report page on the web stays as the way round if this fails. */
+const reportOut = () => REPORT_URL + (typeof ME !== 'undefined' && ME && ME.version ? '?v=' + encodeURIComponent(ME.version) : '');
+const reportWhere = () => { const r = String(V.route || ''), all = navNow().flatMap(g => g[2]), hit = all.find(x => x[0] === r); return hit ? hit[1] : /^project-/.test(r) ? "A client's page" : r.replace(/-.*$/, '').replace(/[^a-z]/gi, '') || 'Home'; };
+const reportWith = () => { const u = navigator.userAgent, b = /Edg\//.test(u) ? 'Edge' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\/|CriOS/.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'another browser', o = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'another system'; return b + ' on ' + o; };
+ACT['help.report'] = () => { const mail = (typeof ME !== 'undefined' && ME && ME.user && ME.user.email) || '', where = reportWhere();
+  openModal('Report a problem', `<form data-form="help.report" data-nowords><label class="field"><span>What went wrong?</span><textarea class="inp" id="rp-what" name="what" rows="5" maxlength="2500" required placeholder="What you pressed, and what you saw"></textarea></label><label class="field" style="margin-top:12px"><span>Where were you?</span><input class="inp" id="rp-where" name="where" maxlength="90" value="${esc(where)}"></label>${mail ? `<label class="check" style="margin-top:14px"><input type="checkbox" name="mail" checked> <span>You can write to me about it at ${esc(mail)}</span></label>` : ''}<p class="small muted" style="margin:12px 0 0">Goes to the Elevate team with your version and browser. Please leave out your clients' names and details.</p><p class="small" id="rp-err" role="alert" style="color:var(--bad);margin:8px 0 0"></p><div class="modal-foot">${outTo(HELP_URL, 'btn ghost', 'Ask the support chat instead')}<button class="btn primary" id="rp-send">Send report</button></div></form>`);
+  setTimeout(() => { const t = document.getElementById('rp-what'); if (t) t.focus(); }, 60); };
+FORM['help.report'] = async v => { const b = document.getElementById('rp-send'), er = document.getElementById('rp-err'), what = String(v.what || '').trim(); if (what.length < 5) { er.textContent = 'Add a sentence about what went wrong.'; return; }
+  if (b.disabled) return; b.disabled = true; b.textContent = 'Sending'; er.textContent = '';
+  try { await api('POST', '/api/problem/tell', { what, where: String(v.where || '').trim(), using: reportWith(), mail: !!v.mail }); closeModal(); toast('Sent. Thank you for helping make Elevate better.'); }
+  catch (e) { b.disabled = false; b.textContent = 'Send report'; er.innerHTML = `${esc(e.message)} ${outTo(reportOut(), '', 'Use the report page')}`; } };
 
 /* ---------- start-up ---------- */
 async function boot() {

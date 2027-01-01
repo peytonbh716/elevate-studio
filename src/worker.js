@@ -2754,6 +2754,13 @@ app.post('/api/problem/send', auth, staff, sameSite, limit('probsend', 10, 864e5
   const r = await fetch(hook, { method: 'POST', body: new URLSearchParams({ what: `Automatic error report, seen ${p.n} time${p.n === 1 ? '' : 's'}: ${p.text}`, where: { app: 'In the app', client: 'On a client page', server: 'On the server', job: 'In the every-minute job' }[p.kind] || 'Elevate', contact: (req.body || {}).mail ? req.user.email : '', version: p.v, website: '' }), signal: AbortSignal.timeout(8000) }).catch(() => null); if (!r || !r.ok) throw new HttpError(400, 'The report could not be sent. Try again in a minute.');
   const now = await probList(), m = now.find(x => x.id === p.id); if (m) m.sent = true; await setMeta('problems', JSON.stringify(now)); res.json({ ok: true, problems: req.user.role === 'owner' ? now : undefined });
 }));
+// A problem somebody describes in their own words. Nothing is added that they did not see: the screen, the browser and, when they ticked it, their email.
+app.post('/api/problem/tell', auth, sameSite, limit('probtell', 20, 864e5), wrap(async (req, res) => {
+  const b = req.body || {}, line = (v, n) => String(v || '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, n), what = String(b.what || '').trim().slice(0, 2500), hook = PROB_HOOK();
+  if (what.length < 5) throw new HttpError(400, 'Add a sentence about what went wrong.'); if (!hook) throw new HttpError(400, 'Sending is switched off for this copy.');
+  const r = await fetch(hook, { method: 'POST', body: new URLSearchParams({ what, where: [line(b.where, 90), line(b.using, 40)].filter(Boolean).join(', '), contact: b.mail ? req.user.email : '', version: VERSION, website: '' }), signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (!r || !r.ok) throw new HttpError(400, 'That did not send. Try again in a minute.'); res.json({ ok: true });
+}));
 app.post('/api/problem/clear', auth, owner, sameSite, limit('probclear', 30, 36e5), wrap(async (req, res) => { await setMeta('problems', '[]'); res.json({ problems: [] }); }));
 app.get('/api/status', auth, owner, wrap(async (req, res) => {
   const sid = req.user.studio_id, day = new Date(Date.now() - 864e5).toISOString();

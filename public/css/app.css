@@ -2109,3 +2109,9 @@ details.card.et-sec,#content details.card.et-sec{padding:0;margin-bottom:6px;bor
 .rf-msg{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0;line-height:1.5}
 .rf-home{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;padding:9px 8px 9px 14px;border:1px solid var(--line);border-radius:12px;font-size:14px;color:var(--muted)}.rf-home>span{flex:1;min-width:200px}
 @media(max-width:640px){.rf-line{flex-wrap:wrap}.rf-line .inp{flex:1 1 100%}.rf-steps{grid-template-columns:1fr}.rf-home{position:relative;padding-right:46px}}
+
+/* ---------- beta note, report a problem, legal links ---------- */
+.beta-note{display:grid;gap:2px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--accent) 9%,transparent);font-size:14px;line-height:1.45}
+.beta-foot{display:flex;align-items:center;gap:8px;min-height:36px;padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-align:left}.beta-foot b{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--ink)}.beta-foot span{text-decoration:underline;text-underline-offset:3px}.beta-foot:hover span{color:var(--ink)}
+.beta-how{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--line);border-radius:14px;margin-top:14px;line-height:1.5}.beta-how svg{flex:none;margin-top:3px;color:var(--accent-text)}.wl-beta p{margin:0 0 10px;line-height:1.55}
+.legal{display:flex;gap:16px;margin:16px 0 0}.legal a,.auth-legal a{color:inherit;text-decoration:underline;text-underline-offset:3px;display:inline-flex;align-items:center;min-height:32px}.auth-legal{display:flex;gap:18px;justify-content:center;margin:14px 0 0;color:var(--muted)}
