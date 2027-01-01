@@ -1572,6 +1572,11 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.51.0: where the store ships
+
+- `settings.store.ship`: a list of country codes, or `'all'`. Not chosen yet: the country of the currency (`landHome` in core.js), so it follows a change of currency.
+  `shipTo()` is the one place that answers it. `LANDS` leaves out what Stripe's checkout refuses; one refused code makes Stripe turn the whole checkout down.
+
 ## 3.50.0: every currency
 
 - The list and the rules are in `core.js` (`CUR_ALL`, `CUR_WHOLE`, `CUR_SIZE`, `CUR_PAY`). `r2` rounds money the way the studio's currency allows (whole numbers for the yen);
