@@ -270,7 +270,7 @@ const WORD_SKIP = new Set('about after also anything around because been before 
 const wordsOf = t => [...new Set(String(t || '').toLowerCase().match(/[a-z]{4,}/g) || [])].filter(w => !WORD_SKIP.has(w)).map(w => w.replace(/(ing|ed|es|s)$/, ''));
 // What the lead wrote in their own words: long answers and notes.
 function leadSaid(p) {
-  const out = []; S.formSends.filter(x => x.projectId === p.id && x.answers).forEach(x => { const f = S.forms.find(y => y.id === x.formId); if (f) f.fields.forEach(fl => { const v = x.answers[fl.id]; if (typeof v === 'string' && v.trim() && !['email', 'phone', 'hidden'].includes(fl.type) && !/^contact\./.test(fl.map || '')) out.push([fl.label || '', v.trim()]); }); });
+  const out = []; S.formSends.filter(x => x.projectId === p.id && x.answers).forEach(x => { const f = S.forms.find(y => y.id === x.formId); if (f) f.fields.forEach(fl => { const v = x.answers[fl.id]; if (typeof v === 'string' && v.trim() && !['email', 'phone', 'hidden'].includes(fl.type) && !/^contact\./.test(fl.map || '')) out.push([cfSaid(fl.label, f, x.answers), v.trim()]); }); });
   if (p.notes && !out.some(x => x[1].includes(String(p.notes).trim()))) out.push(['Their message', String(p.notes).trim()]); return out;
 }
 const PRICE_RX = /how much|\bpric|\bcosts?\b|\brates?\b|\bquote\b|packages?\b|\bbudget/i, priceFaq = () => (S.settings.faqs || []).find(f => f && String(f.a || '').trim() && PRICE_RX.test(f.q || '')) || null;

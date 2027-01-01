@@ -1002,12 +1002,17 @@ function applyMapped(form, answers, p, c) {
   });
 }
 function submitForm(fs, answers, opt = {}) {
-  const p = proj(fs.projectId), f = S.forms.find(x => x.id === fs.formId);
+  const p = proj(fs.projectId), f = S.forms.find(x => x.id === fs.formId), walk = cfTalk(f) ? cfWalk(f, answers) : null; answers = walk ? walk.a : cfCalcs(f, answers);
   fs.answers = answers; fs.status = 'submitted'; fs.submittedAt = opt.ts || nowISO();
   applyMapped(f, answers, p, contactOf(p));
-  log(p, 'form', `Questionnaire completed: ${f.name}`, opt.ts);
+  log(p, 'form', `Questionnaire completed: ${f.name}`, opt.ts); if (walk && walk.end) formEnded(p, f, walk.end, fs);
   if (!opt.silent) timelineDraft(p);
   if (!opt.silent) { emit('form.submitted', p, { form: f.name }); trigger('form_submitted', p, { formId: f.id }); }
+}
+// Somebody reached one of the form's own endings: it is written down with their answers, and its tag goes on the person (which can start a workflow).
+function formEnded(p, form, e, fs) {
+  const x = fs || S.formSends.filter(s => s.formId === form.id && s.projectId === p.id).pop(), name = String(e.name || '').trim().slice(0, 60) || 'An ending', tag = String(e.tag || '').trim().slice(0, 40), c = contactOf(p); if (x) { x.end = e.id; x.endName = name; }
+  log(p, 'form', `Ending of "${form.name}": ${name}`); if (!tag || !c) return; c.tags = Array.isArray(c.tags) ? c.tags : []; if (c.tags.some(t => String(t).toLowerCase() === tag.toLowerCase())) return; c.tags.push(tag); trigger('tag_added', p, { tag });
 }
 // The priced answers of a form, as lines with their prices. The amounts come from the form as the studio saved it, never from the page.
 function formQuote(form, a) { const out = []; ((form || {}).fields || []).forEach(fl => { if (!fl.priced) return; const v = String((a || {})[fl.id] || ''); if (!v) return; if (fl.type === 'checkbox') { const n = Number((fl.prices || [])[0]) || 0; if (n) out.push({ desc: fl.label, price: n }); return; } const l = fl.type === 'checks' ? optPicks(v, fl.options) : [v]; (fl.options || []).forEach((o, i) => { const n = Number((fl.prices || [])[i]) || 0; if (n && l.includes(o)) out.push({ desc: `${fl.label}: ${o}`, price: n }); }); }); return out; }
@@ -1040,13 +1045,11 @@ function formExtras(p, form, answers, d) {
 /* ---------- what a form does with a lead after it is sent: its pipeline, and events for Meta ---------- */
 const metaName = v => String(v || '').replace(/[^A-Za-z0-9 _-]/g, '').trim().slice(0, 50);
 const FORM_OPS = [['is', 'is'], ['not', 'is not'], ['has', 'contains'], ['filled', 'is answered'], ['empty', 'is empty']];
+// For a number: a number question, a choice with a number behind it, or a calculated number.
+const FORM_NUMS = [['gt', 'is more than'], ['gte', 'is at least'], ['lt', 'is less than'], ['lte', 'is at most']], formHasNum = fl => !!fl && (['number', 'calc'].includes(fl.type) || (!!fl.num && ['select', 'radio', 'checks', 'checkbox'].includes(fl.type)));
+const opWords = op => (FORM_OPS.concat(FORM_NUMS).find(o => o[0] === (op || 'is')) || [0, 'is'])[1];
 // One rule: every condition must be true (or any one of them, when the rule says so). A rule with no conditions is always true.
-function formRuleHit(rule, form, answers) {
-  const when = (rule.when || []).filter(c => c && c.f), low = v => String(v == null ? '' : v).trim().toLowerCase();
-  const ok = c => { const fl = form.fields.find(x => x.id === c.f); if (!fl) return false; const raw = low((answers || {})[c.f]), list = fl.type === 'checks' ? optPicks(raw, (fl.options || []).map(low)) : [raw], v = low(c.v);
-    return c.op === 'filled' ? !!raw : c.op === 'empty' ? !raw : c.op === 'has' ? !!v && raw.includes(v) : c.op === 'not' ? !list.includes(v) : list.includes(v); };
-  return !when.length || (rule.any ? when.some(ok) : when.every(ok));
-}
+function formRuleHit(rule, form, answers) { return !(rule.when || []).some(c => c && c.f) || cfHit(rule, form, answers); }
 function formAfter(p, form, answers, key) {
   if (!p) return;
   if (form.pipe && !p.pipe) pipeStart(p, form.pipe);   // a new lead is already there (createLead); this is for somebody known who was in no pipeline
@@ -1363,6 +1366,8 @@ function wfTest(t, p, run) {
     if (k === 'place') return inPlace(p, t.v);
     if (k === 'no_place') { const r = placeRead(p); return !!(r.zip || r.st || r.city || (p.place && p.place.lat != null)) || placeWords(p).length > 0; }
     if (k === 'near' || k === 'far') { const mi = milesFromHome(p), n = Number(t.v) || 0; return mi != null && (k === 'near' ? mi <= n : mi > n); }
+    if (k === 'said' && String(t.f || '').endsWith('|__end')) { const x = S.formSends.filter(y => y.projectId === p.id && y.formId === t.f.split('|')[0] && y.submittedAt).pop(); return !!x && !!t.v && (x.end || '') === (t.v === '__none' ? '' : t.v); }
+    if (k === 'said' && t.op && t.op !== 'is') { const [fid, qid] = String(t.f || '').split('|'), f = S.forms.find(y => y.id === fid), x = S.formSends.filter(y => y.projectId === p.id && y.formId === fid && y.answers && (y.submittedAt || y.answers[qid] != null)).pop(); return !!f && !!x && cfHit({ when: [{ f: qid, op: t.op, v: t.v }] }, f, x.answers); }
     if (k === 'said') { const [fid, qid] = String(t.f || '').split('|'), x = S.formSends.filter(y => y.projectId === p.id && y.formId === fid && y.answers && y.answers[qid] != null).pop(), a = x ? String(x.answers[qid]).trim().toLowerCase() : ''; return !!v && !!a && (a === v || a.split(', ').includes(v)); }
     if (k === 'date_within') return !!p.eventDate && p.eventDate >= today() && p.eventDate <= addDays(today(), Math.max(0, Number(t.v) || 0));
     if (k === 'source') return !!v && (String(p.source || '') + ' ' + JSON.stringify(p.tracking || {})).toLowerCase().includes(v);
@@ -1374,7 +1379,7 @@ function wfTest(t, p, run) {
 function wfIf(s, p, run) { const ts = (s.tests || []).filter(t => WF_TESTS[t.k]); if (!ts.length) return true; return s.any ? ts.some(t => wfTest(t, p, run)) : ts.every(t => wfTest(t, p, run)); }
 // A long question named in a few words: its last sentence, cut at a word.
 const shortQ = l => { const s = String(l || '').trim(); if (s.length <= 60) return s; const last = s.split(/(?<=[.!?])\s+/).pop(), t = last.length > 12 ? last : s; return t.length <= 60 ? t : t.slice(0, 58).replace(/\s+\S*$/, '') + '…'; };
-function wfTestText(t) { const d = WF_TESTS[t.k]; if (!d) return ''; if (t.k === 'near') return 'It is within ' + (t.v || 0) + ' miles of home'; if (t.k === 'far') return 'It is more than ' + (t.v || 0) + ' miles from home'; if (t.k === 'place') return 'It is in ' + (t.v || ''); if (t.k === 'said') { const [fid, qid] = String(t.f || '').split('|'), q = ((S.forms.find(f => f.id === fid) || {}).fields || []).find(f => f.id === qid); return '"' + (q ? shortQ(q.label) : 'a question') + '" is ' + (t.v || ''); }
+function wfTestText(t) { const d = WF_TESTS[t.k]; if (!d) return ''; if (t.k === 'near') return 'It is within ' + (t.v || 0) + ' miles of home'; if (t.k === 'far') return 'It is more than ' + (t.v || 0) + ' miles from home'; if (t.k === 'place') return 'It is in ' + (t.v || ''); if (t.k === 'said') { const [fid, qid] = String(t.f || '').split('|'), f0 = S.forms.find(f => f.id === fid) || {}, q = (f0.fields || []).find(f => f.id === qid); if (qid === '__end') return 'The ending they reached is ' + (t.v === '__none' ? 'the usual thank-you' : '"' + (((f0.ends || []).find(e => e.id === t.v) || {}).name || 'an ending') + '"'); return '"' + (q ? shortQ(cfSaid(q.label, f0)) : 'a question') + '" ' + opWords(t.op) + (['filled', 'empty'].includes(t.op) ? '' : ' ' + (t.v || '')); }
   if (d[1] === 'form') return d[0].replace('this form', '"' + ((S.forms.find(f => f.id === t.v) || {}).name || 'a form') + '"');
   return d[0] + (d[1] === 'stage' ? ' ' + stage(t.v).name : d[1] ? ' ' + (t.v == null ? '' : t.v) : ''); }
 // A step inside a path is left out when the client went down the other path (or when the "If" it hangs from was itself left out).

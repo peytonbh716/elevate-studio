@@ -29,7 +29,9 @@ function collect(src, file) {
   return found;
 }
 const exprs = [...collect(read('src/worker.js'), 'src/worker.js')].sort();
-const body = SOURCES.map(f => `/* ===== ${f} ===== */\n${read(f)}`).join('\n');
+// The rules for which question comes next and what a form works out are written once, in forms.js, and the server gets the same ones.
+const LOGIC = /\/\* form-logic:start[\s\S]*?\/\* form-logic:end \*\//.exec(read('public/js/forms.js'))[0];
+const body = SOURCES.map(f => `/* ===== ${f} ===== */\n${f === 'src/ctx-extra.js' ? LOGIC + '\n' : ''}${read(f)}`).join('\n');
 const VERSION = JSON.parse(read('package.json')).version;
 const BUILD = buildInfo(root, process.env);
 const MARKUP = /\/\* email-markup:start \*\/([\s\S]*?)\/\* email-markup:end \*\//.exec(read('public/js/core.js'))[1].replace(/^function (emailHtml|emailPlain)\(/gm, 'export function $1(');
