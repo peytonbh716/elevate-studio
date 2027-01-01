@@ -1572,6 +1572,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.43.0: beta note, reporting, terms and privacy
+
+- **Terms and Privacy** live at elevatecrm.co/terms and /privacy, in the project `elevate-referrals` (`src/legal.js`). Anything new that leaves a copy for us has to be added to the privacy page in the same release.
+- They are linked from the login page, the sign-up form, the team invite page, Help, More (phone) and Setup, through `legalLinks`. Never on client pages.
+- **Beta**: `#auth-beta` on sign-up, then `welcomeBeta` as the first screen (once, `meta.betaOk`), then the "Beta, Report a problem" line under the menu (`betaFoot`). When beta ends, take out these three, the line on join.html and the beta part of the terms.
+- **Report a problem** is a form inside Elevate: `help.report` posts to `/api/problem/tell`, which goes to the same place as the web report page. It never adds a client's page address.
+
 ## 3.42.0: refer friends
 
 The counting is a separate project (`elevate-referrals`, on elevatecrm.co/r/). This copy's side is `src/refer.js` and the screen is `public/js/refer.js`.
