@@ -1572,6 +1572,14 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.49.0: deleting a business, and archived clients
+
+- `/api/brands/:id/delete`: owner only, name typed, never the only business they own. `bizWipe` is one batch over every table with a `studio_id` (`BIZ_TABLES`) and the
+  tables that hang off them. **A new table has to be added there.** `meta` gets `gone:<id>` and `bizSweep` (at once, then every minute for 15 minutes) clears the files,
+  which sit under `<studio id>/` and `team/<studio id>/` in the storage. Keep new files under one of those. No connected assistant can delete a business; keep it that way.
+- `p.arch` (the import's id): the old CRM had them archived. They stay out of Finish your switch and are never counted as still paying, but `p.away` stays, so nothing bills them.
+- Refer friends is in the top bar for the owner (`referOn`).
+
 ## 3.48.0: screens that fill the window
 
 - `openModal(title, body, { full: true })` fills the screen: the switching screens, the check before an import, Finish your switch and "What else will you use?". Start the

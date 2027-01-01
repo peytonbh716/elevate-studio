@@ -544,12 +544,30 @@ ACT['h.teamInvite'] = async d => { const me = await hostedCall(() => api('POST',
 ACT['h.teamDel'] = async d => { const me = await hostedCall(() => api('DELETE', '/api/team/' + encodeURIComponent(d.id)), 'Login removed'); if (me) { const n = S.projects.filter(p => p.ownerId === d.id).length, rest = peopleNow().filter(x => x.id !== d.id); if (n && rest.length) return openModal('Who gets their leads?', `<form data-form="team.drop" class="stack"><input type="hidden" name="id" value="${esc(d.id)}"><p>The login is removed. They had ${n} ${n === 1 ? 'lead' : 'leads'}. Choose who takes them.</p>${sel('Give them to', 'to', [['', 'Nobody']].concat(rest.map(x => [x.id, x.name])), meId(), { id: 'td-to' })}${foot('Save')}</form>`); personGone(d.id); commit(); } };
 // The business switcher under the logo. Every business lives in this one CRM, so an update to the CRM reaches all of them at once.
 function bizMenu() {
-  const own = ME.brands.some(b => b.role === 'owner');
-  return `<div class="list" id="biz-list">${ME.brands.map(b => `<div class="item"><div class="grow"><b>${esc(b.name)}</b><div class="small muted">${esc({ owner: 'Owner', manager: 'Manager', crew: 'Crew' }[b.role] || b.role)}</div></div>${b.id === STUDIO_ID ? pill('Open now', 'good') : `<button type="button" class="btn sm primary" data-act="h.switch" data-id="${esc(b.id)}">Open</button>`}</div>`).join('')}</div>
+  const own = ME.brands.some(b => b.role === 'owner'), spare = ME.brands.filter(b => b.role === 'owner').length > 1;
+  return `<div class="list" id="biz-list">${ME.brands.map(b => `<div class="item"><div class="grow"><b>${esc(b.name)}</b><div class="small muted">${esc({ owner: 'Owner', manager: 'Manager', crew: 'Crew' }[b.role] || b.role)}</div></div>${b.id === STUDIO_ID ? pill('Open now', 'good') : `<button type="button" class="btn sm primary" data-act="h.switch" data-id="${esc(b.id)}">Open</button>`}${spare && b.role === 'owner' ? `<button type="button" class="btn sm ghost" data-act="biz.del" data-id="${esc(b.id)}" aria-label="Delete ${esc(b.name)}">Delete</button>` : ''}</div>`).join('')}</div>
     ${own ? `<form data-form="h.brandAdd" class="row nowrap" style="margin-top:14px;align-items:flex-end"><label class="field grow"><span>Add a business</span><input name="name" id="biz-new" placeholder="Name of the business" required minlength="2" maxlength="80"></label><button class="btn">Add</button></form>` : ''}
     <p class="small muted" style="margin-top:8px">Each business has its own leads, pipeline, numbers, templates, forms, and payment and email settings. Your login and any update to Elevate cover all of them.</p>`;
 }
 ACT['biz.menu'] = () => openModal('Your businesses', bizMenu());
+// Deleting a business: what goes with it, a copy to keep, and its name typed out. The server checks the name and the owner again.
+ACT['biz.del'] = async d => {
+  let b; try { await flushNow(); b = await api('GET', `/api/brands/${encodeURIComponent(d.id)}/holds`); } catch (e) { return toast(e.message, 'bad'); }
+  const n = (x, one, many) => (x ? `<li><b>${x}</b> ${x === 1 ? one : many}</li>` : ''), list = n(b.clients, 'lead or client', 'leads and clients') + n(b.invoices, 'invoice', 'invoices') + n(b.signed, 'signed contract', 'signed contracts') + n(b.galleries, 'gallery, with its photos and films', 'galleries, with their photos and films') + n(b.calls, 'upcoming call or session', 'upcoming calls and sessions');
+  openModal(`Delete ${b.name}?`, `<form data-form="biz.del" id="biz-del" data-nowords><input type="hidden" name="id" value="${esc(b.id)}">
+    ${list ? `<p>This goes with it:</p><ul class="biz-goes">${list}</ul>` : '<p>There are no clients, invoices or galleries in it.</p>'}
+    ${b.autopay ? `<div class="note warn" id="biz-pay"><span><b>${b.autopay} ${b.autopay === 1 ? 'client pays' : 'clients pay'} by saved card.</b> Those payments stop.</span></div>` : ''}
+    <p>Its website, forms, booking page and client links stop working${b.domains.length ? `, and so does <b>${esc(b.domains.join(', '))}</b>` : ''}.${b.team ? ` ${b.team} ${b.team === 1 ? 'person on its team loses' : 'people on its team lose'} access.` : ''} Your other businesses stay as they are.</p>
+    <p><a href="/api/brands/${encodeURIComponent(b.id)}/backup" download id="biz-copy">Download a copy first</a> <span class="small muted">Leads, clients, invoices and settings. Not photos or files.</span></p>
+    <label class="field"><span>Type <b>${esc(b.name)}</b> to delete it. This cannot be undone.</span><input class="inp" name="name" id="biz-name" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <div class="modal-foot"><button type="button" class="btn" data-act="biz.menu">Keep it</button><button class="btn danger" id="biz-go" disabled>Delete for good</button></div></form>`, { noFocus: true });
+  const name = document.getElementById('biz-name'), go1 = document.getElementById('biz-go'), flat = t => String(t || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(); if (name) name.addEventListener('input', () => { go1.disabled = flat(name.value) !== flat(b.name); });
+};
+FORM['biz.del'] = async v => {
+  const go1 = document.getElementById('biz-go'); if (go1) go1.disabled = true;
+  try { const r = await api('POST', `/api/brands/${encodeURIComponent(v.id)}/delete`, { name: v.name }); if (r.open) { location.href = '/app'; return; } ME.brands = ME.brands.filter(b => b.id !== v.id); openModal('Your businesses', bizMenu()); toast('Business deleted'); }
+  catch (e) { toast(e.message, 'bad'); if (go1) go1.disabled = false; }
+};
 ACT['h.switch'] = async d => { try { await flushNow(); await api('POST', '/api/switch', { studio: d.id }); location.href = '/app'; } catch (e) { toast(e.message, 'bad'); } };
 FORM['h.brandAdd'] = async v => { try { await flushNow(); await api('POST', '/api/brands', { name: v.name, tz: (S.settings.studio && S.settings.studio.tz) || '', look: (S.settings.studio && S.settings.studio.look) || '' }); location.href = '/app'; } catch (e) { toast(e.message, 'bad'); } };
 FORM['h.password'] = async (v, f) => { try { await api('POST', '/api/password', v); toast('Password changed'); f.reset(); } catch (e) { toast(e.message, 'bad'); } };

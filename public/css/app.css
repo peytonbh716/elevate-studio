@@ -2198,3 +2198,7 @@ details.card.et-sec,#content details.card.et-sec{padding:0;margin-bottom:6px;bor
   .item[data-on] .inp[data-chg="tm.pay"]{width:72px!important} .item[data-on]>.btn{padding-left:11px;padding-right:11px}
   #content .list>.item>.grow:has(~.num):has(~.btn:last-child){min-width:min(100%,150px)}
 }
+
+.biz-goes{margin:6px 0 14px;padding-left:20px;display:grid;gap:4px} #biz-del{display:grid;gap:12px} #biz-del>p{margin:0} #biz-del .btn.danger:disabled{opacity:.45;cursor:default} #biz-list .item{flex-wrap:wrap}
+@media (min-width:701px) and (max-width:1080px){.top-b#refer-btn{padding:0;width:44px}}
+@media (max-width:380px){.topbar #refer-btn{display:none}}
