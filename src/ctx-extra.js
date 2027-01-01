@@ -834,7 +834,7 @@ function serverTidy() {
   const live = SERVER_LIVE, b = baseState();
   KEYS.forEach(k => { if (S[k] == null) S[k] = b[k]; });
   S.settings = Object.assign(b.settings, S.settings);
-  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000), track: !!(S.settings.email || {}).track };   // the mode is the server's to decide; the signature is the studio's
+  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000), track: !!(S.settings.email || {}).track, fromName: mailName((S.settings.email || {}).fromName) };   // the mode is the server's to decide; the signature is the studio's
   S.settings.payments = Object.assign({ link: '' }, S.settings.payments);
   b.emailTpls.filter(t => t.key && !S.emailTpls.some(x => x.key === t.key)).forEach(t => S.emailTpls.push(t));
   return (S.settings.studio && S.settings.studio.tz) || '';

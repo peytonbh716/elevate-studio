@@ -463,8 +463,10 @@ async function runStudio(studioId, base, fn, incoming, opts) {
 // Connect Gmail uses the studio's own mailbox. MAIL_TEST_HOST points both at a stand-in server during tests.
 const smtpHost = cfg => ({ user: cfg.gmailUser, pass: cfg.gmailPass, tls: !VARS.MAIL_TEST_HOST, host: VARS.MAIL_TEST_HOST || 'smtp.gmail.com', port: Number(VARS.SMTP_TEST_PORT) || 465 });
 const imapHost = cfg => ({ user: cfg.gmailUser, pass: cfg.gmailPass, tls: !VARS.MAIL_TEST_HOST, host: VARS.MAIL_TEST_HOST || 'imap.gmail.com', port: Number(VARS.IMAP_TEST_PORT) || 993 });
+// The name clients see, for the places that send without the studio's data at hand.
+const fromOf = async sid => (await withStudio(sid, null, api => api.call('mailFrom()')).catch(() => ({ out: {} }))).out.from || '';
 async function sendOne(cfg, st, m) {
-  const fromName = String(st.name).replace(/[<>"\r\n]/g, ''), subject = String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300);
+  const fromName = String(st.from || st.name).replace(/[<>"\r\n]/g, ''), subject = String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300);
   // Every email goes out twice in one message: as plain text, and as the designed version (bold, links, images) made from the same text.
   if (m.links) m = Object.assign({}, m, { body: `${m.body}\n\n${m.links}` });   // files that go as a download link instead
   const files = m.att || [], text = emailPlain(m.body), html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>${m.pixel ? `<img src="${m.pixel}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}`;
@@ -648,7 +650,7 @@ async function mailFiles(api, m) {
 async function deliverMail(api) {
   const list = api.call("S.messages.filter(m => m.dir === 'out' && m.status === 'sending').slice(0, 12).map(m => { if (S.settings.email.track && !m.team && !m.ok) m.ok = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); return { id: m.id, n: m.tries || 0, to: m.to, subject: m.subject, body: m.body, ok: m.ok || '', pid: m.projectId, files: (m.files || []).slice(0, 10), fk: (m.files || []).length ? (m.fk = m.fk || Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(16).padStart(2, '0')).join('')) : '' }; })");
   if (!list.length) return;
-  const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), base = api.call('PORTAL_BASE') || '';
+  const st = api.call('mailFrom()'), base = api.call('PORTAL_BASE') || '';
   for (const m of list) {
     let r; if (m.ok && base) m.pixel = `${base}/api/public/seen/${api.studio.id}.${m.id}.${m.ok}.gif`;
     if (!isEmail(m.to)) r = { status: 'failed', error: 'No valid email address for this person.' };
@@ -744,14 +746,14 @@ async function deliverTexts(api) {
 /* ---------- campaigns: a few emails a minute, each claimed first so none goes twice ---------- */
 async function deliverCampaigns(api) {
   const bulk = api.cfg.bulk; if (!api.cfg.email && !bulk) return; const list = api.call('campaignBatch(a)', { n: bulk ? 100 : 10, bulk: !!bulk }); if (!list.length) return;
-  const st = api.call('({ name: S.settings.studio.name, email: S.settings.studio.email })'), sid = api.studio.id, keys = JSON.stringify(list.map(m => m.key)), got = new Set((await q("insert into sent(studio_id, id, status) select $1, value, 'claimed' from json_each($2) where true on conflict do nothing returning id", [sid, keys])).map(r => r.id)), go = list.filter(m => got.has(m.key)); if (!go.length) return;
+  const st = api.call('mailFrom()'), sid = api.studio.id, keys = JSON.stringify(list.map(m => m.key)), got = new Set((await q("insert into sent(studio_id, id, status) select $1, value, 'claimed' from json_each($2) where true on conflict do nothing returning id", [sid, keys])).map(r => r.id)), go = list.filter(m => got.has(m.key)); if (!go.length) return;
   const mark = async (l, ok) => { if (!l.length) return; await q('update sent set status=$1 where studio_id=$2 and id in (select value from json_each($3))', [ok ? 'sent' : 'failed', sid, JSON.stringify(l.map(m => m.key))]); l.forEach(m => api.call('campaignMark(a)', { cid: m.cid, step: m.step, ok })); };
   if (bulk) { const r = await resendBatch(bulk, st, go); if (r === 'later') { await q('delete from sent where studio_id=$1 and id in (select value from json_each($2))', [sid, JSON.stringify(go.map(m => m.key))]); api.call('campaignAgain(a)', { list: go.map(m => ({ cid: m.cid, sid: m.sid, step: m.step })) }); } else await mark(go, r === 'sent'); return; }
   for (const m of go) { let ok = false; try { const r = await sendOne(api.cfg, st, m); ok = !!r && r.status === 'sent'; } catch (e) { console.error('campaign send', e.message); } await mark([m], ok); }
 }
 // Up to 100 list emails in one request to Resend. "later" means its limit was reached or it was unreachable, so nothing went out and they wait an hour.
 async function resendBatch(b, st, list) {
-  const name = String(st.name).replace(/[<>"\r\n]/g, ''), body = list.map(m => ({ from: `${name} <${b.fromEmail}>`, to: [m.to], subject: String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: emailPlain(m.body), html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>`, ...(isEmail(st.email) ? { reply_to: st.email } : {}), ...(m.unsub ? { headers: { 'List-Unsubscribe': `<${m.unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }));
+  const name = String(st.from || st.name).replace(/[<>"\r\n]/g, ''), body = list.map(m => ({ from: `${name} <${b.fromEmail}>`, to: [m.to], subject: String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: emailPlain(m.body), html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>`, ...(isEmail(st.email) ? { reply_to: st.email } : {}), ...(m.unsub ? { headers: { 'List-Unsubscribe': `<${m.unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }));
   try { const r = await fetch(RESEND_URL() + '/emails/batch', { method: 'POST', headers: { Authorization: 'Bearer ' + b.resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': sha(list.map(m => m.key).join('|')).slice(0, 64) }, signal: AbortSignal.timeout(20000), body: JSON.stringify(body) }); if (r.ok) return 'sent'; const j = await r.json().catch(() => ({})); console.error('resend batch', r.status, String(j.message || '').slice(0, 160)); return r.status === 429 || r.status >= 500 ? 'later' : 'failed'; }
   catch (e) { console.error('resend batch', e.message); return 'later'; }
 }
@@ -1915,7 +1917,7 @@ app.post('/api/list/test', auth, staff, sameSite, limit('testmail', 20, 36e5), w
   const acc = await accessOf(req); if (acc && !acc.pages.includes('messages')) throw new HttpError(403, 'Your login cannot send email.');
   const b = req.body || {}, cfg = await studioCfg(req.user.studio_id), subject = String(b.subject || '').trim().slice(0, 300), text = String(b.body || '').slice(0, 20000); if (!cfg.email && !cfg.bulk) throw new HttpError(400, 'Connect your email first, under Setup, Settings.'); if (!subject || !text.trim()) throw new HttpError(400, 'Write a subject and a message first.');
   const [s] = await q('select name from studios where id=$1', [req.user.studio_id]), first = String(req.user.name || '').trim().split(/\s+/)[0] || 'there', put = t => t.replace(/\{\{\s*first\s*\}\}/g, first).replace(/\{\{\s*name\s*\}\}/g, req.user.name || 'there');
-  const r = await sendOne(cfg.bulk || cfg, { name: s.name, email: '' }, { to: req.user.email, subject: '[Test] ' + put(subject), body: put(text) + '\n{foot}\n(Your business name, mailing address and an unsubscribe link go here.)' }); if (r.status !== 'sent') throw new HttpError(400, r.error || 'It could not be sent.'); res.json({ to: req.user.email });
+  const r = await sendOne(cfg.bulk || cfg, { name: s.name, email: '', from: await fromOf(req.user.studio_id) }, { to: req.user.email, subject: '[Test] ' + put(subject), body: put(text) + '\n{foot}\n(Your business name, mailing address and an unsubscribe link go here.)' }); if (r.status !== 'sent') throw new HttpError(400, r.error || 'It could not be sent.'); res.json({ to: req.user.email });
 }));
 /* ---------- the email list's sign-up page and the unsubscribe link ---------- */
 app.get('/subscribe/:slug', page('subscribe.html')); app.get('/unsubscribe/:token', page('subscribe.html'));
@@ -1941,7 +1943,7 @@ app.post('/api/agreements/:id/send', auth, staff, sameSite, limit('agsend', 40, 
   const acc = await accessOf(req); if (acc && (!acc.pages.includes('money') || acc.own)) throw new HttpError(403, 'Your role does not include team agreements.');
   const o = (await withStudio(req.user.studio_id, baseUrl(req), api => api.call('agreementSend(a)', { id: String(req.params.id), base: baseUrl(req) }))).out; if (!o || o.error) throw new HttpError(400, (o && o.error) || 'That agreement was not found.');
   let emailed = false; try { const cfg = await studioCfg(req.user.studio_id), [st] = await q('select id, name, slug from studios where id=$1', [req.user.studio_id]);
-    if (cfg.email || cfg.gmail) { const r = await sendOne(cfg, Object.assign({}, st, { email: req.user.email }), { to: o.to, subject: `${st.name}: ${o.title} to sign`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nHere is the agreement for our work together. Please read it and sign at this link:\n\n${o.link}\n\nThank you,\n${req.user.name || st.name}` }); emailed = !!(r && r.ok !== false); } } catch (e) { console.error('agreement email', e.message); }
+    if (cfg.email || cfg.gmail) { const r = await sendOne(cfg, Object.assign({}, st, { email: req.user.email, from: await fromOf(req.user.studio_id) }), { to: o.to, subject: `${st.name}: ${o.title} to sign`, body: `Hi ${String(o.name || 'there').split(' ')[0]},\n\nHere is the agreement for our work together. Please read it and sign at this link:\n\n${o.link}\n\nThank you,\n${req.user.name || st.name}` }); emailed = !!(r && r.ok !== false); } } catch (e) { console.error('agreement email', e.message); }
   res.json({ link: o.link, emailed });
 }));
 
@@ -2780,7 +2782,7 @@ app.get('/api/status/db', auth, owner, limit('dbwhere', 60, 36e5), wrap(async (r
 app.post('/api/status/check-update', auth, owner, sameSite, limit('upd', 12, 36e5), wrap(async (req, res) => { let error = ''; try { if (!(await checkUpdate())) error = 'This copy has no update address set.'; } catch (e) { error = 'The update address could not be read: ' + String(e.message || e).slice(0, 100); } res.json({ update: await updateFor(), error }); }));
 app.post('/api/status/test-email', auth, owner, sameSite, limit('testmail', 10, 36e5), wrap(async (req, res) => {
   const cfg = await studioCfg(req.user.studio_id); if (!cfg.email) throw new HttpError(400, 'Email is not connected yet. Settings, then Email.');
-  const [st] = await q('select name from studios where id=$1', [req.user.studio_id]), r = await sendOne(cfg, { name: st.name, email: '' }, { to: req.user.email, subject: 'Test email from your CRM', body: 'This is a test. If you are reading it, your CRM can send email.' });
+  const [st] = await q('select name from studios where id=$1', [req.user.studio_id]), r = await sendOne(cfg, { name: st.name, email: '', from: await fromOf(req.user.studio_id) }, { to: req.user.email, subject: 'Test email from your CRM', body: 'This is a test. If you are reading it, your CRM can send email.' });
   if (r.status !== 'sent') throw new HttpError(400, r.error || 'The test email was not sent.'); res.json({ ok: true, to: req.user.email });
 }));
 app.post('/api/backup', auth, owner, sameSite, limit('backup', 20, 36e5), wrap(async (req, res) => {

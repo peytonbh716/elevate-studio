@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.46.0";
+export const VERSION = "3.47.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -1672,6 +1672,9 @@ function listSigned(body) {
   let n = lines.length; while (n && (!lines[n - 1].trim() || same(lines[n - 1]))) n--;
   return (n ? lines.slice(0, n).join('\n') : text) + '\n\n' + sig;
 }
+// Who an email to a client is from, as their inbox shows it: the name the studio chose, or else the business name.
+const mailName = v => String(v || '').replace(/[<>"\\,;:@\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+const mailFrom = () => ({ name: S.settings.studio.name, email: S.settings.studio.email, from: mailName(S.settings.email.fromName) });
 function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
@@ -4286,7 +4289,7 @@ function serverTidy() {
   const live = SERVER_LIVE, b = baseState();
   KEYS.forEach(k => { if (S[k] == null) S[k] = b[k]; });
   S.settings = Object.assign(b.settings, S.settings);
-  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000), track: !!(S.settings.email || {}).track };   // the mode is the server's to decide; the signature is the studio's
+  S.settings.email = { mode: live ? 'live' : 'log', signature: String((S.settings.email || {}).signature || '').slice(0, 4000), track: !!(S.settings.email || {}).track, fromName: mailName((S.settings.email || {}).fromName) };   // the mode is the server's to decide; the signature is the studio's
   S.settings.payments = Object.assign({ link: '' }, S.settings.payments);
   b.emailTpls.filter(t => t.key && !S.emailTpls.some(x => x.key === t.key)).forEach(t => S.emailTpls.push(t));
   return (S.settings.studio && S.settings.studio.tz) || '';
@@ -5066,6 +5069,7 @@ function refundAsk(a) {
     "lrSlice()": function (a) { return (lrSlice()); },
     "mailAsk(a)": function (a) { return (mailAsk(a)); },
     "mailCame(a)": function (a) { return (mailCame(a)); },
+    "mailFrom()": function (a) { return (mailFrom()); },
     "mailSeen(a)": function (a) { return (mailSeen(a)); },
     "mailTold(a)": function (a) { return (mailTold(a)); },
     "markPaid(a.d.invoiceId, a.d.partId, a.d.amount, \"Autopay, \" + a.d.card, a.ref)": function (a) { return (markPaid(a.d.invoiceId, a.d.partId, a.d.amount, "Autopay, " + a.d.card, a.ref)); },
