@@ -638,6 +638,10 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.38.1', [
+    ['Instagram AI can answer while you are away', 'For Instagram connected through Composio. Open Messages, Instagram, Answer with AI, and turn on Keep checking when Elevate is closed.'],
+    ['Shorter Status page', 'Your newest backup shows first. The rest are under Older backups.']
+  ]],
   ['3.38.0', [
     ['Your AI can answer Instagram messages', 'Use Claude, ChatGPT, Grok, Gemini or another AI. Open Messages, Instagram and press Answer with AI. It is off until you turn it on.'],
     ['It only answers, never starts', 'Please never use AI to start new Instagram conversations. Automatic first messages can get your account restricted or banned.'],
