@@ -18,6 +18,7 @@ import { smtpSend, imapNew } from './mail.js';
 import { mountNotes, NOTES_SQL } from './notes.js';
 import { mountCalls, CALLS_SQL } from './calls.js';
 import { mountTeamFiles, TEAM_SQL } from './teamfiles.js';
+import { mountRefer } from './refer.js';
 
 let VARS = {};                                     // settings and bindings Cloudflare hands to each request
 const als = new AsyncLocalStorage();               // lets background work outlive the response that started it
@@ -1195,7 +1196,7 @@ app.get('/help-video/:id', limit('helpv', 900, 6e4), wrap(async (req, res) => {
   res.sendBytes(all, 'video/mp4');
 }));
 
-app.get('/api/signup-open', wrap(async (req, res) => { const first = await isFirstRun(); res.json({ open: first || VARS.ALLOW_SIGNUPS === 'true', first, inn: !first && !!(await userOf(req)) }); }));
+app.get('/api/signup-open', wrap(async (req, res) => { const first = await isFirstRun(); bg(REFER.seen(req)); res.json({ open: first || VARS.ALLOW_SIGNUPS === 'true', first, inn: !first && !!(await userOf(req)) }); }));
 app.post('/api/signup', sameSite, limit('signup', 8, 36e5), wrap(async (req, res) => {
   if (!(await signupsOpen())) throw new HttpError(403, 'Sign-ups are closed on this site.');
   const b = req.body || {}, email = String(b.email || '').trim().toLowerCase(), name = String(b.studio || '').trim().slice(0, 80), owner = String(b.name || '').trim().slice(0, 80), pw = String(b.password || ''), tz = validZone(String(b.tz || '')) ? String(b.tz) : defaultZone();
@@ -1210,6 +1211,7 @@ app.post('/api/signup', sameSite, limit('signup', 8, 36e5), wrap(async (req, res
   await q('insert into users(id, studio_id, email, pass, name) values($1,$2,$3,$4,$5)', [userId, studio.id, email, await hashPass(pw), owner]);
   await q('insert into memberships(user_id, studio_id, role) values($1,$2,$3)', [userId, studio.id, 'owner']);
   await seedStudio(studio.id, baseUrl(req), { name, owner, email, tz }, false);   // starts empty; sample data can be loaded from the Home screen
+  await REFER.born(b.ref).catch(e => console.error('referral', e.message));   // never in the way of making an account
   await signedIn(req, res, userId); res.json({ ok: true });
 }));
 async function seedStudio(id, base, who, samples) { await withStudio(id, base, api => api.call("(S = baseState(), stdUnlock('Pipeline'), a.samples && addSampleClients(), Object.assign(S.settings.studio, a.who), S.settings.meta.setup = true, EVENTS.length = 0, ensureTokens(mkToken), tick(), EVENTS.length = 0, true)", { who, samples })); }
@@ -1335,7 +1337,7 @@ async function mePayload(req, cfgHave, have) {
   const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]];
   if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]]);
   const [[studio], brands, secretRows, team, hooks, keys, hookLog] = have || await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
-  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, metaLeads: !!cfg.mlToken, metaLeadErr: Number(cfg.mlBad) >= 2 ? cfg.mlErr : '', manychat: cfg.manychat, igdm: cfg.igdm, igName: cfg.socIgName, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.zoomAttach, zoomHears: !!cfg.composioZoom, calendlyAll: !!cfg.calendlyAll, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, stripeName: cfg.stripeName, stripeAccts: cfg.stripe && Object.keys(cfg.stripeX).length ? [{ id: '', name: cfg.stripeName || 'Main account' }].concat(Object.entries(cfg.stripeX).map(([id, y]) => ({ id, name: y.name, wh: !!y.wh }))) : [], paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
+  const me = { refer: REFER.sees(req.user, brands), studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, metaLeads: !!cfg.mlToken, metaLeadErr: Number(cfg.mlBad) >= 2 ? cfg.mlErr : '', manychat: cfg.manychat, igdm: cfg.igdm, igName: cfg.socIgName, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.zoomAttach, zoomHears: !!cfg.composioZoom, calendlyAll: !!cfg.calendlyAll, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, stripeName: cfg.stripeName, stripeAccts: cfg.stripe && Object.keys(cfg.stripeX).length ? [{ id: '', name: cfg.stripeName || 'Main account' }].concat(Object.entries(cfg.stripeX).map(([id, y]) => ({ id, name: y.name, wh: !!y.wh }))) : [], paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
   // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
   me.people = (team || []).map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], owner: u.role === 'owner' }));
@@ -3021,6 +3023,7 @@ const GALS = mountGalleries(app, { bg, owner, social: { cfg: studioCfg, run: com
   selection: async (sid, base, d) => (await withStudio(sid, base, api => api.call('gallerySelection(a)', d))).out,
   proofed: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryProof(a)', d))).out });
 const storeNow = () => { const small = smallStore({ q, HttpError }); return VARS.GALLERY ? bothStores(VARS.GALLERY, small) : small; };
+const REFER = mountRefer(app, { q, getMeta, setMeta, auth, sameSite, limit, wrap, HttpError, baseUrl, VERSION, vars: () => VARS });
 const TEAMF = mountTeamFiles(app, { q, sameSite, limit, wrap, HttpError, rid, bucket: () => VARS.GALLERY || null, userOf, accessOf, seeSet, baseUrl,
   teamOf: async (sid, email) => (await withStudio(sid, null, api => api.call('teamOf(a)', email))).out, projectOk: async (sid, pid) => !!(await withStudio(sid, null, api => api.call('!!proj(a)', pid))).out,
   face: async sid => (await seeStudio(sid, null, SEE.look, api => api.call('({ name: S.settings.studio.name, look: clientLook() })'))).out,
@@ -3058,6 +3061,7 @@ async function nudgeCarts() {
   for (const c of rows) { await q('update gallery_carts set nudged=1 where gallery_id=$1 and email=$2', [c.gallery_id, c.email]); const [g] = await q('select name, project_id, token, live from galleries where id=$1', [c.gallery_id]); if (!g || !g.live) continue;
     await withStudio(c.studio_id, c.base || null, api => api.call('cartNudge(a)', { projectId: g.project_id, email: c.email, gallery: g.name, n: c.n, url: `${c.base}/g/${g.token}` })).catch(e => console.error('cart reminder failed', e.message)); }
 }
+let referDone = false;
 async function everyMinute(when) {
   const now = new Date(when || Date.now()), minute = now.getUTCMinutes(), pull = minute % 10 === 0 || VARS.CAL_EVERY_RUN === '1', mail = minute % 5 === 0 || VARS.MAIL_EVERY_RUN === '1';
   await nudgeCarts().catch(e => console.error('cart reminders failed', e.message));
@@ -3072,6 +3076,7 @@ async function everyMinute(when) {
     if (pull) await TEAMF.sweep(s.id).catch(e => console.error('team files', e.message));
     if (mail) await pullMail(s.id).catch(() => { });
   }
+  if (!referDone) referDone = (await REFER.tick().catch(e => console.error('referral', e.message))) || false;   // once it has checked in, this asks nothing more
   if (Date.now() - cronNoted > 4 * 6e4) { cronNoted = Date.now(); await setMeta('cron_at', new Date().toISOString()); }   // shown on the Status page
   await q('delete from sessions where expires_at < now()'); await q("delete from pending_pay where created_at < now() - interval '14 days'");
   // Once a day: look for a newer version and clear out old sign-in records.
