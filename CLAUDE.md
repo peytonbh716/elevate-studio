@@ -1571,6 +1571,20 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.40.0: Meta lead forms and date clashes
+
+**Meta lead forms.** `mlRun` in `src/worker.js` reads the studio's own instant forms every two minutes with its own system user token (`ml_token`), then `metaLeadsIn`
+(`src/ctx-extra.js`) makes the leads. The screen is `mlfDraw` in hosted.js; where each form's leads go is `settings.metaLeads` (`def`, and `forms[id]` over it).
+
+- It only reads. There is no webhook, so no app secret and no public address for Meta. Leads and forms need the page's own token, which `mlLook` gets from `me/accounts`.
+- `ml_seen` holds how far each form was read and the last 600 ids. It moves only after the leads are saved, so an outage or an expired token loses nobody. Connecting again keeps it.
+- A lead's message has `mid` = `meta:<id>`. Older leads (`/api/metaforms/past`) come in with `quiet`: no email, no workflow, `noAuto`.
+- A form that is off moves on without bringing anyone in, so switching it on again does not flood the pipeline.
+- Keys never go to the browser. `mlPub` is what it may see.
+
+**Date clashes.** `conflictsFor` is booked days only, and first replies and workflow tests go by it. `leadClash` is two open leads on one day and is only ever shown to
+the studio. Never use it in anything a client reads. `settings.clash.many` is how many events fit in a day, for both. `clashTag` makes the words on the card.
+
 ## 3.39.0: the test group, going back, and error notes
 
 **Releasing.** Merging to `main` no longer reaches everyone. Copies follow the `steady` branch; a copy with `early-updates.txt` (the test group) follows `main`.
