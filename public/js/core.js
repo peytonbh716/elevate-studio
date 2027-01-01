@@ -25,6 +25,8 @@ function emailInline(s) {   // s is already HTML-escaped
   return s;
 }
 function emailHtml(text) {
+  // What follows {foot} (the address and the unsubscribe link) is laid out on its own, so a centered or side-by-side signature never pulls it in.
+  const foot = String(text ?? '').indexOf('\n{foot}\n'); if (foot >= 0) return emailHtml(String(text).slice(0, foot)) + '<br><br>' + emailHtml(String(text).slice(foot + 8));
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
   const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
   String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); const al = /^\{al:(center|right)\}(.*)$/.exec(l); out.push(al ? `<div align="${al[1]}" style="text-align:${al[1]}">${emailInline(E(al[2])) || '<br>'}</div>` : emailInline(E(l.replace(/^\{al:\w+\}/, ''))) + '<br>'); } });
@@ -38,7 +40,7 @@ function emailHtml(text) {
 }
 // The same email with the markup taken out, for mail apps that show plain text.
 function emailPlain(text) {
-  return fmtStrip(text).replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => `${t.trim()}: ${u.replace(/^mailto:/, '')}`).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\([^)\n]*\)/g, '$1').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+  return fmtStrip(text).replace(/\n\{foot\}\n/g, '\n\n').replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => `${t.trim()}: ${u.replace(/^mailto:/, '')}`).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\([^)\n]*\)/g, '$1').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 /* email-markup:end */

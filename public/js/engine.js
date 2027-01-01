@@ -1162,6 +1162,17 @@ function docFields(f, link) {
 }
 // The files that go with an email or sit on a template: up to ten, each a file already kept in Elevate.
 const mailFileList = l => (Array.isArray(l) ? l : []).filter(f => f && f.id).slice(0, 10).map(f => ({ id: String(f.id), name: String(f.name || 'File').slice(0, 120), size: Number(f.size) || 0 }));
+/* An email to the list with the studio's signature under it, once. A sign-off typed by hand that the signature already says (the name,
+   the same link) makes room for it, so nobody reads the name twice. "Talk soon," stays. */
+function listSigned(body) {
+  const sig = String(S.settings.email.signature || '').trim(), text = String(body || '').replace(/\s+$/, ''); if (!sig || text.includes(sig)) return text;
+  const low = s => String(s || '').trim().toLowerCase(), url = u => low(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#]+$/, ''), URL_RX = /^(?:https?:\/\/|www\.)?[^\s/]+\.[^\s/]+(?:\/\S*)?$/i;
+  const said = emailPlain(sig.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '')).split('\n').map(low).filter(Boolean), names = said.filter(x => !URL_RX.test(x)), owner = low(S.settings.studio.owner), links = (sig.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '').match(/https?:\/\/[^\s)]+/g) || []).map(url).concat(said.filter(x => URL_RX.test(x)).map(url));
+  if (owner && names.some(x => x.includes(owner))) names.push(owner, owner.split(/\s+/)[0]); else if (names[0] && /^[^\s]+ [^\s]+$/.test(names[0])) names.push(names[0].split(' ')[0]);
+  const lines = text.split('\n'), same = l => { const k = /^\[[^\]\n]*\]\((https?:\/\/[^\s)]+)\)$/.exec(l.trim()), t = low(emailPlain(l)).replace(/^[-\u2013\u2014~]\s*/, ''); return k ? links.includes(url(k[1])) : names.includes(t) || (URL_RX.test(t) && links.includes(url(t))); };
+  let n = lines.length; while (n && (!lines[n - 1].trim() || same(lines[n - 1]))) n--;
+  return (n ? lines.slice(0, n).join('\n') : text) + '\n\n' + sig;
+}
 function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
