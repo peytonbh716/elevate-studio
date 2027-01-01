@@ -1165,7 +1165,7 @@ const mailFileList = l => (Array.isArray(l) ? l : []).filter(f => f && f.id).sli
 /* An email to the list with the studio's signature under it, once. A sign-off typed by hand that the signature already says (the name,
    the same link) makes room for it, so nobody reads the name twice. "Talk soon," stays. */
 function listSigned(body) {
-  const sig = String(S.settings.email.signature || '').trim(), text = String(body || '').replace(/\s+$/, ''); if (!sig || text.includes(sig)) return text;
+  const sig = String(S.settings.email.signature || '').trim(), text = String(body || '').replace(/\s+$/, ''); if (!sig || text.includes(sig) || /(?:^|\n)\s*sent from my [\w ]{2,20}\.?$/i.test(text)) return text;   // an email made to look typed on a phone stays that way
   const low = s => String(s || '').trim().toLowerCase(), url = u => low(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#]+$/, ''), URL_RX = /^(?:https?:\/\/|www\.)?[^\s/]+\.[^\s/]+(?:\/\S*)?$/i;
   const said = emailPlain(sig.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '')).split('\n').map(low).filter(Boolean), names = said.filter(x => !URL_RX.test(x)), owner = low(S.settings.studio.owner), links = (sig.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '').match(/https?:\/\/[^\s)]+/g) || []).map(url).concat(said.filter(x => URL_RX.test(x)).map(url));
   if (owner && names.some(x => x.includes(owner))) names.push(owner, owner.split(/\s+/)[0]); else if (names[0] && /^[^\s]+ [^\s]+$/.test(names[0])) names.push(names[0].split(' ')[0]);
