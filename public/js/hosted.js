@@ -10,6 +10,7 @@ async function api(method, url, body, early) {
   const r = (early && await early) || await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-CRM': '1' }, credentials: 'same-origin', body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) { location.href = '/login'; return new Promise(() => { }); }
   const j = await r.json().catch(() => ({}));
+  if (j.problem && window.errServer) errServer(j.problem);
   if (!r.ok) throw Object.assign(new Error(j.error || 'The server could not complete that.'), { status: r.status });
   return j;
 }
