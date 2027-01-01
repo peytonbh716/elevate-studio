@@ -1539,6 +1539,45 @@ app.post('/api/brands', auth, owner, sameSite, limit('brand', 10, 36e5), wrap(as
   await seedStudio(id, baseUrl(req), { name, owner: req.user.name || 'Your Name', email: req.user.email, tz, look }, false);
   await q('update sessions set studio_id=$1 where id=$2', [id, req.user.session_id]); res.json({ ok: true });
 }));
+/* Deleting a business, for good. Only its owner can, they type its name, and nobody can delete the only business they have.
+   The business and everybody's way in go first, in one step, so nothing runs for it again. What it kept goes with them, and its files follow:
+   bizSweep runs at once and again from the every-minute job until nothing is left, because a big business takes more than one go.
+   A new table with a studio_id, or one that hangs off such a table, has to be added to bizWipe. */
+const BIZ_TABLES = ['docs', 'secrets', 'api_keys', 'hooks', 'hook_log', 'paid_sessions', 'autopay', 'files', 'assets', 'pending_pay', 'backups', 'sent', 'push_subs', 'oauth_codes', 'oauth_tokens', 'invites', 'text_media', 'form_stats', 'form_files',
+  'galleries', 'gallery_items', 'gallery_lists', 'gallery_visitors', 'gallery_notes', 'gallery_carts', 'gallery_posts', 'site_domains', 'social_posts', 'notes', 'calls', 'call_text', 'team_spaces', 'team_files', 'team_links', 'lr_keys', 'memberships'];
+const bizWipe = sid => [
+  'delete from file_chunks where file_id in (select id from files where studio_id=?1 union select id from form_files where studio_id=?1)',
+  'delete from text_media_chunks where media_id in (select id from text_media where studio_id=?1)',
+  'delete from team_parts where file_id in (select id from team_files where studio_id=?1)',
+  'delete from team_notes where space_id in (select id from team_spaces where studio_id=?1)',
+  ...BIZ_TABLES.map(t => `delete from ${t} where studio_id=?1`), "delete from meta where key='busydays:' || ?1", 'delete from studios where id=?1',
+  // Everyone who worked in it goes on to another business of theirs, if they have one.
+  'update sessions set studio_id=null where studio_id=?1', 'update users set studio_id=(select m.studio_id from memberships m where m.user_id=users.id limit 1) where studio_id=?1 and exists (select 1 from memberships m where m.user_id=users.id)'
+].map(s => VARS.DB.prepare(s).bind(sid));
+async function bizSweep(sid) {
+  const mark = 'gone:' + sid, at = Number(await getMeta(mark)) || 0; if (!at || (await q('select 1 from studios where id=$1', [sid])).length) return;   // never a business that is still there
+  await VARS.DB.batch(bizWipe(sid)); let more = false;   // again, for anything that was being saved at the very moment it was deleted
+  for (const prefix of VARS.GALLERY ? [sid + '/', `team/${sid}/`] : []) for (let i = 0; i < 3; i++) { const l = await VARS.GALLERY.list({ prefix, limit: 900 }); if (l.objects.length) await VARS.GALLERY.delete(l.objects.map(o => o.key)); if (!l.truncated) break; if (i === 2) more = true; }
+  const small = smallStore({ q, HttpError }), ks = await q('select k from gallery_blobs where n=0 and k >= $1 and k < $2 limit 60', [sid + '/', sid + '0']); if (ks.length) { await small.delete(ks.map(x => x.k)); more = more || ks.length === 60; }
+  if (!more && Date.now() - at > 15 * 6e4) await q('delete from meta where key=$1', [mark]);
+}
+const bizGone = async () => { for (const m of await q("select key from meta where key >= 'gone:' and key < 'gone;' limit 3")) await bizSweep(m.key.slice(5)).catch(e => console.error('clearing a deleted business', e.message)); };
+const sameName = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+async function bizMine(req) {
+  const own = await q("select s.id, s.name from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 and m.role='owner'", [req.user.id]), b = own.find(x => x.id === req.params.id);
+  if (!b) throw new HttpError(403, 'Only the owner of a business can delete it.'); if (own.length < 2) throw new HttpError(400, 'This is your only business, so it cannot be deleted. Add another one first.'); return b;
+}
+// What would go, for the window that asks.
+app.get('/api/brands/:id/holds', auth, limit('brandholds', 60, 36e5), wrap(async (req, res) => {
+  const b = await bizMine(req), n = async (sql, p = [b.id]) => Number(((await q(sql, p))[0] || {}).n) || 0;
+  const r = await withStudio(b.id, null, api => api.call("({ clients: S.projects.filter(p => !p.sample && p.status !== 'books').length, invoices: S.invoices.filter(i => !i.sample && i.status !== 'draft').length, signed: S.contracts.filter(c => !c.sample && c.status === 'signed').length, calls: S.appts.filter(a => a.status !== 'cancelled' && a.date >= today()).length })"));
+  res.json(Object.assign({ id: b.id, name: b.name }, r.out, { galleries: await n('select count(*) as n from galleries where studio_id=$1'), autopay: await n('select count(*) as n from autopay where studio_id=$1'), team: await n('select count(*) as n from memberships where studio_id=$1 and user_id<>$2', [b.id, req.user.id]), domains: (await q('select host from site_domains where studio_id=$1', [b.id])).map(x => x.host) }));
+}));
+app.post('/api/brands/:id/delete', auth, sameSite, limit('branddel', 10, 36e5), wrap(async (req, res) => {
+  const b = await bizMine(req); if (sameName((req.body || {}).name) !== sameName(b.name)) throw new HttpError(400, 'That is not the name of this business. Type it the way it is shown.');
+  await lock(b.id, async () => { await bizMine(req); await setMeta('gone:' + b.id, String(Date.now())); await VARS.DB.batch(bizWipe(b.id)); }); REFER.moved();
+  bg(bizSweep(b.id)); res.json({ ok: true, open: req.user.studio_id === b.id });
+}));
 // Money across every business this person owns or manages: days, amounts and states only, no names. Each business is checked against their own login.
 app.get('/api/money/all', auth, staff, limit('moneyall', 120, 36e5), wrap(async (req, res) => {
   const list = await q("select s.id, s.name from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 and m.role in ('owner','manager') order by s.name limit 25", [req.user.id]), out = [];
@@ -2791,13 +2830,15 @@ app.post('/api/backup', auth, owner, sameSite, limit('backup', 20, 36e5), wrap(a
   res.json({ backups: await backupList(sid) });
 }));
 // A backup as one file to keep somewhere else. It holds the studio's data and no passwords or connection keys.
-app.get('/api/backup/:day', auth, owner, wrap(async (req, res) => {
-  const sid = req.user.studio_id, day = req.params.day; if (day !== 'now' && !backupDay(day)) throw new HttpError(404, 'That backup is no longer there.');
+const backupSend = async (res, sid, day) => {
+  if (day !== 'now' && !backupDay(day)) throw new HttpError(404, 'That backup is no longer there.');
   const rows = day === 'now' ? await q('select key, body, 1 as ver from docs where studio_id=$1', [sid]) : await q('select key, body, 1 as ver from backups where studio_id=$1 and day=$2', [sid, day]);
   const { text } = readDocs(rows); if (!text.settings) throw new HttpError(404, 'That backup is no longer there.');
   const [st] = await q('select id, name from studios where id=$1', [sid]), name = `crm-backup-${st.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'studio'}-${day === 'now' ? new Date().toISOString().slice(0, 10) : day}.json`;
   res.set({ 'Content-Disposition': `attachment; filename="${name}"` }).sendRaw(`{"app":"wedding-studio-crm","version":${JSON.stringify(VERSION)},"made":${JSON.stringify(new Date().toISOString())},"studio":${JSON.stringify({ id: st.id, name: st.name })},"docs":{${Object.keys(text).filter(k => KEYS.includes(k)).map(k => JSON.stringify(k) + ':' + text[k]).join(',')}}}`);
-}));
+};
+app.get('/api/backup/:day', auth, owner, wrap((req, res) => backupSend(res, req.user.studio_id, req.params.day)));
+app.get('/api/brands/:id/backup', auth, limit('brandbk', 20, 36e5), wrap(async (req, res) => backupSend(res, (await bizMine(req)).id, 'now')));
 app.post('/api/backup/:day/restore', auth, owner, sameSite, limit('restore', 10, 36e5), wrap(async (req, res) => { if (!backupDay(req.params.day)) throw new HttpError(404, 'That backup is no longer there.'); await restoreBackup(req.user.studio_id, req.params.day); res.json({ ok: true }); }));
 // Restore from a backup file, for moving to a new install. Links inside the data are re-pointed at this studio.
 app.post('/api/backup-upload', auth, owner, sameSite, limit('restore', 10, 36e5), raw({ limit: 60e6 }), wrap(async (req, res) => {
@@ -3075,6 +3116,7 @@ async function everyMinute(when) {
   const now = new Date(when || Date.now()), minute = now.getUTCMinutes(), pull = minute % 10 === 0 || VARS.CAL_EVERY_RUN === '1', mail = minute % 5 === 0 || VARS.MAIL_EVERY_RUN === '1';
   await nudgeCarts().catch(e => console.error('cart reminders failed', e.message));
   await formFilesSweep().catch(e => console.error('form files', e.message));
+  await bizGone().catch(e => console.error('deleted businesses', e.message));
   await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today

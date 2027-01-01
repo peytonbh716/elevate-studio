@@ -50,6 +50,8 @@ export function mountRefer(app, d) {
   return {
     // Should this person see Refer friends? The server checks again (boss); this only decides whether the menu shows it. The first business is looked up once, in the background.
     sees(user, brands) { if (!base() || user.role !== 'owner') return false; if (!first) { q('select id from studios order by created_at, id limit 1').then(async r => { first = (r[0] || {}).id || ''; offer = String((((await read()) || {}).last || {}).words?.about || ''); }).catch(() => { }); return true; } return (brands || []).some(b => b.id === first && b.role === 'owner') && (offer || true); },
+    // A business was deleted, so the first one may be another one now.
+    moved() { first = ''; },
     // The first account on a new copy. Called from sign-up; it may fail without anyone noticing.
     async born(raw) { if (!base()) return; const [c] = await q('select count(*)::int as n from studios'); if (Number(c.n) !== 1 || (await read())) return; const code = referCode(raw); await keep({ id: fresh(), kind: 'new', at: Date.now(), next: Date.now() + 9e4, ...(code ? { code } : {}) }); },
     // The name Cloudflare gave this copy ("elevate.jane.workers.dev"), noted the first time it is opened there. It stays the same when a domain is added later.
