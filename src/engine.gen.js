@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.45.0";
+export const VERSION = "3.46.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -28,6 +28,8 @@ function emailInline(s) {   // s is already HTML-escaped
   return s;
 }
 export function emailHtml(text) {
+  // What follows {foot} (the address and the unsubscribe link) is laid out on its own, so a centered or side-by-side signature never pulls it in.
+  const foot = String(text ?? '').indexOf('\n{foot}\n'); if (foot >= 0) return emailHtml(String(text).slice(0, foot)) + '<br><br>' + emailHtml(String(text).slice(foot + 8));
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
   const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
   String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); const al = /^\{al:(center|right)\}(.*)$/.exec(l); out.push(al ? `<div align="${al[1]}" style="text-align:${al[1]}">${emailInline(E(al[2])) || '<br>'}</div>` : emailInline(E(l.replace(/^\{al:\w+\}/, ''))) + '<br>'); } });
@@ -41,7 +43,7 @@ export function emailHtml(text) {
 }
 // The same email with the markup taken out, for mail apps that show plain text.
 export function emailPlain(text) {
-  return fmtStrip(text).replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => `${t.trim()}: ${u.replace(/^mailto:/, '')}`).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\([^)\n]*\)/g, '$1').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+  return fmtStrip(text).replace(/\n\{foot\}\n/g, '\n\n').replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => `${t.trim()}: ${u.replace(/^mailto:/, '')}`).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\([^)\n]*\)/g, '$1').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 
@@ -77,6 +79,8 @@ function emailInline(s) {   // s is already HTML-escaped
   return s;
 }
 function emailHtml(text) {
+  // What follows {foot} (the address and the unsubscribe link) is laid out on its own, so a centered or side-by-side signature never pulls it in.
+  const foot = String(text ?? '').indexOf('\n{foot}\n'); if (foot >= 0) return emailHtml(String(text).slice(0, foot)) + '<br><br>' + emailHtml(String(text).slice(foot + 8));
   const E = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), out = []; let quote = [];
   const flush = () => { if (quote.length) out.push(`<blockquote style="margin:6px 0;padding:2px 0 2px 12px;border-left:3px solid #c9c9c9;color:#555">${quote.join('<br>')}</blockquote>`); quote = []; };
   String(text ?? '').replace(/[\u0001\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n').forEach(l => { const m = /^>\s?(.*)$/.exec(l); if (m) quote.push(emailInline(E(m[1]))); else { flush(); const al = /^\{al:(center|right)\}(.*)$/.exec(l); out.push(al ? `<div align="${al[1]}" style="text-align:${al[1]}">${emailInline(E(al[2])) || '<br>'}</div>` : emailInline(E(l.replace(/^\{al:\w+\}/, ''))) + '<br>'); } });
@@ -90,7 +94,7 @@ function emailHtml(text) {
 }
 // The same email with the markup taken out, for mail apps that show plain text.
 function emailPlain(text) {
-  return fmtStrip(text).replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => `${t.trim()}: ${u.replace(/^mailto:/, '')}`).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\([^)\n]*\)/g, '$1').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
+  return fmtStrip(text).replace(/\n\{foot\}\n/g, '\n\n').replace(/\{(side|mid)\}\n?/g, '').replace(/!\[([^\]\n]*)\]\(https:\/\/[^\s)]+\)/g, (m, alt) => alt.replace(/\|\d{2,4}$/, '')).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => `${t.trim()}: ${u.replace(/^mailto:/, '')}`).replace(/\[button:([^\]|\n]+)(?:\|#[0-9a-fA-F]{6})?(?:\|[sml])?\]\([^)\n]*\)/g, '$1').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g, (m, t, u) => t === u || 'mailto:' + t === u ? t : `${t} (${u.replace(/^mailto:/, '')})`)
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 /* email-markup:end */
@@ -1657,6 +1661,17 @@ function docFields(f, link) {
 }
 // The files that go with an email or sit on a template: up to ten, each a file already kept in Elevate.
 const mailFileList = l => (Array.isArray(l) ? l : []).filter(f => f && f.id).slice(0, 10).map(f => ({ id: String(f.id), name: String(f.name || 'File').slice(0, 120), size: Number(f.size) || 0 }));
+/* An email to the list with the studio's signature under it, once. A sign-off typed by hand that the signature already says (the name,
+   the same link) makes room for it, so nobody reads the name twice. "Talk soon," stays. */
+function listSigned(body) {
+  const sig = String(S.settings.email.signature || '').trim(), text = String(body || '').replace(/\s+$/, ''); if (!sig || text.includes(sig)) return text;
+  const low = s => String(s || '').trim().toLowerCase(), url = u => low(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/?#]+$/, ''), URL_RX = /^(?:https?:\/\/|www\.)?[^\s/]+\.[^\s/]+(?:\/\S*)?$/i;
+  const said = emailPlain(sig.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '')).split('\n').map(low).filter(Boolean), names = said.filter(x => !URL_RX.test(x)), owner = low(S.settings.studio.owner), links = (sig.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '').match(/https?:\/\/[^\s)]+/g) || []).map(url).concat(said.filter(x => URL_RX.test(x)).map(url));
+  if (owner && names.some(x => x.includes(owner))) names.push(owner, owner.split(/\s+/)[0]); else if (names[0] && /^[^\s]+ [^\s]+$/.test(names[0])) names.push(names[0].split(' ')[0]);
+  const lines = text.split('\n'), same = l => { const k = /^\[[^\]\n]*\]\((https?:\/\/[^\s)]+)\)$/.exec(l.trim()), t = low(emailPlain(l)).replace(/^[-\u2013\u2014~]\s*/, ''); return k ? links.includes(url(k[1])) : names.includes(t) || (URL_RX.test(t) && links.includes(url(t))); };
+  let n = lines.length; while (n && (!lines[n - 1].trim() || same(lines[n - 1]))) n--;
+  return (n ? lines.slice(0, n).join('\n') : text) + '\n\n' + sig;
+}
 function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
@@ -4455,7 +4470,7 @@ function campaignBatch(o) {
   const sending = (S.campaigns || []).filter(c => c.status === 'sending'), seqs = listSeqs().filter(c => c.on && (c.steps || []).length); if (!sending.length && !seqs.length) return out;
   if (L.day !== today()) { L.day = today(); L.n = 0; } if (L.wait && L.wait > now) return out; const room = Math.min(n, Math.max(0, (o.bulk ? Number(L.bulkDay) || 5000 : Number(L.perDay) || 400) - (L.n || 0)));
   const tally = {}, push = (c, s, key, m, step) => { tally[c.id] = (tally[c.id] || 0) + 1; const first1 = (s.name || '').trim().split(/\s+/)[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there').replace(/\{\{\s*scheduler\.link\s*\}\}/g, () => calBooking() || PORTAL_BASE + '/book/' + STUDIO_SLUG);
-    out.push({ cid: c.id, sid: s.id, key, step, unsub: PORTAL_BASE + '/api/public/unsubscribe/' + s.token, to: s.email, subject: put(m.subject), body: mailBtns(put(m.body)) + `\n\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
+    out.push({ cid: c.id, sid: s.id, key, step, unsub: PORTAL_BASE + '/api/public/unsubscribe/' + s.token, to: s.email, subject: put(m.subject), body: mailBtns(c.sig && !m.noSig ? listSigned(put(m.body)) : put(m.body)) + `\n{foot}\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
   if (seqs.length && addr) { let booked = null; const isBooked = mail => { if (!booked) { const ids = new Set(S.projects.filter(p => p.bookedAt).map(p => p.contactId)); booked = new Set(S.contacts.filter(c => ids.has(c.id)).map(c => String(c.email || '').toLowerCase())); } return booked.has(mail); };
     for (const s of subs) { if (!s.seq) continue; if (out.length >= room) break;
       for (const c of seqs) { const e = s.seq[c.id]; if (!e || e.done || e.due > now || out.length >= room) continue;
