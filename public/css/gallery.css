@@ -151,3 +151,4 @@ html[data-t] body{font:400 17px/1.6 var(--text);background:var(--bg);color:var(-
 .g-grid.two{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--pg,6px);align-items:start}.g-grid.two::after{display:none}
 .g-grid.two>div:not(.g-it){display:grid;gap:var(--pg,6px);min-width:0}
 .g-grid.two .g-it,#g-photos .g-grid.two .g-it{width:100%!important;height:auto!important;aspect-ratio:var(--ar)}.g-grid.two>.g-it{grid-column:1/-1}
+.g-ship{margin:0;font-size:14px;opacity:.75} .g-ship summary{cursor:pointer}
