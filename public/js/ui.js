@@ -169,7 +169,7 @@ ACT['modal.keep'] = () => { const a = document.getElementById('modal-ask'); if (
 ACT['modal.drop'] = () => { LEAVE_W.typed = false; closeModal(); };
 function openModal(title, body, o = {}) {
   const r = $('#modal-root'), fresh = !r.classList.contains('open'); if (fresh || LEAVE_W.saving || LEAVE_W.title !== title) LEAVE_W.typed = false; LEAVE_W.title = title;   // a window eases in when it opens, not each time it redraws
-  r.innerHTML = `<div class="modal ${o.wide ? 'wide' : ''}${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2><button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
+  r.innerHTML = `<div class="modal ${o.full ? 'full' : o.wide ? 'wide' : ''}${fresh ? ' fresh' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h2>${esc(title)}</h2>${o.full ? ELEVATE_LOGO : ''}<button class="btn ghost sm" data-act="modal.close">Close</button></div><div class="modal-body">${body}</div></div>`;
   r.classList.add('open'); r.scrollTop = 0; if (fresh) backGuard();
   if (typeof applyWords === 'function') applyWords(r);
   const f = r.querySelector('input:not([type=hidden]):not([type=checkbox]),textarea,select'); if (f && !o.noFocus) try { f.focus({ preventScroll: true }); } catch (e) { }

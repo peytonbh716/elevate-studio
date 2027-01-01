@@ -1572,6 +1572,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.48.0: screens that fill the window
+
+- `openModal(title, body, { full: true })` fills the screen: the switching screens, the check before an import, Finish your switch and "What else will you use?". Start the
+  body with `.fs-page`, put a `.fs-h` heading first and end with `.modal-foot`, which becomes the bar at the bottom. Colors, type and corners come from the look: never write a color in.
+- `SWF` in `switch.js` holds the chosen files until "Check and continue" (`slot` is one place per file the guide asks for, `more` the rest). `swAdd` puts them there, `sw.go` starts `impMany`.
+- A file in the Archived card is marked `swArch`, so its people come in as past work whatever the file is called. A file is never put in that card by itself unless its name says archived.
+
 ## 3.47.0: the name emails come from
 
 - `settings.email.fromName` is the sender name on every email to clients, the email list and contractors, and on test emails. Empty means the business name. `mailFrom()` (engine.js) gives it to the server and `mailName` cleans it. Emails to the studio itself (alerts, sign-in, password) keep the business name.
