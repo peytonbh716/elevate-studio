@@ -644,6 +644,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.44.0', [
+    ['Paste and keep the formatting', 'Copy a contract or an email from HoneyBook, Word, Google Docs or anywhere else and paste it. Headings, bold, lists, links and colors come along. To paste plain words instead, press Ctrl+Shift+V, or Cmd+Shift+V on a Mac.']
+  ]],
   ['3.43.1', [
     ['Cleaner buttons on a phone', 'Pop-ups are one solid sheet with the main button easy to reach, small buttons are easier to press, and rows of buttons line up.']
   ]],
