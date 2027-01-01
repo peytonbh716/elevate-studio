@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 const PORT = 8791, B = `http://127.0.0.1:${PORT}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-check-'));
 const WIN = process.platform === 'win32';
-const dev = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', dir, '--test-scheduled', '--show-interactive-dev-session=false'], { stdio: ['ignore', 'pipe', 'pipe'], shell: WIN, detached: !WIN });
+const dev = spawn('npx', ['wrangler', 'dev', '--local', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', dir, '--test-scheduled', '--var', 'REFER_URL:http://127.0.0.1:9', '--show-interactive-dev-session=false'], { stdio: ['ignore', 'pipe', 'pipe'], shell: WIN, detached: !WIN });
 let log = ''; dev.stdout.on('data', d => { log += d; }); dev.stderr.on('data', d => { log += d; });
 // Stop the test server and everything it started, so the next run finds the port free.
 const stop = code => { try { if (WIN) spawn('taskkill', ['/pid', String(dev.pid), '/T', '/F'], { stdio: 'ignore' }); else process.kill(-dev.pid, 'SIGTERM'); } catch (e) { /* already stopped */ } try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* leave it */ } process.exit(code); };
@@ -194,6 +194,11 @@ try {
     ok((await fetch(`${B}/book/${me.studio.slug}/calendar/not-a-real-code`)).status === 404, 'a wrong calendar link is refused');
     const rf = b => req('POST', '/api/refund', b); ok((await rf({ invoiceId: 'chkinv', partId: 'chkpp', amount: 10 })).status === 400 && (await rf({ invoiceId: 'nope', partId: 'nope', amount: 10 })).status === 400, 'only a payment Stripe took can be refunded through Stripe');
     const c0 = cookie; cookie = ''; ok((await rf({ invoiceId: 'chkinv', partId: 'chkpp', amount: 10 })).status === 401, 'a refund needs a login'); cookie = c0; }
+  // Refer friends. The counter is unreachable here (port 9), which must change nothing but the page itself.
+  { const t0 = Date.now(), go = await req('POST', '/api/refer/start', {}), g = await req('GET', '/api/refer'), pf = await req('GET', '/api/refer/proof?n=' + 'ab'.repeat(16)), bad = await req('GET', '/api/refer/proof?n=x'), c0 = cookie; cookie = ''; const out = await req('GET', '/api/refer'); cookie = c0;
+    ok(go.status === 200 && !go.json.go && g.status === 200 && g.json.wait === true && Date.now() - t0 < 12000, 'Elevate works as usual when the referral counter is down');
+    ok(pf.json.elevate === true && pf.json.owner === true && /^[a-f0-9]{64}$/.test(pf.json.p) && Object.keys(pf.json).sort().join() === 'elevate,owner,p,v' && bad.status === 404 && out.status === 401, 'the referral check proves this copy without giving anything away');
+    const { referCode: rc } = await import('../src/refer.js'); ok(rc('https://elevatecrm.co/r/7km4qx?to=install') === '7KM4QX' && rc(' 7KM 4QX ') === '7KM4QX' && rc('my friend Sam') === '' && rc('') === '', 'a pasted referral link or a typed code is understood'); }
   // Conversational forms: the same rules on the page and the server.
   { const src = fs.readFileSync(new URL('../public/js/forms.js', import.meta.url), 'utf8'), part = /\/\* form-logic:start[\s\S]*?\/\* form-logic:end \*\//.exec(src)[0], L = new Function(src.match(/function optPicks[^\n]*(?:\n  [^\n]*)*(?:\n\})?/)[0] + '\n' + part + '\nreturn { cfWalk, cfFill, cfNum, cfParse, cfPath };')();
     const f = { flow: 'steps', cur: '$', fields: [{ id: 'n', type: 'text' }, { id: 'a', type: 'radio', num: true, options: ['Small', '200', '1000'], vals: ['', 200000, 1000000] }, { id: 'b', type: 'select', num: true, options: ['x', 'y'], vals: [1000000, 1500000] }, { id: 'c', type: 'radio', options: ['Yes', 'No'] }, { id: 'd', type: 'radio', options: ['Yes', 'No'] }, { id: 'g', type: 'calc', calc: { parts: [{ k: 'f', f: 'b' }, { op: '-', k: 'f', f: 'a' }] } }],

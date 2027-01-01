@@ -58,7 +58,7 @@ p{margin:0}button{font:inherit;cursor:pointer}
 <div class="phone" id="phone">
   <b>On your phone?</b>
   <p>Installing is much easier on a computer. Send yourself this page and open it there.</p>
-  <div><a class="btn go" id="mail-me" href="mailto:?subject=Install%20Elevate&body=Open%20this%20on%20your%20computer%20to%20install%20Elevate%3A%0A%0Ahttps%3A%2F%2Fpeytonbh716.github.io%2Felevate-studio%2F">Email me the link</a><button class="btn" type="button" id="send-me">Copy the link</button></div>
+  <div><a class="btn go" id="mail-me" href="https://elevatecrm.co/r/send">Send myself the link</a></div>
 </div>
 <ol class="steps">
   <li>
@@ -87,9 +87,6 @@ p{margin:0}button{font:inherit;cursor:pointer}
 (function(){var z='';try{z=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
 var p=/^America\/(Los_Angeles|Denver|Phoenix|Boise|Anchorage|Juneau|Sitka|Nome|Vancouver|Edmonton|Whitehorse|Yellowknife|Tijuana|Hermosillo|Mazatlan)$|^Pacific\/Honolulu$/.test(z)?'Western North America (WNAM)':/^America\/|^US\/|^Canada\/|^Atlantic\/Bermuda$/.test(z)?'Eastern North America (ENAM)':/^Europe\/(Athens|Bucharest|Helsinki|Kiev|Kyiv|Istanbul|Sofia|Warsaw|Vilnius|Riga|Tallinn|Moscow|Minsk|Chisinau|Budapest|Belgrade)$/.test(z)?'Eastern Europe (EEUR)':/^(Europe|Africa|Atlantic)\//.test(z)?'Western Europe (WEUR)':/^Asia\/|^Indian\//.test(z)?'Asia-Pacific (APAC)':/^(Australia|Pacific)\//.test(z)?'Oceania (OC)':'';
 if(p)document.getElementById('place').textContent=p})();
-(function(){var u='https://peytonbh716.github.io/elevate-studio/',b=document.getElementById('send-me');if(navigator.share)b.textContent='Send it another way';
-b.addEventListener('click',function(){if(navigator.share){navigator.share({title:'Install Elevate',url:u}).catch(function(){});return}
-navigator.clipboard.writeText(u).then(function(){b.textContent='Copied'},function(){b.textContent=u})})})();
 </script>
 </body>
 </html>

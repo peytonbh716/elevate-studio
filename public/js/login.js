@@ -42,6 +42,12 @@
     document.querySelector('.code-only').classList.remove('hide'); form.email.required = false; form.password.required = false;
     btn.textContent = 'Log in'; btn.disabled = false; form.code.required = true; forgot.classList.add('hide'); form.code.focus();
   }
+  /* The account is made. Elevate checks in once and may pass through elevatecrm.co for a moment, to read which link this browser came from, then
+     lands on Home. It never waits more than 4 seconds, and any trouble simply opens Home. */
+  function settle() {
+    var gone = false, open = function (to) { if (gone) return; gone = true; location.href = to || home; }; btn.textContent = 'Opening Elevate…'; setTimeout(open, 4000);
+    send('/api/refer/start', {}).then(function (r) { open(r.ok && /^https?:\/\/[^\s]+\/r\/back\?t=[a-f0-9]{48}$/.test(r.j.go || '') ? r.j.go : ''); }).catch(function () { open(); });
+  }
   form.addEventListener('submit', function (e) {
     e.preventDefault(); err.textContent = ''; btn.disabled = true;
     if (ticket) {
@@ -73,9 +79,9 @@
         .catch(function () { fail('The server could not be reached. Check your connection.'); });
       return;
     }
-    var body = { email: form.email.value, password: form.password.value }; if (mode === 'signup') { body.studio = form.studio.value; body.name = form.name.value; try { body.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { body.tz = ''; } }
+    var body = { email: form.email.value, password: form.password.value }; if (mode === 'signup') { body.studio = form.studio.value; body.name = form.name.value; body.ref = form.ref ? form.ref.value : ''; try { body.tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { body.tz = ''; } }
     send('/api/' + mode, body)
-      .then(function (r) { if (r.ok && r.j.need === 'code') askCode(r.j.ticket); else if (r.ok) location.href = home; else fail(r.j.error); })
+      .then(function (r) { if (r.ok && r.j.need === 'code') askCode(r.j.ticket); else if (r.ok && mode === 'signup') settle(); else if (r.ok) location.href = home; else fail(r.j.error); })
       .catch(function () { fail('The server could not be reached. Check your connection.'); });
   });
   fromLink();

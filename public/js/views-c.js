@@ -598,6 +598,7 @@ VIEWS['setup-home'] = () => {
     ['connections', 'plug', 'Integrations', 'Your AI, email, payments, calendar, texts and other apps.', HOSTED ? `${linked} connected` : ''],
     ['studio-settings', 'gear', 'Settings', 'Business details, payments, email, calendar, team and security.', S.settings.studio.name || ''],
     typeof FEATS === 'object' ? ['features', 'plug', 'What Elevate can do', 'Every feature on one page, with what you have not used yet.', FEATS.filter(f => featOk(f) && featOn(f)).length + ' in use'] : null,
+    HOSTED ? ['refer', 'plug', 'Refer friends', 'Your link, and what you unlock when people use it.', ''] : null,
     HOSTED ? ['status', 'pulse', 'Status', 'What is working, your version and your backups.', ''] : null
   ].filter(Boolean).filter(c => navNow().some(s => s[2].some(x => x[0] === c[0])));
   return `<div class="page-head"><div><h1>Setup</h1><p>Everything you set up once. Pick a card.</p></div></div>
