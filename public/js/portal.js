@@ -644,6 +644,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.49.0', [
+    ['Delete a business', 'Press the business name under the logo, then Delete. You type its name to confirm, and you can download a copy first.'],
+    ['Your referral link is easy to find', 'Press Refer friends at the top of any page.'],
+    ['Old clients no longer look like they owe you', 'People your old CRM had archived stay out of Finish your switch. Already imported them? Import that archived file once more and they leave the list.']
+  ]],
   ['3.48.0', [
     ['A new look for moving in', 'Move to Elevate fills the screen now. Each file has its own card, with the steps to find it and a place to drop it. Your files stay there if you go back to change something.'],
     ['Choose what you use', 'The screen where you pick what goes in your menu has a new look too. So does Finish your switch.']

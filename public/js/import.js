@@ -314,6 +314,7 @@ function impFill(p, c, r, own, id, dry) {
   // A list of archived projects, imported after the others: the ones that came in as active are put where they belong.
   const sure = (pr.ref && pr.ref === p.ref) || (pr.eventDate ? pr.eventDate === p.eventDate || (!p.eventDate && impKey(pr.name) === impKey(p.name)) : !!pr.name && impKey(pr.name) === impKey(p.name));   // an old job of someone who came back never closes their new one
   if (pr.archived && sure && p.imp && p.noAuto && p.status === 'active' && !(p.bookedAt && stage(p.stage).kind === 'done')) { n++; if (!dry) { p.shutBy = { id, was: clone({ status: p.status, stage: p.stage, stageAt: p.stageAt || '', away: p.away || null }) }; delete p.away; if (p.bookedAt && (!p.eventDate || p.eventDate < today())) { p.stage = pipeStageFor(p, 'delivered') || impStageOk('delivered'); p.stageAt = p.eventDate ? p.eventDate + 'T12:00:00' : p.stageAt; } else { p.status = 'lost'; p.lostReason = 'Archived in your old CRM'; } } }
+  if (pr.archived && sure && p.imp && !p.arch) { n++; if (!dry) p.arch = id; }
   const set = (o, k, v) => { if (v && !o[k]) { n++; if (!dry) o[k] = v; } };
   if (pr.owner && !p.ownerId) { const who = impPerson(pr.owner, id, dry); if (who) { n++; if (!dry) p.ownerId = who; } }
   if (c && c.auto && cl.name && !cl.noName) { n++; if (!dry) { c.name = cl.name; delete c.auto; } }   // a payments file had no name for them; this one does
@@ -388,7 +389,7 @@ function runImport(records, opt = {}) {
     const c = contactOf(p); if (S.contacts.length > before) { c.imp = id; c.created = ts; sum.contacts++; } if (r.client.address && !c.address) c.address = r.client.address; if (r.client.tags.length && !(c.tags || []).length) c.tags = r.client.tags;
     // Imported projects stay quiet: no automatic reply, no workflows, no payment reminders, until the studio turns them on.
     if (came) p.dated = pr.created || pr.booked ? true : 'pay'; else p.undated = true; if (r.client.noName && S.contacts.length > before) c.auto = true; if (pr.referrer) p.referrer = pr.referrer; if ((r.client.also || []).length) c.also = [...new Set((c.also || []).concat(r.client.also))].filter(e => e !== String(c.email || '').toLowerCase()).slice(0, 10);
-    p.imp = id; p.noAuto = true; p.firstResponseAt = ts; Object.assign(p, pr.extra || {}); { const who = pr.owner ? impPerson(pr.owner, id) : ''; if (who) p.ownerId = who; }
+    p.imp = id; if (pr.archived) p.arch = id; p.noAuto = true; p.firstResponseAt = ts; Object.assign(p, pr.extra || {}); { const who = pr.owner ? impPerson(pr.owner, id) : ''; if (who) p.ownerId = who; }
     // Money that has no client behind it: the payments count as income, and nothing shows in the pipeline, the leads or the bookings.
     if (books) { p.books = true; p.status = 'books'; p.name = pr.name || r.client.name; p.stage = impStageOk('delivered'); p.stageAt = ts; bill(p, r, ts); sum.books = (sum.books || 0) + 1; return; }
     let st = impStageOk(pr.stage || 'inquiry');
@@ -410,8 +411,8 @@ function runImport(records, opt = {}) {
   });
   // Booked clients who still owe money, or whose file did not say, go on paying where they pay now until the owner moves them. Their contract was signed there too.
   S.projects.forEach(p => { if (!p.imp || !p.noAuto || p.books || p.status !== 'active' || !p.bookedAt || p.moved || (p.imp !== id && !(sum.touched || []).includes(p.id))) return; const where = /^(a file|another CRM)$/.test(src) ? 'your old CRM' : src;
-    if (!p.signedIn) p.signedIn = { in: where, at: '' }; const left = impOwed(p), ahead = !p.eventDate || p.eventDate >= td, unsure = !p.told && ahead && left <= 0 && stage(p.stage).kind === 'booked';
-    if (left > 0 || unsure) { if (!p.away) sum.away = (sum.away || 0) + 1; p.away = Object.assign({ in: where, at: nowISO() }, p.away, unsure ? { unsure: true } : {}); if (left > 0) delete p.away.unsure; } else delete p.away; });
+    if (!p.signedIn) p.signedIn = { in: where, at: '' }; const left = impOwed(p), ahead = !p.eventDate || p.eventDate >= td, unsure = !p.arch && !p.told && ahead && left <= 0 && stage(p.stage).kind === 'booked';
+    if (left > 0 || unsure) { if (!p.away && !p.arch) sum.away = (sum.away || 0) + 1; p.away = Object.assign({ in: where, at: nowISO() }, p.away, unsure ? { unsure: true } : {}); if (left > 0) delete p.away.unsure; } else delete p.away; });
   delete sum.touched;
   const ex = opt.extras || {};
   (ex.emailTpls || []).forEach(t => { if (!S.emailTpls.some(x => x.name === t.name)) { S.emailTpls.push({ id: uid('e'), name: t.name, subject: t.subject, body: t.body, imp: id }); sum.templates++; } });
@@ -441,7 +442,7 @@ function undoImport(id) {
   S.projects = S.projects.filter(p => !gone.has(p.id)); S.invoices = S.invoices.filter(i => i.imp !== id && !gone.has(i.projectId));
   // Dates and payments it added to an invoice from an earlier import go back to how they were, with anything paid since kept.
   S.invoices.forEach(i => { const w = i.before && i.before[id]; if (!w) return; const then = new Set(w.schedule.map(x => x.id)), since = i.schedule.filter(x => x.paidAt && !x.imp && !then.has(x.id)); i.items = w.items; i.schedule = w.schedule.map(x => { const now = i.schedule.find(y => y.id === x.id); return now && now.paidAt && !x.paidAt ? Object.assign({}, x, now, { amount: x.amount }) : x; }).concat(since); delete i.before[id]; if (!Object.keys(i.before).length) delete i.before; });
-  S.projects.forEach(p => { if (p.shutBy && p.shutBy.id === id) { const w = p.shutBy.was; p.status = w.status; p.stage = w.stage; p.stageAt = w.stageAt; if (w.away) p.away = w.away; delete p.lostReason; delete p.shutBy; }
+  S.projects.forEach(p => { if (p.arch === id) delete p.arch; if (p.shutBy && p.shutBy.id === id) { const w = p.shutBy.was; p.status = w.status; p.stage = w.stage; p.stageAt = w.stageAt; if (w.away) p.away = w.away; delete p.lostReason; delete p.shutBy; }
     if (p.away && !p.away.unsure && !(impOwed(p) > 0)) delete p.away; });
   ['contracts', 'proposals', 'formSends', 'messages', 'tasks', 'runs', 'appts', 'time'].forEach(k => { S[k] = S[k].filter(x => !gone.has(x.projectId)); });
   const used = new Set(S.projects.map(p => p.contactId)); S.contacts = S.contacts.filter(c => c.imp !== id || used.has(c.id));
