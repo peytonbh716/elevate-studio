@@ -14,7 +14,7 @@ function mnMonths(span, lines) {
   return run(y, 1, 12);
 }
 const mnStep = top => { const raw = Math.max(1, top) / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
-const mnShort = n => { const c = money(0).replace(/[\d.,\s]/g, '') || '$'; return c + (n >= 1e6 ? r2(n / 1e6) + 'M' : n >= 1e3 ? r2(n / 1e3) + 'K' : r2(n)); };
+const mnShort = n => { const c = moneySign(); return c + (n >= 1e6 ? r2n(n / 1e6) + 'M' : n >= 1e3 ? r2n(n / 1e3) + 'K' : r2(n)); };
 const mnName = (k, long) => (k.length === 4 ? k : new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, 1).toLocaleDateString(undefined, long ? { month: 'long', year: 'numeric' } : { month: 'short' }));
 function mnLines(all) { const own = moneyLines(); if (!all || !mnMany()) return { lines: own, odd: [] }; if (!MN.all || Date.now() - MN.at > 3e5) { mnLoad(); if (!MN.all) return { lines: own, odd: [], wait: true }; }
   const cur = S.settings.currency || 'USD', rest = MN.all.filter(b => b.id !== STUDIO_ID); return { lines: own.concat(rest.filter(b => b.currency === cur).flatMap(b => b.lines.map(l => Object.assign({ biz: b.name }, l)))), odd: rest.filter(b => b.currency !== cur && b.lines.length).map(b => b.name) }; }

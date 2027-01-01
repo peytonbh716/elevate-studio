@@ -35,7 +35,7 @@ const dateClash = (p, conf) => { if (stage(p.stage).kind !== 'lead') return ''; 
 /* A link that opens straight on one invoice, to pay. */
 const payOpen = p => S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft' && !invShut(i) && !i.held && i.schedule.some(x => !x.paidAt && x.amount > 0));
 const payUrl = (p, inv) => (portalUrl(p) ? `${portalUrl(p)}#invoice-${inv.id}` : '');
-const canPayOnline = () => { const c = (typeof ME === 'object' && ME && ME.config) || {}; return !!(c.stripe || c.paypal || c.square || (S.settings.payments || {}).link); };
+const canPayOnline = () => { const c = (typeof ME === 'object' && ME && ME.config) || {}; return !!(c.stripe || (c.paypal && payTakes('paypal')) || (c.square && payTakes('square')) || (S.settings.payments || {}).link); };
 ACT['pay.link'] = d => {
   const p = proj(d.id); if (!p) return; if (!HOSTED || !portalUrl(p)) return toast('Payment links work once Elevate is online.', 'bad');
   const c = contactOf(p), open = d.fresh ? [] : payOpen(p), inv = open.find(i => i.id === d.inv) || open[0], tel = String(c.phone || '').replace(/[^+\d]/g, ''), mm = projMoney(p);

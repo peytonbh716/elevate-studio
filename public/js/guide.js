@@ -3,7 +3,7 @@
 (function () {
   var f = document.querySelector('form[data-guide]'), m = document.querySelector('meta[name="guide-stamp"]'); if (!f || !m) return;
   var tot = f.querySelector('[data-total]'), say = f.querySelector('.dg-m'), go = f.querySelector('.dg-go'), box = f.querySelector('.dg-t');
-  function sum() { if (!tot) return; var n = 0, adj = 0; f.querySelectorAll('input:checked').forEach(function (i) { n += Number(i.dataset.n) || 0; adj += Number(i.dataset.adj) || 0; }); n = Math.round(n * (1 + adj / 100) * 100) / 100; tot.textContent = box.dataset.cur + n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+  function sum() { if (!tot) return; var n = 0, adj = 0; f.querySelectorAll('input:checked').forEach(function (i) { n += Number(i.dataset.n) || 0; adj += Number(i.dataset.adj) || 0; }); var u = box.dataset.whole ? 1 : 100; n = Math.round(n * (1 + adj / 100) * u) / u; tot.textContent = box.dataset.cur + n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
   f.addEventListener('change', sum); sum();
   function bad(t) { say.textContent = t; say.hidden = false; say.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   f.addEventListener('submit', function (e) {
