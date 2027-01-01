@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.39.0";
+export const VERSION = "3.40.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -685,7 +685,7 @@ function createLead(d, opt = {}) {
   };
   if (p.portalToken) setPortalName(p, slugFor(p));
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
-  if (opt.pipe) pipeStart(p, opt.pipe);   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
+  if (opt.pipe) pipeStart(p, opt.pipe); if (opt.stage && stagesOn().some(s => s.id === opt.stage)) { p.stage = opt.stage; if (opt.pipe === '') delete p.pipe; }   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
   // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
   const own = opt.ownerId !== undefined ? opt.ownerId : !opt.silent ? leadOwnerNext() : ''; if (own) p.ownerId = own;
   S.projects.push(p);
@@ -836,7 +836,21 @@ function briefing() {
 }
 function conflictsFor(p) {
   if (!p.eventDate) return [];
-  return S.projects.filter(o => o.id !== p.id && o.status === 'active' && o.eventDate === p.eventDate && o.bookedAt && !dateLetGo(o));
+  const l = S.projects.filter(o => o.id !== p.id && o.eventDate === p.eventDate && o.status === 'active' && o.bookedAt && !dateLetGo(o)); return l.length >= clashCfg().many ? l : [];
+}
+/* Two open leads who want the same day. settings.clash: leads (false turns this off) and many (how many events the studio can do in one day,
+   which also decides when a booked day counts as taken). First replies and the workflow test go by booked days only, never by this. */
+const clashCfg = () => { const x = S.settings.clash || {}; return { leads: x.leads !== false, many: Math.min(20, Math.max(1, Math.round(Number(x.many)) || 1)) }; };
+const leadWaits = p => p.status === 'active' && !p.bookedAt && !p.notLead && stage(p.stage).kind === 'lead' && stage(p.stage).role !== 'lost';
+function leadClash(p) {
+  if (!p.eventDate || p.eventDate < today() || !clashCfg().leads || !leadWaits(p)) return [];
+  const l = S.projects.filter(o => o.id !== p.id && o.eventDate === p.eventDate && o.contactId !== p.contactId && leadWaits(o)), booked = clashCfg().many > 1 ? S.projects.filter(o => o.eventDate === p.eventDate && o.status === 'active' && o.bookedAt && !dateLetGo(o)).length : 0;
+  return l.length + 1 + booked > clashCfg().many ? l : [];
+}
+// The tag on a card: who has the day, or who else wants it. Somebody booked comes first.
+function clashTag(p) {
+  if (stage(p.stage).kind !== 'lead') return null; const nm = l => (l.length > 1 ? l.length : projLabel(l[0]).length > 26 ? projLabel(l[0]).slice(0, 25).trim() + '…' : projLabel(l[0])), all = l => l.map(projLabel).join(', '), b = conflictsFor(p); if (b.length) return { text: b.length > 1 ? `Date taken by ${b.length} bookings` : `Date taken by ${nm(b)}`, tone: 'bad', all: all(b) };
+  const l = leadClash(p); return l.length ? { text: l.length > 1 ? `Clashes with ${l.length} leads` : `Clashes with ${nm(l)}`, tone: 'warn', all: all(l) } : null;
 }
 function projMoney(p) {
   const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft');
@@ -2929,14 +2943,14 @@ function formLines(j) {
   const walk = (o, d) => { if (!o || typeof o !== 'object' || d > 6) return; if (Array.isArray(o)) { o.slice(0, 80).forEach(x => { if (x && typeof x === 'object' && !Array.isArray(x)) { const l = LAB.find(k => typeof x[k] === 'string' && x[k].trim()), v = VAL.find(k => x[k] != null && k !== l); if (l && v) { let y = x[v]; if (Array.isArray(y) && Array.isArray(x.options)) y = y.map(id => { const op = x.options.find(q => q && q.id === id); return op ? op.text || op.label : id; }); return add(x[l], y); } } walk(x, d + 1); }); return; }
     Object.keys(o).slice(0, 80).forEach(k => { const x = o[k]; if (x && typeof x === 'object' && !Array.isArray(x)) { const l = LAB.slice(0, 5).find(q => typeof x[q] === 'string'), v = VAL.find(q => x[q] != null); if (l && v) return add(x[l], x[v]); } walk(x, d + 1); }); };
   if (!pairs.length) walk(j, 0);
-  const SKIP = /(^|\s)(ids?|uuid|token|nonce|hash|ip|agent|referr?er|re ?captcha|captcha|honeypot|consent|utm|gclid|fbclid)(\s|$)|^(locale|language|created( at| date)?|updated( at)?|submitted( at)?|timestamp|time|url|link|slug|status|type|event|event type|version|form|form name|page( url| title)?|action|post|source|site|metasite|instance|revision|signature|subscription|domain|ok)$/i;
-  const flat = (o, d, name) => { if (!o || typeof o !== 'object' || d > 5) return; Object.keys(o).slice(0, 80).forEach(k => { const x = o[k], n = k.replace(/^(field|fields|form_fields|form|data|your)[:._\-\[]+/i, '').replace(/[\]\[]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.:]+/g, ' ').replace(/\s[0-9a-f]{4,8}$/i, '').trim(); if (x && typeof x === 'object' && !Array.isArray(x)) { if (x.first || x.last) add(n || 'name', x); else flat(x, d + 1, n); return; } if (/^\d+$/.test(n) || !n || SKIP.test(n)) return; const v = val(x); if (v && !/^https?:\/\/\S+$/.test(v) && !/^[0-9a-f-]{24,}$/i.test(v)) add(n === 'value' ? name : n, v); }); };
+  const SKIP = /(^|\s)(ids?|uuid|token|nonce|hash|ip|agent|referr?er|re ?captcha|captcha|honeypot|consent|utm|gclid|fbclid)(\s|$)|^(locale|language|created( at| date| time)?|is organic|updated( at)?|submitted( at)?|timestamp|time|url|link|slug|status|type|event|event type|version|form|form name|page( url| title)?|action|post|source|site|metasite|instance|revision|signature|subscription|domain|ok)$/i;
+  const flat = (o, d, name) => { if (!o || typeof o !== 'object' || d > 5) return; Object.keys(o).slice(0, 80).forEach(k => { if (/^form[ _-]?(name|title|id)$/i.test(k)) return; const x = o[k], n = k.replace(/^(field|fields|form_fields|form|data|your)[:._\-\[]+/i, '').replace(/[\]\[]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.:]+/g, ' ').replace(/\s[0-9a-f]{4,8}$/i, '').trim(); if (x && typeof x === 'object' && !Array.isArray(x)) { if (x.first || x.last) add(n || 'name', x); else flat(x, d + 1, n); return; } if (/^\d+$/.test(n) || !n || SKIP.test(n)) return; const v = val(x); if (v && !/^https?:\/\/\S+$/.test(v) && !/^[0-9a-f-]{24,}$/i.test(v)) add(n === 'value' ? name : n, v); }); };
   if (!pairs.some(x => /mail|phone/i.test(x[0]) || /@/.test(x[1]))) flat(j, 0, '');
   return pairs.map(x => x[0] + ': ' + x[1]).join('\n');
 }
 /* Which ad someone came from, out of a form the studio already had. The names are written many ways (utm_source, utmSource, "UTM Source",
    field:utm_source), and some tools only send the address of the page with everything in it. Same names as our own forms keep (CF_TRACKING). */
-const trackKey = k => { k = String(k || '').trim().replace(/^(?:field|fields|form_fields|form|data)[:._\-\[]+/i, '').replace(/[\[\]]/g, '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s.\-]+/g, '_'); const u = /^utm_?(source|medium|campaign|content|term)(?:_[0-9a-f]{4,8})?$/.exec(k); return u ? 'utm_' + u[1] : /^(fbclid|gclid|msclkid|ttclid|page_url|referrer)$/.test(k) ? k : ''; };
+const trackKey = k => { k = String(k || '').trim().replace(/^(?:field|fields|form_fields|form|data)[:._\-\[]+/i, '').replace(/[\[\]]/g, '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/[\s.\-]+/g, '_'); const u = /^utm_?(source|medium|campaign|content|term)(?:_[0-9a-f]{4,8})?$/.exec(k); return u ? 'utm_' + u[1] : { campaign_name: 'utm_campaign', adset_name: 'utm_term', ad_name: 'utm_content' }[k] ? { campaign_name: 'utm_campaign', adset_name: 'utm_term', ad_name: 'utm_content' }[k] : /^(fbclid|gclid|msclkid|ttclid|page_url|referrer)$/.test(k) ? k : ''; };
 function formTrack(j, text) {
   const out = {}, urls = [], put = (k, v) => { if ((k = trackKey(k)) && !out[k] && v != null && typeof v !== 'object' && String(v).trim() && !/^(null|undefined|none|\{\{.*\}\})$/i.test(String(v).trim())) out[k] = String(v).trim().slice(0, 500); };
   const walk = (o, d) => { if (!o || d > 6) return; if (typeof o === 'string') { if (/^https?:\/\/\S+\?\S+$/.test(o)) urls.push(o); return; } if (typeof o !== 'object') return; if (Array.isArray(o)) return o.slice(0, 80).forEach(x => walk(x, d + 1));
@@ -4046,6 +4060,27 @@ function formIn(d) {
   const text = str(formLines(d.j), 12000), m = S.settings.meta, r = text ? leadFromEmail({ subject: 'Website form', text, raw: d.j, mid: d.mid ? 'form:' + str(d.mid, 200) : '' }, 'your website form', 'Website') : { error: 'No answers were found in it.' };
   m.formIn = { at: nowISO(), n: ((m.formIn || {}).n || 0) + (r.error ? 0 : 1), err: r.error || '', qs: formQs(text).length ? formQs(text) : (m.formIn || {}).qs || [] }; return r;
 }
+/* Leads from Meta's own instant forms (lead ads). The server reads them from Meta (mlRun in worker.js) and hands them over here. Where each form's
+   leads go is the owner's choice: settings.metaLeads.forms[formId], else settings.metaLeads.def. quiet = older leads brought in once: nothing is sent or started. */
+const mlCfg = id => { const x = S.settings.metaLeads || {}; return Object.assign({ pipe: '', stage: '', wf: '' }, x.def || {}, (x.forms || {})[id] || {}); };
+const mlOff = () => { const f = (S.settings.metaLeads || {}).forms || {}; return Object.keys(f).filter(k => f[k].off); };
+function metaLeadsIn(a) {
+  let n = 0; const had = new Set(S.messages.map(m => m.mid).filter(x => x && String(x).startsWith('meta:')));
+  (Array.isArray(a.leads) ? a.leads : []).slice(0, 200).forEach(l => {
+    const mid = 'meta:' + str(l.id, 60); if (!l.id || had.has(mid)) return; had.add(mid);
+    const F = (Array.isArray(l.fields) ? l.fields : []).slice(0, 60).map(f => ({ k: str(f.k, 120).toLowerCase(), q: str(f.q || f.k, 200).replace(/[\s:]+$/, ''), v: str(f.v, 2000) })).filter(f => f.k && f.v), get = (...ks) => (F.find(f => ks.includes(f.k)) || {}).v || '', like = re => (F.find(f => !CONTACT.test(f.k) && re.test(f.q.toLowerCase())) || {}).v || '';
+    const CONTACT = /^(full_name|first_name|last_name|email|work_email|phone_number|work_phone_number|phone)$/, name = get('full_name') || [get('first_name'), get('last_name')].filter(Boolean).join(' '), email = (get('email', 'work_email').match(/[^\s<>]+@[^\s<>]+\.[^\s<>]+/) || [''])[0].toLowerCase(), phone = get('phone_number', 'work_phone_number', 'phone').slice(0, 40); if (!name && !email && !phone) return;
+    const said = F.filter(f => !CONTACT.test(f.k)).map(f => f.q + ': ' + f.v).join('\n'), form = str(l.form, 160) || 'Meta form', when = F.find(f => !CONTACT.test(f.k) && !/birth|born/.test(f.k + f.q.toLowerCase()) && /date|when|day/.test(f.q.toLowerCase()) && readDate(f.v)), c = mlCfg(str(l.formId, 40)), ts = new Date(l.at || ''), at = isNaN(ts) ? nowISO() : ts.toISOString();
+    const t = {}, put = (k, v) => { v = str(v, 300); if (v) t[k] = v; }; put('utm_source', { ig: 'instagram', fb: 'facebook', msg: 'messenger', wa: 'whatsapp' }[l.platform] || 'facebook'); put('utm_medium', l.organic ? 'organic' : 'lead_form'); put('utm_campaign', l.campaign); put('utm_term', l.adset); put('utm_content', l.ad); put('campaign_id', l.campaignId); put('adset_id', l.adsetId); put('ad_id', l.adId);
+    const known = (email && contactByEmail(email)) || null, old = known && S.projects.filter(x => x.contactId === known.id && x.status === 'active').pop();
+    const p = old || createLead({ name: name || email || phone, email, phone, partnerName: like(/(partner|fianc|spouse).*name|name.*(partner|fianc|spouse)/).slice(0, 120), eventDate: when ? readDate(when.v) : '', venue: like(/\bvenue\b|\blocation\b|where .*(wedding|event|getting married|ceremony)/).slice(0, 200), city: get('city').slice(0, 120), budget: like(/\bbudget\b/).slice(0, 120), source: (S.settings.sources || []).find(x => /^meta ads?$/i.test(x)) || 'Meta lead form', tracking: t }, Object.assign({ via: `your Meta form "${form}"`, form, pipe: c.pipe, stage: c.stage }, a.quiet ? { silent: true, home: true, ts: at } : {}));
+    if (old) { const ven = like(/\bvenue\b/).slice(0, 200), oc = contactOf(old); if (!old.venue && ven) old.venue = ven; if (oc && !oc.phone && phone) oc.phone = phone; if (!Object.keys(old.tracking || {}).length) old.tracking = t; if (!old.eventDate && when) old.eventDate = readDate(when.v); } else { p.notes = said.slice(0, 2000); if (a.quiet) p.noAuto = true; }
+    S.messages.push({ id: uid('m'), projectId: p.id, dir: 'in', to: S.settings.studio.email, from: email, subject: form, body: F.map(f => f.q + ': ' + f.v).join('\n'), ts: at, status: 'received', read: !!a.quiet, via: 'email', mid });
+    log(p, 'form', `Answered your Meta form "${form}"${l.ad ? `, from the ad "${str(l.ad, 120)}"` : ''}`, a.quiet ? at : ''); n++;
+    if (!a.quiet && c.wf && !S.runs.some(r => r.projectId === p.id && r.wfId === c.wf)) { const w = S.workflows.find(x => x.id === c.wf); if (w) startRun(w, p); }
+  });
+  if (n) S.settings.meta.metaLeads = { at: nowISO(), n: ((S.settings.meta.metaLeads || {}).n || 0) + n }; return { n };
+}
 const formSenders = () => (S.settings.leadFrom || []).map(x => String(x).toLowerCase()).filter(Boolean);
 function inboundLeads(list) { (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => { if (m.mid && S.messages.some(x => x.mid === str(m.mid, 300))) return; const r = leadFromEmail({ subject: str(m.subject, 300), text: str(m.text, 12000), mid: str(m.mid, 300) }, m.form ? 'your website form' : '', m.form ? 'Website' : ''); if (m.form && !r.error) S.settings.meta.formMailAt = nowISO(); if (r.error) addTask({ title: 'A forwarded email could not be read as a lead: ' + (str(m.subject, 100) || 'no subject'), due: today(), auto: true, notes: r.error }); }); }
 /* First replies waiting to be rewritten in the owner's own voice, with what an AI needs to do it. */
@@ -4886,6 +4921,8 @@ function refundAsk(a) {
     "markPaid(a.p.invoice_id, a.p.part_id, a.p.amount, a.method, a.ref)": function (a) { return (markPaid(a.p.invoice_id, a.p.part_id, a.p.amount, a.method, a.ref)); },
     "mcpCall(a)": function (a) { return (mcpCall(a)); },
     "mcpList()": function (a) { return (mcpList()); },
+    "metaLeadsIn(a)": function (a) { return (metaLeadsIn(a)); },
+    "mlOff()": function (a) { return (mlOff()); },
     "orderAllows(a)": function (a) { return (orderAllows(a)); },
     "orderCreate(a)": function (a) { return (orderCreate(a)); },
     "orderPaid(a)": function (a) { return (orderPaid(a)); },

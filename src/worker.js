@@ -262,7 +262,7 @@ async function studioCfg(studioId, have) {
     icsIn: s.ics_in || '', feedToken: s.feed_token || '', icsAt: s.ics_at || '', icsNote: s.ics_note || '',
     calendly: !!s.calendly_key, calendlyKey: s.calendly_key || '', calendlyToken: s.calendly_token || '', calendlyHook: s.calendly_hook || '', calendlyAll: s.calendly_all === '1',
     twilioSid: s.twilio_sid || '', twilioToken: s.twilio_token || '', twilioFrom: s.twilio_from || '', twilioWa: s.twilio_wa || '', twilio: !!(s.twilio_sid && s.twilio_token && s.twilio_from), hubLogins: s.hub_logins || '',
-    metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '',
+    metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '', mlToken: s.ml_token || '', mlForms: s.ml_forms || '', mlSeen: s.ml_seen || '', mlBad: s.ml_bad || '', mlErr: s.ml_err || '',
     formHook: s.form_hook || '', grain: s.grain || '',
     manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook), igdm: s.ig_inbox === '1' && !!s.composio_key && !(s.manychat_key && s.manychat_hook), igSeen: s.ig_seen || '', igBad: s.ig_bad || '',
     socIgId: s.soc_ig_id || '', socIgName: s.soc_ig_name || '', socFbId: s.soc_fb_id || '', socFbName: s.soc_fb_name || '',
@@ -1335,7 +1335,7 @@ async function mePayload(req, cfgHave, have) {
   const asks = [['select id, slug, name from studios where id=$1', [sid]], ['select s.id, s.name, s.slug, m.role from memberships m join studios s on s.id = m.studio_id where m.user_id=$1 order by s.created_at', [req.user.id]], [SECRETS_SQL, [sid]], ['select u.id, u.email, u.name, m.role from memberships m join users u on u.id = m.user_id where m.studio_id=$1 order by u.created_at', [sid]]];
   if (isOwner) asks.push(['select id, url, created_at from hooks where studio_id=$1 order by created_at', [sid]], ['select hash, label, hint, created_at from api_keys where studio_id=$1 order by created_at', [sid]], ['select event, url, status, at from hook_log where studio_id=$1 order by id desc limit 8', [sid]]);
   const [[studio], brands, secretRows, team, hooks, keys, hookLog] = have || await qAll(asks), cfg = cfgHave || await studioCfg(sid, secretRows);
-  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, manychat: cfg.manychat, igdm: cfg.igdm, igName: cfg.socIgName, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.zoomAttach, zoomHears: !!cfg.composioZoom, calendlyAll: !!cfg.calendlyAll, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, stripeName: cfg.stripeName, stripeAccts: cfg.stripe && Object.keys(cfg.stripeX).length ? [{ id: '', name: cfg.stripeName || 'Main account' }].concat(Object.entries(cfg.stripeX).map(([id, y]) => ({ id, name: y.name, wh: !!y.wh }))) : [], paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
+  const me = { studio, user: { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, access: await accessOf(req), twoStep: !!req.user.totp_on }, base: baseUrl(req), brands, config: Object.assign(pubCfg(cfg), { twilioWa: cfg.twilioWa, outlook: cfg.outlook, outlookAddr: cfg.outlookAddr, metaAds: !!cfg.metaAds, metaLeads: !!cfg.mlToken, metaLeadErr: Number(cfg.mlBad) >= 2 ? cfg.mlErr : '', manychat: cfg.manychat, igdm: cfg.igdm, igName: cfg.socIgName, formIn: cfg.formHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/form/' + sid + '/' + cfg.formHook : '', manychatIn: cfg.manychat && req.user.role === 'owner' ? baseUrl(req) + '/api/in/manychat/' + sid + '/' + cfg.manychatHook : '', twilio: cfg.twilio, twilioFrom: cfg.twilioFrom, twilioIn: cfg.twilio ? baseUrl(req) + '/api/in/twilio/' + sid : '', registrar: cfg.registrar, sendblue: cfg.sendblue, sendblueFrom: cfg.sendblueFrom, sendblueIn: cfg.sendblue && cfg.sendblueHook && req.user.role === 'owner' ? baseUrl(req) + '/api/in/sendblue/' + sid + '/' + cfg.sendblueHook : '', composio: cfg.composio, composioEvents: !!cfg.composioWh, composioZoom: !!cfg.zoomAttach, zoomHears: !!cfg.composioZoom, calendlyAll: !!cfg.calendlyAll, meta: cfg.meta, metaPixel: cfg.metaPixel, gmail: cfg.gmail, gmailUser: cfg.gmailUser, mailNote: cfg.mailNote, mailAt: cfg.mailAt, fromEmail: cfg.fromEmail, stripeWebhook: !!cfg.stripeWh, stripeName: cfg.stripeName, stripeAccts: cfg.stripe && Object.keys(cfg.stripeX).length ? [{ id: '', name: cfg.stripeName || 'Main account' }].concat(Object.entries(cfg.stripeX).map(([id, y]) => ({ id, name: y.name, wh: !!y.wh }))) : [], paypalSandbox: cfg.paypalSandbox, squareSandbox: cfg.squareSandbox, calendly: cfg.calendly, ai: cfg.ai, aiProvider: cfg.aiProvider, aiModel: cfg.aiModel }), hooks: [], keys: [], hookLog: [], team: [], calendar: null };
   me.version = VERSION;
   // Names only, for everyone: a lead's owner and the person a task is for are picked from this list. Addresses and roles stay with the owner.
   me.people = (team || []).map(u => ({ id: u.id, name: u.name || String(u.email || '').split('@')[0], owner: u.role === 'owner' }));
@@ -1804,6 +1804,78 @@ const twilioMine = req => baseUrl(req) + '/api/in/twilio/' + req.user.studio_id;
 app.get('/api/twilio/replies', auth, owner, limit('twrep', 60, 6e5), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.twilio) throw new HttpError(400, 'Connect Twilio first.'); res.json(await twilioReplies(c, false, twilioMine(req))); }));
 app.post('/api/twilio/replies', auth, owner, sameSite, limit('twrepset', 20, 6e5), wrap(async (req, res) => { const c = await studioCfg(req.user.studio_id); if (!c.twilio) throw new HttpError(400, 'Connect Twilio first.'); res.json(await twilioReplies(c, true, twilioMine(req))); }));
 app.delete('/api/connect/twilio', auth, owner, sameSite, wrap(async (req, res) => { for (const k of ['twilio_sid', 'twilio_token', 'twilio_from', 'twilio_wa']) await putSecret(req.user.studio_id, k, ''); res.json(await mePayload(req)); }));
+/* ---------- Meta lead forms ----------
+   The studio's own Meta app and token read the answers to its instant forms, every two minutes. Only reading: nothing is written to Meta and no app
+   secret is needed. ml_forms keeps the pages and forms (with each page's own token, sealed like every key); ml_seen keeps how far each form has been read
+   and the ids already taken, so a lead is never brought in twice and none is missed while Meta or the studio's copy was unreachable. */
+const ML_NEED = ['leads_retrieval', 'pages_show_list', 'pages_read_engagement', 'pages_manage_ads'], mlJson = (t, d) => { try { return JSON.parse(t) || d; } catch (e) { return d; } };
+const ML_ASK = 'id,created_time,field_data', ML_ADS = ',ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,platform,is_organic';
+async function mlLook(tok) {
+  const perm = await metaRead('me/permissions', tok); if (perm.net) throw new HttpError(502, perm.why);
+  if (Array.isArray(perm.data) && perm.data.length) { const has = new Set(perm.data.filter(x => x.status === 'granted').map(x => x.permission)), miss = ML_NEED.filter(x => !has.has(x)); if (miss.length) throw new HttpError(400, `This token is missing ${miss.join(', ')}. Generate a new token for the same app with every permission in the list ticked, then paste it here.`); }
+  const pages = [], forms = [], errs = []; let after = '';
+  for (let i = 0; i < 4; i++) { const j = await metaRead('me/accounts?fields=id,name,access_token&limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), tok); if (j.why) throw new HttpError(j.net ? 502 : 400, j.net ? j.why : 'Meta says: ' + j.why); pages.push(...(j.data || [])); after = j.paging && j.paging.next ? ((j.paging.cursors || {}).after || '') : ''; if (!after) break; }
+  if (!pages.length) throw new HttpError(400, 'This token cannot see a Facebook page yet. In Meta Business Settings, open System users, pick Elevate, press Assign assets, choose Pages, and tick your page. Then generate the token again.');
+  for (const p of pages.slice(0, 20)) {
+    const key = p.access_token || tok, j = await metaRead(`${encodeURIComponent(p.id)}/leadgen_forms?fields=id,name,status,questions&limit=100`, key); if (j.why) { errs.push({ page: String(p.name || p.id).slice(0, 120), why: j.why, net: !!j.net }); continue; }
+    (j.data || []).filter(f => f && f.id && (!f.status || f.status === 'ACTIVE')).slice(0, 100).forEach(f => { const q = {}; (f.questions || []).slice(0, 60).forEach(x => { if (x && x.key) q[String(x.key).slice(0, 120)] = String(x.label || x.key).slice(0, 200); }); forms.push({ id: String(f.id).slice(0, 40), name: String(f.name || 'Form').slice(0, 160), page: String(p.name || '').slice(0, 120), pid: String(p.id), q }); });
+  }
+  if (errs.length && errs.length === Math.min(20, pages.length)) throw new HttpError(errs.every(e => e.net) ? 502 : 400, `Meta says: ${errs[0].why} Check that Elevate has the Ads and Leads options on that page, under Assign assets.`);
+  return { at: Date.now(), pages: pages.slice(0, 20).map(p => ({ id: String(p.id), name: String(p.name || '').slice(0, 120), key: p.access_token || '' })), forms: forms.slice(0, 200), errs: errs.map(e => ({ page: e.page, why: e.why })) };
+}
+async function mlLeads(f, key, since, pages) {
+  const out = []; let ads = ML_ADS, after = '';
+  for (let i = 0; i < (pages || 5); i++) {
+    const path = () => `${encodeURIComponent(f.id)}/leads?fields=${ML_ASK}${ads}&limit=100&filtering=${encodeURIComponent(JSON.stringify([{ field: 'time_created', operator: 'GREATER_THAN', value: Math.floor(since / 1000) }]))}${after ? '&after=' + encodeURIComponent(after) : ''}`;
+    let j = await metaRead(path(), key); if (j.why && !j.net && ads) { const a = ads; ads = ''; const k = await metaRead(path(), key); if (k.why) ads = a; else j = k; }   // a token that may not see the ad still gets the answers
+    if (j.why) return { why: j.why, net: j.net }; (j.data || []).forEach(x => { if (x && x.id) out.push(x); }); after = j.paging && j.paging.next ? ((j.paging.cursors || {}).after || '') : ''; if (!after) break;
+  }
+  return { list: out };
+}
+const mlShape = (f, x) => ({ id: String(x.id), at: x.created_time, formId: f.id, form: f.name, platform: String(x.platform || ''), organic: x.is_organic === true || x.is_organic === 'true', ad: x.ad_name, adId: x.ad_id, adset: x.adset_name, adsetId: x.adset_id, campaign: x.campaign_name, campaignId: x.campaign_id,
+  fields: (Array.isArray(x.field_data) ? x.field_data : []).slice(0, 60).map(d => ({ k: String((d || {}).name || ''), q: f.q[(d || {}).name] || String((d || {}).name || '').replace(/_/g, ' '), v: (Array.isArray((d || {}).values) ? d.values : []).map(v => String(v)).join(', ') })) });
+async function mlRun(sid, opt = {}) {
+  const cfg = await studioCfg(sid); if (!cfg.mlToken) return { n: 0, off: true };
+  let c = mlJson(cfg.mlForms, {}); if (opt.fresh || !c.at || Date.now() - c.at > 36e5) { c = await mlLook(cfg.mlToken); await putSecret(sid, 'ml_forms', JSON.stringify(c)); }
+  const seen = mlJson(cfg.mlSeen, {}); seen.from = seen.from || Date.now(); seen.f = seen.f || {}; const took = new Set(seen.ids || []), off = new Set(opt.off || []), got = [], start = Date.now(), next = {}; let why = '', okd = 0;
+  const all = c.forms, chunk = Math.ceil(all.length / 25) || 1, forms = opt.all ? all.slice(0, 40) : all.slice((Math.floor((opt.minute || 0) / 2) % chunk) * 25).slice(0, 25);
+  for (const f of forms) {
+    if (off.has(f.id)) { next[f.id] = start; continue; }   // switched off: what came in meanwhile stays in Meta
+    const key = ((c.pages || []).find(p => p.id === f.pid) || {}).key || cfg.mlToken, r = await mlLeads(f, key, (seen.f[f.id] || seen.from) - 6e5); if (r.why) { why = why || r.why; continue; }
+    okd++; next[f.id] = start; r.list.forEach(x => { const t = Date.parse(x.created_time) || start; if (!took.has(String(x.id)) && t >= seen.from - 6e4) got.push(mlShape(f, x)); });
+  }
+  got.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0)); let n = 0;
+  for (let i = 0; i < got.length; i += 50) { const part = got.slice(i, i + 50), r = await withStudio(sid, opt.base || null, api => api.call('metaLeadsIn(a)', { leads: part })); n += Number((r.out || {}).n) || 0; part.forEach(x => took.add(x.id)); }
+  const upd = JSON.stringify({ from: seen.from, f: Object.assign({}, seen.f, next), ids: [...took].slice(-600) }); if (got.length || opt.all || (opt.minute || 0) % 10 === 0) await putSecret(sid, 'ml_seen', upd);   // quiet minutes write nothing
+  if (why && !okd) throw new HttpError(400, 'Meta says: ' + why); return { n, why };
+}
+// Every two minutes, as part of the minute job. When Meta keeps refusing, the owner hears once and it asks once an hour until it works again.
+async function mlWatch(sid, minute, off) {
+  const cfg = await studioCfg(sid); if (!cfg.mlToken) return; const bad = Number(cfg.mlBad) || 0; if (bad >= 5 && minute >= 2 && !VARS.ML_EVERY_RUN) return;
+  try { await mlRun(sid, { minute, off }); if (bad) { await putSecret(sid, 'ml_bad', ''); await putSecret(sid, 'ml_err', ''); } }
+  catch (e) { const say = String(e.message).slice(0, 300); await putSecret(sid, 'ml_bad', String(Math.min(bad + 1, 9))); await putSecret(sid, 'ml_err', say); if (bad === 4) await teamNote(sid, { title: 'Your Meta lead forms stopped coming in', body: `Elevate cannot read them right now. ${say}\n\nYour leads are safe in Meta and come in by themselves once this is fixed. Open Connections, then Meta ads, then Lead forms.`, url: '/app#connections' }); }
+}
+const mlPub = c => ({ at: c.at || 0, pages: (c.pages || []).map(p => p.name), forms: (c.forms || []).map(f => ({ id: f.id, name: f.name, page: f.page, qs: Object.values(f.q || {}).slice(0, 30) })), errs: c.errs || [] });
+app.post('/api/connect/metaforms', auth, owner, sameSite, limit('mlset', 20, 6e5), wrap(async (req, res) => {
+  const sid = req.user.studio_id, cfg = await studioCfg(sid), given = String((req.body || {}).token || '').trim(), tok = given || cfg.mlToken || cfg.metaAdsToken; if (!tok || tok.length < 40 || tok.length > 600 || /\s/.test(tok)) throw new HttpError(400, 'Paste the access token you made in Meta.');
+  const c = await mlLook(tok), seen = mlJson(cfg.mlSeen, {}); await putSecret(sid, 'ml_token', tok); await putSecret(sid, 'ml_forms', JSON.stringify(c)); if (!seen.from) await putSecret(sid, 'ml_seen', JSON.stringify({ from: Date.now(), f: {}, ids: [] })); await putSecret(sid, 'ml_bad', ''); await putSecret(sid, 'ml_err', '');
+  res.json({ me: await mePayload(req), got: mlPub(c) });
+}));
+app.delete('/api/connect/metaforms', auth, owner, sameSite, wrap(async (req, res) => { for (const k of ['ml_token', 'ml_forms', 'ml_seen', 'ml_bad', 'ml_err']) await putSecret(req.user.studio_id, k, ''); res.json(await mePayload(req)); }));
+app.get('/api/metaforms', auth, owner, limit('mlget', 60, 6e5), wrap(async (req, res) => {
+  const sid = req.user.studio_id, cfg = await studioCfg(sid); if (!cfg.mlToken) return res.json({ forms: [], off: true }); let c = mlJson(cfg.mlForms, {});
+  if (req.query.fresh === '1') { c = await mlLook(cfg.mlToken); await putSecret(sid, 'ml_forms', JSON.stringify(c)); } res.json(mlPub(c));
+}));
+const mlOffNow = async sid => ((await withStudio(sid, null, api => api.call('mlOff()'))).out) || [];
+app.post('/api/metaforms/check', auth, owner, sameSite, limit('mlck', 30, 6e5), wrap(async (req, res) => { const sid = req.user.studio_id, r = await mlRun(sid, { all: true, fresh: true, off: await mlOffNow(sid), base: baseUrl(req) }); await putSecret(sid, 'ml_bad', ''); await putSecret(sid, 'ml_err', ''); res.json({ n: r.n, why: r.why || '', me: await mePayload(req) }); }));
+// Older answers, once, when the owner asks. Meta keeps them for 90 days. Nobody is emailed and no workflow starts.
+app.post('/api/metaforms/past', auth, owner, sameSite, limit('mlpast', 10, 36e5), wrap(async (req, res) => {
+  const sid = req.user.studio_id, cfg = await studioCfg(sid), days = [7, 30, 90].includes(Number((req.body || {}).days)) ? Number(req.body.days) : 30; if (!cfg.mlToken) throw new HttpError(400, 'Connect your lead forms first.');
+  const c = mlJson(cfg.mlForms, {}), off = new Set(await mlOffNow(sid)), got = []; let why = ''; for (const f of (c.forms || []).filter(x => !off.has(x.id)).slice(0, 25)) { const r = await mlLeads(f, ((c.pages || []).find(p => p.id === f.pid) || {}).key || cfg.mlToken, Date.now() - days * 864e5, 8); if (r.why) { why = why || r.why; continue; } r.list.forEach(x => got.push(mlShape(f, x))); }
+  if (!got.length && why) throw new HttpError(400, 'Meta says: ' + why); got.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0)); let n = 0; const list = got.slice(-1000);
+  for (let i = 0; i < list.length; i += 100) n += Number(((await withStudio(sid, baseUrl(req), api => api.call('metaLeadsIn(a)', { leads: list.slice(i, i + 100), quiet: true }))).out || {}).n) || 0;
+  const now = mlJson((await studioCfg(sid)).mlSeen, {}); now.ids = [...new Set((now.ids || []).concat(list.map(x => x.id)))].slice(-600); now.from = now.from || Date.now(); await putSecret(sid, 'ml_seen', JSON.stringify(now)); res.json({ n, found: got.length });
+}));
 /* What each ad cost, read from the studio's own Meta ad account. Nothing about a client is sent to Meta here: it is a read of ad names and spend. */
 app.get('/api/ads', auth, staff, limit('ads', 40, 6e5), wrap(async (req, res) => {
   const cfg = await studioCfg(req.user.studio_id), day = v => (/^\d{4}-\d\d-\d\d$/.test(String(v || '')) ? String(v) : ''), since = day(req.query.since), until = day(req.query.until);
@@ -2993,8 +3065,9 @@ async function everyMinute(when) {
   await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today
-    let ig = false; const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); ig = api.call('igAiCfg().on && igAiCfg().bg && !autoPaused()'); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => { console.error('scheduled run failed for', s.id, e.message); return probErr('job', 'workflows, reminders and emails', e).then(() => null); }); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
+    let ig = false, mlo = []; const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); ig = api.call('igAiCfg().on && igAiCfg().bg && !autoPaused()'); mlo = api.call('mlOff()'); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => { console.error('scheduled run failed for', s.id, e.message); return probErr('job', 'workflows, reminders and emails', e).then(() => null); }); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
     if ((pull || VARS.DM_EVERY_RUN) && ig) await dmWatch(s.id, minute).catch(e => console.error('instagram check', e.message));
+    if (minute % 2 === 0 || VARS.ML_EVERY_RUN) await mlWatch(s.id, minute, mlo).catch(e => console.error('meta lead forms', e.message));
     if (pull) await pullCalendar(s.id).catch(() => { });
     if (pull) await TEAMF.sweep(s.id).catch(e => console.error('team files', e.message));
     if (mail) await pullMail(s.id).catch(() => { });

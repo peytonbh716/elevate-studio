@@ -735,6 +735,27 @@ function formIn(d) {
   const text = str(formLines(d.j), 12000), m = S.settings.meta, r = text ? leadFromEmail({ subject: 'Website form', text, raw: d.j, mid: d.mid ? 'form:' + str(d.mid, 200) : '' }, 'your website form', 'Website') : { error: 'No answers were found in it.' };
   m.formIn = { at: nowISO(), n: ((m.formIn || {}).n || 0) + (r.error ? 0 : 1), err: r.error || '', qs: formQs(text).length ? formQs(text) : (m.formIn || {}).qs || [] }; return r;
 }
+/* Leads from Meta's own instant forms (lead ads). The server reads them from Meta (mlRun in worker.js) and hands them over here. Where each form's
+   leads go is the owner's choice: settings.metaLeads.forms[formId], else settings.metaLeads.def. quiet = older leads brought in once: nothing is sent or started. */
+const mlCfg = id => { const x = S.settings.metaLeads || {}; return Object.assign({ pipe: '', stage: '', wf: '' }, x.def || {}, (x.forms || {})[id] || {}); };
+const mlOff = () => { const f = (S.settings.metaLeads || {}).forms || {}; return Object.keys(f).filter(k => f[k].off); };
+function metaLeadsIn(a) {
+  let n = 0; const had = new Set(S.messages.map(m => m.mid).filter(x => x && String(x).startsWith('meta:')));
+  (Array.isArray(a.leads) ? a.leads : []).slice(0, 200).forEach(l => {
+    const mid = 'meta:' + str(l.id, 60); if (!l.id || had.has(mid)) return; had.add(mid);
+    const F = (Array.isArray(l.fields) ? l.fields : []).slice(0, 60).map(f => ({ k: str(f.k, 120).toLowerCase(), q: str(f.q || f.k, 200).replace(/[\s:]+$/, ''), v: str(f.v, 2000) })).filter(f => f.k && f.v), get = (...ks) => (F.find(f => ks.includes(f.k)) || {}).v || '', like = re => (F.find(f => !CONTACT.test(f.k) && re.test(f.q.toLowerCase())) || {}).v || '';
+    const CONTACT = /^(full_name|first_name|last_name|email|work_email|phone_number|work_phone_number|phone)$/, name = get('full_name') || [get('first_name'), get('last_name')].filter(Boolean).join(' '), email = (get('email', 'work_email').match(/[^\s<>]+@[^\s<>]+\.[^\s<>]+/) || [''])[0].toLowerCase(), phone = get('phone_number', 'work_phone_number', 'phone').slice(0, 40); if (!name && !email && !phone) return;
+    const said = F.filter(f => !CONTACT.test(f.k)).map(f => f.q + ': ' + f.v).join('\n'), form = str(l.form, 160) || 'Meta form', when = F.find(f => !CONTACT.test(f.k) && !/birth|born/.test(f.k + f.q.toLowerCase()) && /date|when|day/.test(f.q.toLowerCase()) && readDate(f.v)), c = mlCfg(str(l.formId, 40)), ts = new Date(l.at || ''), at = isNaN(ts) ? nowISO() : ts.toISOString();
+    const t = {}, put = (k, v) => { v = str(v, 300); if (v) t[k] = v; }; put('utm_source', { ig: 'instagram', fb: 'facebook', msg: 'messenger', wa: 'whatsapp' }[l.platform] || 'facebook'); put('utm_medium', l.organic ? 'organic' : 'lead_form'); put('utm_campaign', l.campaign); put('utm_term', l.adset); put('utm_content', l.ad); put('campaign_id', l.campaignId); put('adset_id', l.adsetId); put('ad_id', l.adId);
+    const known = (email && contactByEmail(email)) || null, old = known && S.projects.filter(x => x.contactId === known.id && x.status === 'active').pop();
+    const p = old || createLead({ name: name || email || phone, email, phone, partnerName: like(/(partner|fianc|spouse).*name|name.*(partner|fianc|spouse)/).slice(0, 120), eventDate: when ? readDate(when.v) : '', venue: like(/\bvenue\b|\blocation\b|where .*(wedding|event|getting married|ceremony)/).slice(0, 200), city: get('city').slice(0, 120), budget: like(/\bbudget\b/).slice(0, 120), source: (S.settings.sources || []).find(x => /^meta ads?$/i.test(x)) || 'Meta lead form', tracking: t }, Object.assign({ via: `your Meta form "${form}"`, form, pipe: c.pipe, stage: c.stage }, a.quiet ? { silent: true, home: true, ts: at } : {}));
+    if (old) { const ven = like(/\bvenue\b/).slice(0, 200), oc = contactOf(old); if (!old.venue && ven) old.venue = ven; if (oc && !oc.phone && phone) oc.phone = phone; if (!Object.keys(old.tracking || {}).length) old.tracking = t; if (!old.eventDate && when) old.eventDate = readDate(when.v); } else { p.notes = said.slice(0, 2000); if (a.quiet) p.noAuto = true; }
+    S.messages.push({ id: uid('m'), projectId: p.id, dir: 'in', to: S.settings.studio.email, from: email, subject: form, body: F.map(f => f.q + ': ' + f.v).join('\n'), ts: at, status: 'received', read: !!a.quiet, via: 'email', mid });
+    log(p, 'form', `Answered your Meta form "${form}"${l.ad ? `, from the ad "${str(l.ad, 120)}"` : ''}`, a.quiet ? at : ''); n++;
+    if (!a.quiet && c.wf && !S.runs.some(r => r.projectId === p.id && r.wfId === c.wf)) { const w = S.workflows.find(x => x.id === c.wf); if (w) startRun(w, p); }
+  });
+  if (n) S.settings.meta.metaLeads = { at: nowISO(), n: ((S.settings.meta.metaLeads || {}).n || 0) + n }; return { n };
+}
 const formSenders = () => (S.settings.leadFrom || []).map(x => String(x).toLowerCase()).filter(Boolean);
 function inboundLeads(list) { (Array.isArray(list) ? list : []).slice(0, 20).forEach(m => { if (m.mid && S.messages.some(x => x.mid === str(m.mid, 300))) return; const r = leadFromEmail({ subject: str(m.subject, 300), text: str(m.text, 12000), mid: str(m.mid, 300) }, m.form ? 'your website form' : '', m.form ? 'Website' : ''); if (m.form && !r.error) S.settings.meta.formMailAt = nowISO(); if (r.error) addTask({ title: 'A forwarded email could not be read as a lead: ' + (str(m.subject, 100) || 'no subject'), due: today(), auto: true, notes: r.error }); }); }
 /* First replies waiting to be rewritten in the owner's own voice, with what an AI needs to do it. */
