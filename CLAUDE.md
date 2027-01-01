@@ -1572,6 +1572,15 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.50.0: every currency
+
+- The list and the rules are in `core.js` (`CUR_ALL`, `CUR_WHOLE`, `CUR_SIZE`, `CUR_PAY`). `r2` rounds money the way the studio's currency allows (whole numbers for the yen);
+  `r2n` is the plain one, for numbers that are not the studio's money (storage cost, a percent).
+- Inside Elevate "cents" is always the number times 100. **Only `stripeOut`/`stripeIn` (and the PayPal and Square ones beside them in worker.js) know what a service wants.**
+  A new call that sends or reads an amount has to go through them, or a client in yen pays 100 times too much. Reading back uses the currency Stripe reports.
+- `curSize()` scales limits and suggestions (tips, late fees, the starter store). Never use it on a price.
+- PayPal and Square take fewer currencies (`payTakes`): their button is hidden and the server refuses. Changing currency converts nothing; with open payments the owner is asked (`curAsk`).
+
 ## 3.49.0: deleting a business, and archived clients
 
 - `/api/brands/:id/delete`: owner only, name typed, never the only business they own. `bizWipe` is one batch over every table with a `studio_id` (`BIZ_TABLES`) and the
