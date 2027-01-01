@@ -839,7 +839,8 @@ times only. Disconnecting a calendar deletes its names.
 
 For a studio without ManyChat; the two are never on together. Composio has no event for a new message, so the inbox page asks: at once when it
 opens, every 12 seconds while it is open, slower when nobody is there, and never when it is closed. The owner chose this so the free Composio
-allowance lasts. Do not add a background check, and do not show an unread number for these messages outside the inbox: it would be out of date.
+allowance lasts. The one exception is `dmWatch` (3.38.1, the owner's yes): every ten minutes, only for a studio with Instagram AI on, `igAi.bg` ticked and
+an AI key saved. Add no other background check, and do not show an unread number for these messages outside the inbox: it would be out of date.
 Messages are kept in `S.texts` like ManyChat's, with Instagram's own id in `mid`, so nothing is added twice.
 
 ## Instagram messages (ManyChat)
@@ -1582,7 +1583,7 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - An assistant can send without an OK only when `igAi.app` is on, and `crm_settings_write` refuses `igAi`, so it cannot switch that on itself.
 - Limits: 20 answers a day to one person, 40 an hour in all, two per message for a connected app, no same words to more than three people.
 - A client's payments and private page are never in `igFacts`.
-- Through Composio it answers only while the inbox is open, because there is no background check (the owner's choice, see below).
+- Through Composio it answers while the inbox is open, and every ten minutes with it closed when `igAi.bg` is ticked (`dmWatch`). Off unless chosen.
 - `AI_HOSTS` is the fixed list of AI companies. Never add a box for an address of the studio's own.
 
 ## 3.37.2

@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.38.0";
+export const VERSION = "3.38.1";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -2040,7 +2040,7 @@ const phoneWho = v => { const k = phoneKey(v); return k.length < 10 ? [] : S.con
 function textAiCfg() { const t = S.settings.textAi || {}, hr = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : ''); return { on: !!t.on, mode: t.mode === 'send' ? 'send' : 'ask', name: String(t.name || '').trim().slice(0, 40) || 'the assistant', tone: String(t.tone || '').slice(0, 300), rules: String(t.rules || '').slice(0, 1500), from: hr(t.from), to: hr(t.to), pause: [1, 4, 12, 24, 72].includes(Number(t.pause)) ? Number(t.pause) : 4 }; }
 /* The same for Instagram messages. It only ever answers: a chat has to have a message from that person in the last day (igOpen), and nothing
    here can write to someone who never wrote first. app: the owner lets a connected assistant send without an OK. who "new": only chats that began after it was switched on. */
-function igAiCfg() { const t = S.settings.igAi || {}, hr = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : ''); return { on: !!t.on, mode: t.mode === 'send' ? 'send' : 'ask', who: t.who === 'new' ? 'new' : 'all', since: String(t.since || ''), name: String(t.name || '').trim().slice(0, 40) || 'the assistant', tone: String(t.tone || '').slice(0, 300), about: String(t.about || '').slice(0, 1500), rules: String(t.rules || '').slice(0, 1500), book: String(t.book || ''), prices: !!t.prices, tell: t.tell !== false, app: !!t.app, from: hr(t.from), to: hr(t.to), pause: [1, 4, 12, 24, 72].includes(Number(t.pause)) ? Number(t.pause) : 12 }; }
+function igAiCfg() { const t = S.settings.igAi || {}, hr = v => (/^\d{2}:\d{2}$/.test(v || '') ? v : ''); return { on: !!t.on, mode: t.mode === 'send' ? 'send' : 'ask', who: t.who === 'new' ? 'new' : 'all', since: String(t.since || ''), name: String(t.name || '').trim().slice(0, 40) || 'the assistant', tone: String(t.tone || '').slice(0, 300), about: String(t.about || '').slice(0, 1500), rules: String(t.rules || '').slice(0, 1500), book: String(t.book || ''), prices: !!t.prices, tell: t.tell !== false, app: !!t.app, bg: !!t.bg, from: hr(t.from), to: hr(t.to), pause: [1, 4, 12, 24, 72].includes(Number(t.pause)) ? Number(t.pause) : 12 }; }
 const IG_DAY = 864e5, igThread = sub => igSort((S.texts || []).filter(t => t.ch === 'ig' && t.igSub === sub)), igLastIn = sub => igThread(sub).filter(t => t.dir === 'in').slice(-1)[0] || null;
 // Whether an automatic answer is still allowed: they wrote, and it was less than a day ago (a little early, so it is never sent at the last second).
 const igOpen = sub => { const t = igLastIn(sub); return !!t && Date.now() - Date.parse(t.ts) < IG_DAY - 6e5; };
@@ -4213,7 +4213,7 @@ function dmSync(a) {
     if (user && !newest[sub] && !(g && g.hid)) { const old = S.texts.filter(t => t.ch === 'ig' && t.igUser === user).slice(-1)[0]; if (old) { const was = old.igSub, wp = igPerson(was); S.texts.forEach(t => { if (t.ch === 'ig' && t.igSub === was) t.igSub = sub; }); S.contacts.forEach(c => { if (c.igSub === was) c.igSub = sub; }); if (wp) wp.id = sub; newest[sub] = newest[was]; } }
     { const was = mine ? newest[sub] : newIn[sub], r = inboundDm(Object.assign({}, m, { sub, body, user, mid, out: mine, old: !!a.first || !!(was && m.ts <= was) })); if (r.id) asks.set(sub, r.id); } by.set(mid, S.texts[S.texts.length - 1]); n++;
   });
-  return { n, more: dmTodo().more, asks: [...asks.values()].slice(-6) };
+  return { n, more: dmTodo().more, asks: [...asks.values()].slice(-15) };
 }
 /* Photos and pictures from Instagram live at addresses that stop working after a few days, so a copy is kept (dmKeep in src/worker.js), a few at a time. */
 function dmTodo() {
@@ -4868,6 +4868,7 @@ function refundAsk(a) {
     "guidePick(a)": function (a) { return (guidePick(a)); },
     "hostIds()": function (a) { return (hostIds()); },
     "icsFeed()": function (a) { return (icsFeed()); },
+    "igAiCfg().on && igAiCfg().bg && !autoPaused()": function (a) { return (igAiCfg().on && igAiCfg().bg && !autoPaused()); },
     "inboundDm(a)": function (a) { return (inboundDm(a)); },
     "inboundEmail(a)": function (a) { return (inboundEmail(a)); },
     "inboundLeads(a)": function (a) { return (inboundLeads(a)); },

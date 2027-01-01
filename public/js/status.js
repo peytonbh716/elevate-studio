@@ -17,6 +17,7 @@ function dbRow(d) {
 }
 const BK_KIND = { night: 'Nightly', manual: 'Made by you', update: 'Before an update', restore: 'Before a restore' };
 
+const bkRow = b => `<div class="item"><div class="grow"><b>${esc(fmtDT(b.at))}</b><div class="small muted">${BK_KIND[b.kind] || ''} · ${mb(b.bytes)}</div></div><a class="btn sm" href="/api/backup/${encodeURIComponent(b.day)}" download>Download</a><button class="btn sm" data-act="st.restore" data-day="${esc(b.day)}" data-label="${esc(fmtDT(b.at))}">Restore</button></div>`;
 VIEWS.status = () => {
   if (ME.user.role !== 'owner') return `<div class="page-head"><div><h1>Status</h1></div></div><div class="card"><p class="small muted">Only the account owner can see this page.</p></div>`;
   const s = STATUS; if (!s) { statusLoad(); return `<div class="page-head"><div><h1>Status</h1><p>Checking…</p></div></div>`; }
@@ -43,7 +44,7 @@ VIEWS.status = () => {
     </div></div>
     <div class="card"><div class="card-head"><h2>Backups</h2>${pill(lastNight ? 'Last night: saved' : 'First one tonight', lastNight ? 'good' : '')}</div>
       <p class="small muted" style="margin-bottom:10px">A copy of your data is saved every night and kept for 14 nights. One more is saved before every update and before every restore.</p>
-      ${bk.length ? `<div class="list">${bk.map(b => `<div class="item"><div class="grow"><b>${esc(fmtDT(b.at))}</b><div class="small muted">${BK_KIND[b.kind] || ''} · ${mb(b.bytes)}</div></div><a class="btn sm" href="/api/backup/${encodeURIComponent(b.day)}" download>Download</a><button class="btn sm" data-act="st.restore" data-day="${esc(b.day)}" data-label="${esc(fmtDT(b.at))}">Restore</button></div>`).join('')}</div>` : '<p class="small">No backups yet. The first one is made tonight, or make one now.</p>'}
+      ${bk.length ? `<div class="list">${bkRow(bk[0])}</div>${bk.length > 1 ? `<details class="bk-all" id="bk-all"><summary>Older backups (${bk.length - 1})</summary><div class="list">${bk.slice(1).map(bkRow).join('')}</div></details>` : ''}` : '<p class="small">No backups yet. The first one is made tonight, or make one now.</p>'}
       <div class="row" style="margin-top:12px"><button class="btn primary" data-act="st.backup">Back up now</button><a class="btn" href="/api/backup/now" download>Download a backup file</a><label class="btn" for="st-file">Restore from a file</label><input type="file" id="st-file" accept=".json,application/json" data-chg="st.upload" style="position:absolute;left:-9999px"></div>
       <p class="small muted" style="margin-top:10px">A backup holds your clients, projects, documents, messages, templates and settings. It does not hold uploaded files or proposal photos, and it never holds passwords or connection keys. Keep a downloaded backup file somewhere private.</p></div>
     <div class="card"><div class="card-head"><h2>Security</h2></div><div class="list">
