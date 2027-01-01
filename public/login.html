@@ -22,6 +22,7 @@
   <div class="card">
     <div class="tabs" id="auth-tabs"><button class="on" data-mode="login">Log in</button><button data-mode="signup" id="tab-signup" class="hide">Create your account</button></div>
     <form id="auth-form" class="stack">
+      <div class="beta-note signup-only hide" id="auth-beta"><b>Elevate is in beta</b><span>Every feature works and is tested, but you may find a bug now and then. Reporting one takes a few seconds, from any page.</span></div>
       <label class="field signup-only hide"><span>Business name</span><input id="a-studio" name="studio" autocomplete="organization"></label>
       <label class="field signup-only hide"><span>Your name</span><input id="a-name" name="name" autocomplete="name"></label>
       <label class="field pw-only"><span>Email</span><input id="a-email" name="email" type="email" autocomplete="email" required></label>
@@ -40,11 +41,13 @@
       <label class="field signup-only hide" id="a-ref-box"><span>Who told you about Elevate? (optional)</span><input id="a-ref" name="ref" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" placeholder="Paste their link or type their code"></label>
       <p class="small muted signup-only hide" id="auth-next" style="margin:0 0 10px">This makes you the owner. Next you choose your kind of business and get a short tour.</p>
       <p class="small muted signup-only hide" id="auth-share" style="margin:0 0 10px">After this, Elevate tells elevatecrm.co that it was installed: a random ID, this address, the version, and the code of whoever sent you. It sends the same again when you open Refer friends. Your leads, clients, messages, payments and galleries are never sent.</p>
+      <p class="small muted signup-only hide" id="auth-agree" style="margin:0 0 10px">By creating your account, you agree to Elevate's <a href="https://elevatecrm.co/terms" target="_blank" rel="noopener">Terms</a> and <a href="https://elevatecrm.co/privacy" target="_blank" rel="noopener">Privacy policy</a>.</p>
       <button class="btn primary block" id="auth-submit">Log in</button>
       <button type="button" class="btn sm ghost hide" id="forgot-other" style="align-self:center">No email? Reset it through Cloudflare</button>
       <button type="button" class="btn ghost block" id="auth-forgot">Forgot your password?</button>
     </form>
   </div>
+  <p class="auth-legal small"><a href="https://elevatecrm.co/terms" target="_blank" rel="noopener">Terms</a> <a href="https://elevatecrm.co/privacy" target="_blank" rel="noopener">Privacy</a></p>
 </main>
 <script src="/js/core.js"></script>
 <script src="/js/login.js"></script>
