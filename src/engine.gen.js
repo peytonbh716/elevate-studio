@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.44.0";
+export const VERSION = "3.45.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -691,7 +691,7 @@ function createLead(d, opt = {}) {
   S.projects.push(p);
   log(p, 'lead', `New lead via ${opt.via || p.source}`, opt.ts);
   if (!opt.silent && replyCfg().on) p.replyDue = nowISO();   // a first reply is drafted once the rest of what they sent is saved
-  if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source, ...(opt.form ? { form: opt.form } : {}) }); trigger('lead_created', p); }
+  if (!opt.silent) { emit('lead.created', p, { via: opt.via || p.source, ...(opt.form ? { form: opt.form } : {}), ...(opt.fid ? { fid: opt.fid } : {}) }); trigger('lead_created', p); }
   return p;
 }
 // A lead in a pipeline of its own stays on that pipeline's stages. An automatic move to a stage the pipeline does not use
@@ -1575,7 +1575,27 @@ const seqFits = (c, s) => s.status === 'on' && !(s.seq || {})[c.id] && (c.trig =
 function formToList(form, answers) {
   const L = form.list || {}; if (form.kind !== 'lead' || !L.mode) return; const a = answers || {}, box = (form.fields || []).find(x => x.listAgree), yes = !!(box && a[box.id]); if (L.mode === 'agree' && !yes) return;
   const d = formLeadData(form, a), mail = d.email || a[((form.fields || []).find(x => x.type === 'email') || {}).id];
-  listJoin({ email: mail, name: d.name, tags: [L.tag || form.name], source: 'Form: ' + form.name, agreed: yes }); autoLog(null, 'Added ' + (d.name || mail || 'someone') + ' to your email list', 'They sent the form "' + form.name + '"');
+  const r = listJoin({ email: mail, name: d.name, tags: [L.tag || form.name], source: 'Form: ' + form.name, agreed: yes }); autoLog(null, 'Added ' + (d.name || mail || 'someone') + ' to your email list', 'They sent the form "' + form.name + '"'); return r;
+}
+/* ---------- a form that only adds people to the email list (form.only === 'list') ----------
+   No lead, no contact and no pipeline card. Workflows need a lead, so they do not run; a sequence that starts with the tag does the emailing. */
+const formListOnly = f => !!f && f.kind === 'lead' && f.only === 'list';
+/* What somebody answered, as [question, answer], for the studio's own emails. Left out: what the email already says (name, email, phone), and anything never shown on the form.
+   Square brackets and stars are taken out of what a stranger typed, so an answer can never turn into a link or a button in the email. */
+const ANSWER_SKIP = ['heading', 'paragraph', 'statement', 'image', 'button', 'divider', 'pagebreak', 'hidden'];
+function formAnswerRows(form, answers, all) {
+  const a = answers || {}, plain = (v, n) => String(v == null ? '' : v).replace(/\[/g, '(').replace(/\]/g, ')').replace(/\*\*+/g, '').trim().slice(0, n);
+  return ((form || {}).fields || []).filter(fl => !ANSWER_SKIP.includes(fl.type) && !fl.listAgree && (all || !['contact.name', 'contact.email', 'contact.phone'].includes(fl.map))).map(fl => [plain(cfSaid(fl.label, form, a), 300).replace(/\s+/g, ' ') || 'Answer', plain(a[fl.id], 2000)]).filter(x => x[1]).slice(0, 60);
+}
+// Somebody sent a list-only form: onto the list, what else they said kept with them, a note for the studio, and the form's own events for Meta.
+function listFormIn(form, answers, web) {
+  const d = formLeadData(form, answers), email = d.email || answers[((form.fields || []).find(x => x.type === 'email') || {}).id] || '', r = formToList(form, answers), s = r && r.sub, said = formAnswerRows(form, answers);
+  form.listN = (Number(form.listN) || 0) + 1; if (s && said.length) s.said = said.slice(0, 20).map(x => [x[0].slice(0, 120), x[1].slice(0, 500)]);
+  emit('list.joined', null, { fid: form.id, form: form.name, name: d.name || '', email, again: !!(r && !r.joined), said });
+  // One event for each person and rule, however often they send it: the id is the person's own.
+  const key = 'l.' + form.id + '.' + (s ? s.id : uid('x')), who = { name: d.name || '', email, phone: d.phone || '', web: web || {} };
+  (form.metaRules || []).slice(0, 10).forEach(r1 => { const name = metaName(r1.event); if (name && formRuleHit(r1, form, answers)) emit('action.meta', null, { name, custom: true, id: key + '.' + r1.id, who }); });
+  return s;
 }
 /* ---------- leads that are not real ---------- */
 const FAKE_MAIL = ['test.com', 'asdf.com', 'none.com', 'noemail.com', 'fake.com', 'mailinator.com', 'guerrillamail.com', '10minutemail.com', 'tempmail.com', 'temp-mail.org', 'yopmail.com', 'trashmail.com', 'sharklasers.com', 'getnada.com', 'throwawaymail.com', 'maildrop.cc', 'dispostable.com'];
@@ -1604,7 +1624,7 @@ function submitLeadForm(form, answers, opt = {}) {
      It is never counted as a new lead, and nothing that welcomes a new lead starts. */
   if (form.known) {
     p = createLead(Object.assign({ source: form.name }, d, { projectName: `${d.name || 'Someone'}: ${form.name}` }), { via: form.name, pipe: form.pipe, silent: true, home: !form.pipe }); p.notLead = true; p.firstResponseAt = p.created; formExtras(p, form, answers, d);
-    S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers }); if (!opt.quiet) emit('lead.again', p, { form: form.name, label: formLabel(form), known: true }); return p;
+    S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers }); if (!opt.quiet) emit('lead.again', p, { form: form.name, label: formLabel(form), known: true, fid: form.id }); return p;
   }
   // Somebody who is already an open lead, however old, or who booked a call before filling this in: their answers go on that lead.
   // Two different people asking about two different dates from one address (a planner, say) stay two leads. With "one lead per person" off, only a call joins them.
@@ -1614,8 +1634,8 @@ function submitLeadForm(form, answers, opt = {}) {
   }
   if (p) {
     const booked = callAhead(p) && !S.formSends.some(s => s.projectId === p.id); fillLead(p, Object.assign({ viaForm: true }, d)); wakeLead(p, `they sent "${form.name}"`); log(p, 'form', `Answered "${form.name}"`);
-    if (!booked && Date.now() - new Date(p.created).getTime() > 6 * 36e5) { p.againAt = nowISO(); if (!opt.quiet) emit('lead.again', p, { form: form.name, label: formLabel(form) }); }
-  } else p = createLead(Object.assign({ source: 'Website form' }, d), { via: form.name, form: formLabel(form), pipe: form.pipe });
+    if (!booked && Date.now() - new Date(p.created).getTime() > 6 * 36e5) { p.againAt = nowISO(); if (!opt.quiet) emit('lead.again', p, { form: form.name, label: formLabel(form), fid: form.id }); }
+  } else p = createLead(Object.assign({ source: 'Website form' }, d), { via: form.name, form: formLabel(form), pipe: form.pipe, fid: form.id });
   formExtras(p, form, answers, d);
   S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers });
   return p;
@@ -3753,7 +3773,7 @@ function formTalkView(f) {
 }
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null; const fst = formStyleNow(f);
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, partAt: f.early ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, ...formTalkView(f), fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: formListOnly(f) ? Object.assign(pubTags() || {}, { metaLead: false }) : pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, partAt: f.early ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, ...formTalkView(f), fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
     cur: moneySign(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => fl.type === 'calc' ? { id: fl.id, type: 'calc', label: '', fmt: fl.fmt === 'num' ? 'num' : '', options: [], logic: [], calc: { zero: !!(fl.calc || {}).zero, parts: ((fl.calc || {}).parts || []).slice(0, 12).map(x => ({ op: str(x.op, 1), k: x.k === 'n' ? 'n' : 'f', f: str(x.f, 60), n: x.k === 'n' ? Number(x.n) || 0 : 0 })) } } : ({ ...(fl.num ? { num: true, vals: (fl.vals || []).slice(0, 100).map(n => n === '' || n == null || !isFinite(Number(n)) ? '' : Number(n)) } : {}), maxMB: Number(fl.maxMB) || 0, priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
@@ -3944,6 +3964,7 @@ function publicFormSubmit(token, raw, x) {
   const walk = cfTalk(f) ? cfWalk(f, clean) : null, a = walk ? walk.a : cfCalcs(f, clean);
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
   // Someone whose details were already saved (form.early): the answers they have given since are added to that lead, also when a rule ended the form.
+  if (o.part && formListOnly(f)) return { resume: '' };   // nothing is kept until a list-only form is sent
   if (o.part && o.resume) {
     if (!f.early) return { resume: '' };
     const at = S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5), p = at && proj(at.projectId); if (!p) return { resume: '' };
@@ -3981,7 +4002,8 @@ function publicFormSubmit(token, raw, x) {
   const miss = missingRequired(f, a, true); if (miss.length) return { error: 'Please answer: ' + miss.join(', ') };
   const fake = fakeLead(); if (fake) return { error: fake };
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
-  const wasEarly = !!(open && open.early), p = open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
+  const wasEarly = !!(open && open.early), p = formListOnly(f) ? null : open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
+  if (formListOnly(f)) listFormIn(f, a, o.web); if (p && open) emit('form.finished', p, { form: f.name, label: formLabel(f), fid: f.id });
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
   web(p); if (p) formToList(f, a); if (p && fl0.length) { const fs = S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop(); if (fs) fs.files = (fs.files || []).concat(fl0.map(z => ({ id: z.id, field: z.field, name: z.name, size: z.size }))).slice(-80); log(p, 'form', `Sent ${fl0.length} file${fl0.length === 1 ? '' : 's'} with "${f.name}"`); }
   const ending = walk && walk.end; if (p && ending) formEnded(p, f, ending);
@@ -4124,7 +4146,9 @@ function setExternal(list) { const av = S.settings.availability; if (JSON.string
 
 /* Add the project and contact to each event so a webhook receiver has what it needs in one payload. */
 function enrich(events) {
-  return events.map(e => { const p = proj(e.projectId), c = p ? contactOf(p) : null, m = p ? projMoney(p) : null;
+  return events.map(e => { const p = proj(e.projectId), c = p ? contactOf(p) : null, m = p ? projMoney(p) : null, w = !p && e.type === 'action.meta' ? (e.data || {}).who : null;
+    // An event about somebody on the email list, who has no project: who they are travels with it.
+    if (w) return { event: e.type, occurred_at: e.at, studio: S.settings.studio.name, currency: S.settings.currency || 'USD', data: { name: e.data.name, custom: !!e.data.custom, id: e.data.id }, project: { web: w.web || {}, created: e.at }, contact: { name: w.name, email: w.email, phone: w.phone } };
     return { event: e.type, occurred_at: e.at, studio: S.settings.studio.name, currency: S.settings.currency || 'USD', data: e.data || {},
       project: p ? { id: p.id, name: p.name, stage: stage(p.stage).name, wedding_date: p.eventDate, venue: p.venue, services: p.services, source: p.source, tracking: p.tracking || {}, ...(e.type === 'action.meta' ? { web: p.web || {}, created: p.created } : {}), value: m.total, paid: m.paid, balance: m.balance, portal_url: portalUrl(p) } : null,
       contact: c ? { name: c.name, partner_name: c.partnerName, email: c.email, phone: c.phone } : null }; });
@@ -4209,12 +4233,17 @@ function ownerAlerts() {
     if (e.type === 'task.reminder') { if (a.task !== false) { const tp = proj(e.projectId), w = (e.data || {}).who || '', cm = w ? (S.settings.team || []).find(x => x.id === w) : null; out.push({ to: cm && cm.email ? cm.email : to, toUser: cm ? '' : w, subject: `Reminder: ${(e.data || {}).title}`, body: `${(e.data || {}).title}${tp ? '\n\nProject: ' + tp.name : ''}${(e.data || {}).due ? '\nDue: ' + fmtD(e.data.due) : ''}\n\nOpen your tasks: ${PORTAL_BASE}/app#tasks`, url: '/app#tasks' }); } return; }
     if (e.type === 'briefing.daily') { const d = e.data || {}; out.push({ to, subject: d.subject || 'Your morning briefing', body: (d.lines || []).map(x => '- ' + x).join('\n') + `\n\nOpen Elevate: ${PORTAL_BASE}/app`, url: '/app' }); return; }
     if (e.type === 'text.handoff') { const d = e.data || {}, q = proj(e.projectId), nm = q ? coupleName(contactOf(q)) : d.from; if (a.message !== false) out.push({ to, subject: d.ready ? `Check an answer to ${nm}` : `${nm} needs you`, body: `${d.note}\n\nTheir ${d.via === 'ig' ? 'Instagram message' : 'text'}: ${d.body}\n\nOpen the conversation: ${PORTAL_BASE}/app#${d.via === 'ig' ? 'instagram' : 'texts'}`, url: '/app#' + (d.via === 'ig' ? 'instagram' : 'texts') }); return; }
-    const p = proj(e.projectId); if (!p) return; const hh = /^appointment\./.test(e.type) && (e.data || {}).host && (e.data || {}).host !== HOST_ME ? hostById(e.data.host) : null; const n0 = out.length, c = contactOf(p), who = coupleName(c), link = `\n\nOpen in your CRM: ${PORTAL_BASE}/app#project-${p.id}`, d = e.data || {};
-    if (e.type === 'lead.created' && a.inquiry !== false) { const nw = leadWords(d.form), from = d.form ? `\nForm: ${d.via || d.form}` : d.via ? `\nCame from: ${d.via}` : ''; out.push({ to, subject: `New ${nw}: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + fmtLong(p.eventDate) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${link}` });
+    // A form set not to tell the studio (form.alert === false) never does. fmA: what they answered, when it came from a form.
+    const fm = (e.data || {}).fid ? S.forms.find(x => x.id === e.data.fid) : null; if (fm && fm.alert === false && ['lead.created', 'lead.again', 'form.finished', 'list.joined'].includes(e.type)) return;
+    const fmText = rows => (rows.length ? '\n\n' + rows.map(r => `**${r[0]}**\n${r[1]}`).join('\n\n').slice(0, 12000) : '');
+    if (e.type === 'list.joined') { const d = e.data; if (a.inquiry !== false) out.push({ to, subject: `${formLabel(fm) || d.form}: ${d.name || d.email}`, body: `${d.name || d.email} just joined your email list.\n\nEmail: ${d.email}\nForm: ${d.form}${fmText(d.said || [])}\n\nOpen your email list: ${PORTAL_BASE}/app#list`, url: '/app#list' }); return; }
+    const p = proj(e.projectId); if (!p) return; const fmS = fm ? S.formSends.filter(x => x.projectId === p.id && x.formId === fm.id).pop() : null, fmA = fmS ? (fmS.part ? '\n\nThey are still filling in the form. You get the rest when they send it.' : '') + fmText(formAnswerRows(fm, fmS.answers)) : ''; const hh = /^appointment\./.test(e.type) && (e.data || {}).host && (e.data || {}).host !== HOST_ME ? hostById(e.data.host) : null; const n0 = out.length, c = contactOf(p), who = coupleName(c), link = `\n\nOpen in your CRM: ${PORTAL_BASE}/app#project-${p.id}`, d = e.data || {};
+    if (e.type === 'lead.created' && a.inquiry !== false) { const nw = leadWords(d.form), from = d.form ? `\nForm: ${d.via || d.form}` : d.via ? `\nCame from: ${d.via}` : ''; out.push({ to, subject: `New ${nw}: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + fmtLong(p.eventDate) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${fmA}${link}` });
       // The lead has an owner: that person hears about it too, at their own address. Never twice to the same address.
       const cm = p.ownerId ? (S.settings.team || []).find(x => x.id === p.ownerId) : null, same = cm && (!cm.email || String(cm.email).toLowerCase() === String(to).toLowerCase());
-      if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New ${nw} for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${link}` }); }
-    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: d.known ? `${d.label || d.form}: ${who}` : `Applied again${d.label ? ' (' + d.label + ')' : ''}: ${who}`, body: d.known ? `${who} just sent "${d.form || 'your form'}".${link}` : `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${link}` });
+      if (p.ownerId && !same) out.push({ to: cm ? cm.email : to, toUser: cm ? '' : p.ownerId, copy: true, noPush: true, subject: `New ${nw} for you: ${who}`, body: `${who} just came in and is yours.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${fmA}${link}` }); }
+    else if (e.type === 'lead.again' && a.inquiry !== false) out.push({ to, subject: d.known ? `${d.label || d.form}: ${who}` : `Applied again${d.label ? ' (' + d.label + ')' : ''}: ${who}`, body: d.known ? `${who} just sent "${d.form || 'your form'}".${fmA}${link}` : `${who} was already a lead and just sent "${d.form || 'your form'}". Their new answers are on the lead you have.${fmA}${link}` });
+    else if (e.type === 'form.finished' && a.inquiry !== false) out.push({ to, subject: `Finished ${d.label || d.form}: ${who}`, body: `${who} sent the whole form.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${fmA}${link}` });
     else if (e.type === 'appointment.booked' && a.booked !== false) out.push({ to, subject: `Call booked: ${who}`, body: `${who} booked a time with you.${link}` });
     else if (e.type === 'appointment.cancelled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking cancelled: ${who}`, body: `${who} cancelled their ${d.session || 'booking'}${d.start ? ' on ' + fmtD(d.start.slice(0, 10)) : ''}.${link}` });
     else if (e.type === 'appointment.rescheduled' && d.by === 'client' && a.booked !== false) out.push({ to, subject: `Booking moved: ${who}`, body: `${who} moved their ${d.session || 'booking'} to ${d.start ? fmtLong(d.start.slice(0, 10)) + ' at ' + hm12(hm(d.start.slice(11))) : 'a new time'}.${link}` });
