@@ -644,6 +644,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.47.0', [
+    ['Choose the name your emails come from', 'Use your own name instead of your business name in people\'s inboxes. Setup, Settings, Email, then Who your emails come from.']
+  ]],
   ['3.46.0', [
     ['Your signature on email list emails', 'Campaigns and sequences can end with your signature, photo and links included. New ones do by themselves. For a sequence you already have, open it and tick End each email with my signature.']
   ]],
