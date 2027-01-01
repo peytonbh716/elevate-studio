@@ -1,0 +1,32 @@
+# Elevate's own project only. Moves the "steady" branch, which every copy outside the test group updates from.
+# Once a day it goes to the newest version that the test group has had for three days (scripts/steady.mjs has the rule).
+# To send a version to everyone right away: Actions, "Steady version", Run workflow, and type the version number.
+name: Steady version
+on:
+  schedule:
+    - cron: "40 8 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Send this version to everyone now (for example 3.39.0). Leave empty for the usual rule."
+        required: false
+        default: ""
+permissions:
+  contents: write
+jobs:
+  steady:
+    if: github.repository == 'peytonbh716/elevate-studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Move the steady branch
+        env:
+          WANT: ${{ github.event.inputs.version }}
+        run: |
+          sha=$(node scripts/steady.mjs)
+          if [ -z "$sha" ]; then echo "Nothing to move today."; exit 0; fi
+          git push origin "$sha:refs/heads/steady"
