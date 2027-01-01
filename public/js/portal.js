@@ -644,8 +644,12 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.52.0', [
+    ['Charge for shipping', 'Set one price for your own country and one for everywhere else, under Store, Shipping. Clients see it in their cart before they pay.'],
+    ['Free print orders ask for an address', 'When a coupon or gift card covers the whole order, the client now types where to send it.']
+  ]],
   ['3.51.0', [
-    ['Ship prints to any country', 'Choose where you ship under Store, Where you ship prints. Clients see it in their cart and can only enter an address there.']
+    ['Ship prints to any country', 'Choose where you ship under Store, Shipping. Clients see it in their cart and can only enter an address there.']
   ]],
   ['3.50.0', [
     ['Work in your own currency', 'Elevate now has more than 130 currencies, including ones with no cents, such as the yen. Choose yours under Settings, Business.'],
