@@ -638,6 +638,10 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.40.0', [
+    ['Leads from Meta instant forms', 'Someone fills in the form on your Facebook or Instagram ad and becomes a lead here within about two minutes, with their answers and the ad they came from. Open Forms, then Meta lead forms.'],
+    ['Same date, two leads', 'When two leads want the same day, both cards say "Clashes with" and the other person\'s name. A day you have booked now says who has it. Settings has an off switch, and how many events you can do in a day.']
+  ]],
   ['3.39.0', [
     ['Steadier updates', 'A new version now goes to a test group first and reaches everyone else about 3 days later. Want new features first? Join the test group under Setup, Status.'],
     ['Go back a version', 'If an update ever breaks something, Setup, Status takes you back to the version you had before. Your data stays as it is.'],

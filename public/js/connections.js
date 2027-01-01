@@ -97,7 +97,7 @@ VIEWS.connections = () => {
     ${typeof igRow === 'function' ? igRow() : ''}
     ${cnRow('calendly', 'Calendly', 'Bookings show up here', tone(c.calendly), on(c.calendly), `<p>Bookings and cancellations in Calendly show up here, and the lead moves to "Call booked".</p>${form('calendly')}${cnCal(h && c.calendly)}`)}
     <h2 class="cn-h">Ads</h2>
-    ${cnRow('meta', 'Meta ads', 'Read ad spend, and send Lead, Schedule and Purchase events', tone(c.meta || c.metaAds), h ? (c.meta && c.metaAds ? on(true) : c.metaAds ? 'Ad account connected, pixel not connected' : c.meta ? 'Pixel connected, ad account not connected' : on(false)) : '', `<p>Workflows send these events to Meta, so your ads learn from real bookings.</p>${form('meta')}`)}
+    ${cnRow('meta', 'Meta ads', 'Bring in leads from your instant forms, read ad spend, and send events', c.metaLeadErr ? 'bad' : tone(c.meta || c.metaAds || c.metaLeads), h ? (c.metaLeadErr ? 'Lead forms need a look' : c.metaLeads && !(c.meta && c.metaAds) ? 'Lead forms connected' : c.meta && c.metaAds ? on(true) : c.metaAds ? 'Ad account connected, pixel not connected' : c.meta ? 'Pixel connected, ad account not connected' : on(false)) : '', `<p>Workflows send these events to Meta, so your ads learn from real bookings.</p>${form('meta')}`)}
     ${cnRow('tags', 'Google tag and Meta Pixel', 'Count visits and leads from your forms and website', tone(tagsOn()), on(tagsOn()), tagsForm())}
     <h2 class="cn-h" id="cn-ais">Your AI</h2>
     ${cnRow('can', 'What your AI can do', 'Run your CRM in plain words, with the AI you already have', '', '', cnCan())}
