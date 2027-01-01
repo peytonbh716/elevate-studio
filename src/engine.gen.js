@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.50.0";
+export const VERSION = "3.51.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -126,6 +126,13 @@ const curSize = () => { const c = curNow(), k = Object.keys(CUR_SIZE).find(x => 
 // PayPal and Square take fewer currencies than Stripe. A button is never shown for one they would refuse.
 const CUR_PAY = { paypal: 'AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF ILS JPY MXN MYR NOK NZD PHP PLN SEK SGD THB TWD USD'.split(' '), square: ['AUD', 'CAD', 'EUR', 'GBP', 'JPY', 'USD'] };
 const payTakes = k => !CUR_PAY[k] || CUR_PAY[k].includes(curNow());
+/* Where the gallery store sends prints: S.settings.store.ship is a list of country codes, or 'all'. Until the owner chooses, it is the country the currency belongs to.
+   LANDS is what Stripe's checkout can ask an address for. Stripe takes none for AS CC CU CX FM HM IR KP MH MP NF PW SY UM VI, and SD only on newer accounts. */
+const LANDS = 'AD AE AF AG AI AL AM AO AR AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CD CF CG CH CI CK CL CM CN CO CR CV CW CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IM IN IO IQ IS IT JE JM JO JP KE KG KH KI KM KN KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MK ML MM MN MO MQ MR MS MT MU MV MW MX MY MZ NA NC NE NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PY QA RE RO RS RU RW SA SB SC SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SZ TC TD TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VN VU WF WS XK YE YT ZA ZM ZW'.split(' ');
+const LAND_EU = 'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' '), LAND_EURO = LAND_EU.filter(c => !['CZ', 'DK', 'HU', 'PL', 'RO', 'SE'].includes(c));
+const LAND_X = { EUR: LAND_EURO, XOF: 'BF BJ CI GW ML NE SN TG'.split(' '), XAF: 'CF CG CM GA GQ TD'.split(' '), XCD: 'AG AI DM GD KN LC MS VC'.split(' '), XPF: ['NC', 'PF', 'WF'] };
+function landHome() { const c = curNow(), one = c.slice(0, 2); return LAND_X[c] || (LANDS.includes(one) ? [one] : ['US']); }   // a currency code starts with its country's code
+function shipTo() { const v = ((S.settings || {}).store || {}).ship; if (v === 'all') return LANDS; const l = Array.isArray(v) ? v.filter(c => LANDS.includes(c)) : []; return l.length ? l : landHome(); }
 const r2 = n => (curWhole() ? Math.round(Number(n) || 0) : r2n(n));
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -3711,7 +3718,7 @@ const STORE_KINDS = ['print', 'digital', 'digital-all', 'other'], centsOf = v =>
 function storeFace() {
   const st = S.settings.store || {}; if (!st.on) return null; const td = today(), pr = st.promo || {};
   const products = (st.products || []).filter(p => p && !p.off && STORE_KINDS.includes(p.kind) && centsOf(p.price) > 0).slice(0, 40).map(p => ({ id: p.id, name: str(p.name, 80), kind: p.kind, cents: centsOf(p.price), price: money(Number(p.price)), desc: str(p.desc, 200) }));
-  return products.length ? { products, promo: pr.text && (!pr.until || pr.until >= td) ? { text: str(pr.text, 160), code: str(pr.code, 30) } : null, currency: (S.settings.currency || 'USD').toLowerCase() } : null;
+  return products.length ? { products, promo: pr.text && (!pr.until || pr.until >= td) ? { text: str(pr.text, 160), code: str(pr.code, 30) } : null, currency: (S.settings.currency || 'USD').toLowerCase(), ship: (S.settings.store || {}).ship === 'all' ? 'all' : shipTo() } : null;
 }
 // A code typed at checkout is a coupon (a discount) or a gift card (money already paid). Returns what it takes off, in cents.
 function storeCode(code, subtotal) {
@@ -3745,7 +3752,7 @@ function orderCreate(d) {
   const o = { id: uid('or'), token: str(d.token, 60), galleryId: str(d.galleryId, 40), gallery: str(d.gallery, 120), projectId: proj(d.projectId) ? d.projectId : '', email: str(d.email, 254), name: str(d.name, 80), lines, subtotal, discount: code.off, code: code.label || '', coupon: code.coupon || '', gift: code.gift || '', total: subtotal - code.off, status: 'pending', created: nowISO(), url: str(d.url, 400) };
   (S.orders = S.orders || []).push(o); if (S.orders.length > 3000) S.orders.splice(0, S.orders.length - 3000);
   if (o.total === 0) orderSettle(o, 'No payment needed', null);
-  return { id: o.id, token: o.token, total: o.total, paid: o.status === 'paid', print: lines.some(l => l.kind === 'print' || l.kind === 'other'), label: `${S.settings.studio.name}: order from ${o.gallery}`, currency: face.currency };
+  return { id: o.id, token: o.token, total: o.total, paid: o.status === 'paid', print: lines.some(l => l.kind === 'print' || l.kind === 'other'), ship: shipTo(), label: `${S.settings.studio.name}: order from ${o.gallery}`, currency: face.currency };
 }
 // A film in a gallery that the client pays to unlock. d.cents is that film's own price, read from the database by the server just before this runs.
 function filmOrder(d) {

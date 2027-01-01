@@ -240,7 +240,7 @@ const STORE_KINDS = ['print', 'digital', 'digital-all', 'other'], centsOf = v =>
 function storeFace() {
   const st = S.settings.store || {}; if (!st.on) return null; const td = today(), pr = st.promo || {};
   const products = (st.products || []).filter(p => p && !p.off && STORE_KINDS.includes(p.kind) && centsOf(p.price) > 0).slice(0, 40).map(p => ({ id: p.id, name: str(p.name, 80), kind: p.kind, cents: centsOf(p.price), price: money(Number(p.price)), desc: str(p.desc, 200) }));
-  return products.length ? { products, promo: pr.text && (!pr.until || pr.until >= td) ? { text: str(pr.text, 160), code: str(pr.code, 30) } : null, currency: (S.settings.currency || 'USD').toLowerCase() } : null;
+  return products.length ? { products, promo: pr.text && (!pr.until || pr.until >= td) ? { text: str(pr.text, 160), code: str(pr.code, 30) } : null, currency: (S.settings.currency || 'USD').toLowerCase(), ship: (S.settings.store || {}).ship === 'all' ? 'all' : shipTo() } : null;
 }
 // A code typed at checkout is a coupon (a discount) or a gift card (money already paid). Returns what it takes off, in cents.
 function storeCode(code, subtotal) {
@@ -274,7 +274,7 @@ function orderCreate(d) {
   const o = { id: uid('or'), token: str(d.token, 60), galleryId: str(d.galleryId, 40), gallery: str(d.gallery, 120), projectId: proj(d.projectId) ? d.projectId : '', email: str(d.email, 254), name: str(d.name, 80), lines, subtotal, discount: code.off, code: code.label || '', coupon: code.coupon || '', gift: code.gift || '', total: subtotal - code.off, status: 'pending', created: nowISO(), url: str(d.url, 400) };
   (S.orders = S.orders || []).push(o); if (S.orders.length > 3000) S.orders.splice(0, S.orders.length - 3000);
   if (o.total === 0) orderSettle(o, 'No payment needed', null);
-  return { id: o.id, token: o.token, total: o.total, paid: o.status === 'paid', print: lines.some(l => l.kind === 'print' || l.kind === 'other'), label: `${S.settings.studio.name}: order from ${o.gallery}`, currency: face.currency };
+  return { id: o.id, token: o.token, total: o.total, paid: o.status === 'paid', print: lines.some(l => l.kind === 'print' || l.kind === 'other'), ship: shipTo(), label: `${S.settings.studio.name}: order from ${o.gallery}`, currency: face.currency };
 }
 // A film in a gallery that the client pays to unlock. d.cents is that film's own price, read from the database by the server just before this runs.
 function filmOrder(d) {

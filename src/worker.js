@@ -3076,7 +3076,7 @@ const GALS = mountGalleries(app, { bg, owner, social: { cfg: studioCfg, run: com
     settle: (sid, session, base) => settleOrder(sid, session, base), session: async (sid, id) => stripeReq((await studioCfg(sid)).stripeKey, 'GET', '/v1/checkout/sessions/' + encodeURIComponent(id)),
     checkout: async (sid, o) => { const cfg = await studioCfg(sid); if (!cfg.stripe) throw new HttpError(400, 'The store is closed.');
       const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': o.currency, 'line_items[0][price_data][unit_amount]': stripeOut(o.total, o.currency), 'line_items[0][price_data][product_data][name]': String(o.label).slice(0, 240), success_url: `${o.back}&paid={CHECKOUT_SESSION_ID}`, cancel_url: o.cancel, 'metadata[studio_id]': sid, 'metadata[order_id]': o.id, 'payment_intent_data[description]': String(o.label).slice(0, 240) };
-      if (o.print) params['shipping_address_collection[allowed_countries][0]'] = 'US'; if (isEmail(o.email) && !/@example\./i.test(o.email)) params.customer_email = o.email;
+      if (o.print) o.ship.forEach((c, i) => { params[`shipping_address_collection[allowed_countries][${i}]`] = c; }); if (isEmail(o.email) && !/@example\./i.test(o.email)) params.customer_email = o.email;
       const s = await stripeReq(cfg.stripeKey, 'POST', '/v1/checkout/sessions', params); if (!/^https:\/\//.test(String(s.url || '')) && !VARS.STRIPE_API_URL) throw new HttpError(502, 'The payment service did not return a checkout page.'); return s.url; } },
   sendLink: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryEmail(a)', d))).out,
   selection: async (sid, base, d) => (await withStudio(sid, base, api => api.call('gallerySelection(a)', d))).out,
