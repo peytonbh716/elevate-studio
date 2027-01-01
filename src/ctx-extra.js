@@ -236,7 +236,7 @@ function agreementSign(d) {
 }
 /* The gallery store. Every price, discount and total is worked out here from the studio's own records; what a browser sends is
    only which product, which photo and how many. Money is whole cents throughout. */
-const STORE_KINDS = ['print', 'digital', 'digital-all', 'other'], centsOf = v => Math.max(0, Math.round((Number(v) || 0) * 100));
+const STORE_KINDS = ['print', 'digital', 'digital-all', 'other'], centsOf = v => Math.max(0, Math.round(r2(v) * 100)), centsR = c => Math.round(r2(c / 100) * 100);
 function storeFace() {
   const st = S.settings.store || {}; if (!st.on) return null; const td = today(), pr = st.promo || {};
   const products = (st.products || []).filter(p => p && !p.off && STORE_KINDS.includes(p.kind) && centsOf(p.price) > 0).slice(0, 40).map(p => ({ id: p.id, name: str(p.name, 80), kind: p.kind, cents: centsOf(p.price), price: money(Number(p.price)), desc: str(p.desc, 200) }));
@@ -249,7 +249,7 @@ function storeCode(code, subtotal) {
   // gift card or last coupon use cannot be spread over several checkouts opened at once.
   const since = new Date(Date.now() - 864e5).toISOString(), held = (S.orders || []).filter(o => o.status === 'pending' && o.created > since);
   const cp = (st.coupons || []).find(x => String(x.code || '').toLowerCase() === c);
-  if (cp) { if ((cp.until && cp.until < today()) || (Number(cp.max) > 0 && (Number(cp.uses) || 0) + held.filter(o => o.coupon === cp.id).length >= Number(cp.max))) return { error: 'That code has ended.' }; return { coupon: cp.id, label: cp.code, off: Math.min(subtotal, cp.type === 'amount' ? centsOf(cp.value) : Math.round(subtotal * Math.min(100, Math.max(0, Number(cp.value) || 0)) / 100)) }; }
+  if (cp) { if ((cp.until && cp.until < today()) || (Number(cp.max) > 0 && (Number(cp.uses) || 0) + held.filter(o => o.coupon === cp.id).length >= Number(cp.max))) return { error: 'That code has ended.' }; return { coupon: cp.id, label: cp.code, off: Math.min(subtotal, cp.type === 'amount' ? centsOf(cp.value) : centsR(subtotal * Math.min(100, Math.max(0, Number(cp.value) || 0)) / 100)) }; }
   const gf = (st.gifts || []).find(x => String(x.code || '').toLowerCase() === c);
   if (gf) { const bal = Math.max(0, centsOf(gf.balance) - held.filter(o => o.gift === gf.id).reduce((n, o) => n + (Number(o.discount) || 0), 0)); if (!bal) return { error: centsOf(gf.balance) ? 'That gift card is being used on another order. Finish that order, or try again tomorrow.' : 'That gift card has been used up.' }; return { gift: gf.id, label: gf.code, off: Math.min(subtotal, bal) }; }
   return { error: 'That code is not valid.' };
@@ -278,7 +278,7 @@ function orderCreate(d) {
 }
 // A film in a gallery that the client pays to unlock. d.cents is that film's own price, read from the database by the server just before this runs.
 function filmOrder(d) {
-  const cents = Math.round(Number(d.cents)); if (!(cents > 0)) return { error: 'That film is not for sale.' }; const name = 'Film: ' + str(d.itemName, 120);
+  const cents = centsR(Number(d.cents)); if (!(cents > 0)) return { error: 'That film is not for sale.' }; const name = 'Film: ' + str(d.itemName, 120);
   const o = { id: uid('or'), token: str(d.token, 60), galleryId: str(d.galleryId, 40), gallery: str(d.gallery, 120), projectId: proj(d.projectId) ? d.projectId : '', email: str(d.email, 254), name: str(d.name, 80), lines: [{ productId: 'film', name, kind: 'film', cents, qty: 1, itemId: str(d.itemId, 40), itemName: '' }], subtotal: cents, discount: 0, code: '', coupon: '', gift: '', total: cents, status: 'pending', created: nowISO(), url: str(d.url, 400) };
   (S.orders = S.orders || []).push(o); if (S.orders.length > 3000) S.orders.splice(0, S.orders.length - 3000);
   return { id: o.id, token: o.token, total: o.total, paid: false, print: false, label: `${S.settings.studio.name}: ${name}`, currency: (S.settings.currency || 'USD').toLowerCase() };
@@ -337,7 +337,7 @@ function formTalkView(f) {
 function publicFormView(token) {
   const f = formByToken(token); if (!f) return null; const fst = formStyleNow(f);
   return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: formListOnly(f) ? Object.assign(pubTags() || {}, { metaLead: false }) : pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, partAt: f.early ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, ...formTalkView(f), fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
-    cur: moneySign(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => fl.type === 'calc' ? { id: fl.id, type: 'calc', label: '', fmt: fl.fmt === 'num' ? 'num' : '', options: [], logic: [], calc: { zero: !!(fl.calc || {}).zero, parts: ((fl.calc || {}).parts || []).slice(0, 12).map(x => ({ op: str(x.op, 1), k: x.k === 'n' ? 'n' : 'f', f: str(x.f, 60), n: x.k === 'n' ? Number(x.n) || 0 : 0 })) } } : ({ ...(fl.num ? { num: true, vals: (fl.vals || []).slice(0, 100).map(n => n === '' || n == null || !isFinite(Number(n)) ? '' : Number(n)) } : {}), maxMB: Number(fl.maxMB) || 0, priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
+    cur: moneySign(), whole: curWhole(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => fl.type === 'calc' ? { id: fl.id, type: 'calc', label: '', fmt: fl.fmt === 'num' ? 'num' : '', options: [], logic: [], calc: { zero: !!(fl.calc || {}).zero, parts: ((fl.calc || {}).parts || []).slice(0, 12).map(x => ({ op: str(x.op, 1), k: x.k === 'n' ? 'n' : 'f', f: str(x.f, 60), n: x.k === 'n' ? Number(x.n) || 0 : 0 })) } } : ({ ...(fl.num ? { num: true, vals: (fl.vals || []).slice(0, 100).map(n => n === '' || n == null || !isFinite(Number(n)) ? '' : Number(n)) } : {}), maxMB: Number(fl.maxMB) || 0, priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
 }
@@ -594,22 +594,22 @@ function payable(token, invoiceId, partId) {
   const by = propLive(q) ? propEndMs(q) : 0;   // the checkout page closes with the proposal
   // Whoever starts the payment is noted on it, so a payment a relative makes is shown as theirs once it arrives.
   const fg = (fullByToken(token) || {}).g || null; if (x || fg) part.payBy = x ? x.py.name : fg.name; else delete part.payBy;
-  if (x) return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true, acct: str(p.stripeAcct, 40) };
-  return { by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: part.amount, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: (fg && fg.email) || contactOf(p).email, token: fg ? fg.token : p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
+  if (x) return { takes: ['stripe', 'paypal', 'square'].filter(payTakes), by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: r2(part.amount), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: x.py.email, token: x.py.token, payer: true, acct: str(p.stripeAcct, 40) };
+  return { takes: ['stripe', 'paypal', 'square'].filter(payTakes), by, projectId: p.id, invoiceId: inv.id, partId: part.id, amount: r2(part.amount), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${part.label} (${inv.number})`, email: (fg && fg.email) || contactOf(p).email, token: fg ? fg.token : p.portalToken, acct: str(p.stripeAcct, 40), must: !!inv.autopayMust && inv.schedule.filter(x => !x.paidAt).length > 1 && !(p.autopay && p.autopay.on) };
 }
-/* A tip is the one amount a client chooses. The server sets the limits (whole cents, $1 to $5,000, tips switched on and
+/* A tip is the one amount a client chooses. The server sets the limits (cents, tipMin to tipMax, tips switched on and
    offered at this moment: tipNow in engine.js) and what is written down later is an amount Stripe says it collected, never a number from the page. */
-const TIP_MIN = 100, TIP_MAX = 500000;
+const tipCents = n => Number.isInteger(n) && tipFits(n / 100) && centsR(n) === n;
 function tipable(token, cents, invoiceId, partId) {
   const p = projectByToken(token), n = Number(cents), c = tipCfg(); if (!p || !c.on || c.mode !== 'card') return null;
-  if (!Number.isInteger(n) || n < TIP_MIN || n > TIP_MAX) return null;
+  if (!tipCents(n)) return null;
   const inv = invoiceId ? S.invoices.find(x => x.id === invoiceId && x.projectId === p.id) : null, part = inv ? inv.schedule.find(x => x.id === partId && !x.paidAt) : null;
   // Beside a payment, or on its own. Someone whose card is charged automatically can add one on its own whenever a payment is.
   if (!(part ? tipNow(p, inv, part) || tipNow(p) : tipNow(p) || (p.autopay && p.autopay.on && S.invoices.some(i => i.projectId === p.id && i.status !== 'draft' && i.schedule.some(x => !x.paidAt && i.schedule.find(y => !y.paidAt) === x && tipNow(p, i, x)))))) return null;
   return { projectId: p.id, amount: n, currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: tip`, email: ((fullByToken(token) || {}).g || {}).email || contactOf(p).email, acct: str(p.stripeAcct, 40) };
 }
 function tipPaid(projectId, cents, ref) {
-  const p = proj(projectId), n = Number(cents), r = str(ref, 80); if (!p || !r || !Number.isInteger(n) || n < TIP_MIN || n > TIP_MAX) return 'ignored';
+  const p = proj(projectId), n = Number(cents), r = str(ref, 80); if (!p || !r || !Number.isInteger(n) || n < 1) return 'ignored';
   p.tips = p.tips || []; if (p.tips.some(t => t.ref === r)) return 'already';
   p.tips.push({ id: uid('tip'), amount: n / 100, at: new Date().toISOString(), ref: r });
   log(p, 'payment', `Tip of ${money(n / 100)} received`); emit('tip.received', p, { amount: n / 100 }); return 'tip';
@@ -618,7 +618,7 @@ function markPaid(invoiceId, partId, amountCents, method, ref) {
   const inv = S.invoices.find(x => x.id === invoiceId); if (!inv) return 'missing';
   const part = inv.schedule.find(x => x.id === partId); if (!part) return 'missing'; if (part.paidAt) return 'already';
   // They opened the payment page before a late fee was added (or taken off) and paid what it said then. That is what they owed when they started.
-  const cents = Number(amountCents), is = n => Math.round(n * 100) === cents; if (part.lateFee && is(part.amount - part.lateFee.amount)) lateFeeOff(inv, part.id, 'they started paying before it was added');
+  const cents = Number(amountCents), is = n => Math.round(r2(n) * 100) === cents; if (part.lateFee && is(part.amount - part.lateFee.amount)) lateFeeOff(inv, part.id, 'they started paying before it was added');
   else if (part.feeWas && is(part.amount + part.feeWas)) { part.lateFee = { amount: part.feeWas, at: nowISO(), how: 'paid' }; part.amount = r2(part.amount + part.feeWas); delete part.feeOff; delete part.feeWas; }
   if (!is(part.amount)) return 'amount';
   payPart(inv, part.id, { method: str(method, 60), ref: str(ref, 80) }); return 'paid';
@@ -643,7 +643,7 @@ function autopayDue() {
   if (autoPaused()) return [];
   const td = today(), now = nowISO(), out = [];
   S.invoices.forEach(inv => { const p = proj(inv.projectId); if (!p || p.status !== 'active' || awayInv(p, inv) || !p.autopay || !p.autopay.on || inv.status === 'draft' || invShut(inv) || invNoCard(inv)) return;
-    inv.schedule.forEach(x => { if (!x.paidAt && !x.apSkip && x.due && x.due <= td && x.apTry !== td && (x.apFails || 0) < 3 && !(x.apWait && x.apWait > now)) out.push({ projectId: p.id, invoiceId: inv.id, partId: x.id, attempt: x.apFails || 0, amount: Math.round(x.amount * 100), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${x.label} (${inv.number})`, card: p.autopay.card }); }); });
+    inv.schedule.forEach(x => { if (!x.paidAt && !x.apSkip && x.due && x.due <= td && x.apTry !== td && (x.apFails || 0) < 3 && !(x.apWait && x.apWait > now)) out.push({ projectId: p.id, invoiceId: inv.id, partId: x.id, attempt: x.apFails || 0, amount: Math.round(r2(x.amount) * 100), currency: (S.settings.currency || 'USD').toLowerCase(), label: `${S.settings.studio.name}: ${x.label} (${inv.number})`, card: p.autopay.card }); }); });
   return out;
 }
 function autopayResult(d, outcome, why) {
@@ -1338,7 +1338,7 @@ function mcpCall(a) {
   const P = id => proj(str(id, 60));
   if (name === 'pipeline_summary') {
     const live = S.projects.filter(p => p.status === 'active');
-    return { studio: S.settings.studio.name, currency: S.settings.studio.currency || 'USD', today: td,
+    return { studio: S.settings.studio.name, currency: curNow(), today: td,
       stages: stagesOn().map(s => { const ps = live.filter(p => p.stage === s.id); const on = s.only ? live.filter(p => keptStage(p, s.only) === s.id) : []; return Object.assign({ stage: s.name, count: ps.length, value: ps.reduce((n, p) => n + projMoney(p).count, 0) }, s.only ? { pipeline: ((S.settings.pipelines || []).find(x => x.id === s.only) || {}).name || '' } : {}, on.length ? { closed_here_now_in_another_pipeline: on.length, their_value: on.reduce((n, p) => n + projMoney(p).count, 0) } : {}); }),
       owed: live.reduce((n, p) => { const m = projMoney(p); return n + (m.est ? 0 : m.balance); }, 0), new_leads_30_days: S.projects.filter(p => leadDated(p) && String(p.created || '').slice(0, 10) >= addDays(td, -30)).length,
       open_tasks: S.tasks.filter(t => !t.done && !t.hidden).length, overdue_tasks: S.tasks.filter(t => !t.done && !t.hidden && t.due && t.due < td).length };
@@ -1509,5 +1509,5 @@ function refundAsk(a) {
   if (!/stripe/i.test(part.method || '') || !/^(pi|cs|ch)_/.test(part.ref || '')) return { error: 'This payment did not come through Stripe here, so it cannot be refunded from Elevate. Refund it where it was paid, then record it.' };
   const n = r2(Number(a.amount) || 0), left = refundLeft(part); if (!(n > 0)) return { error: 'Type how much to give back.' }; if (n > left + 0.004) return { error: `Only ${money(left)} of this payment is left to give back.` };
   if (a.left != null && Math.abs(Number(a.left) - left) > 0.004) return { error: 'This payment was refunded somewhere else in the meantime. Open it again to see what is left.' };
-  return { ref: part.ref, cents: Math.round(n * 100), amount: n, nth: (part.refunds || []).length, acct: (proj(inv.projectId) || {}).stripeAcct || '' };
+  return { currency: curNow(), ref: part.ref, cents: Math.round(n * 100), amount: n, nth: (part.refunds || []).length, acct: (proj(inv.projectId) || {}).stripeAcct || '' };
 }

@@ -401,7 +401,7 @@ function partCut(inv, part, back) {
 const quietImp = p => !!(p && p.imp && p.noAuto), awayInv = (p, inv) => !!(p && p.away && inv && inv.imp), awayIn = p => (p && p.away ? String(p.away.in || 'your old CRM') : '');
 const lateFeesOn = inv => r2((inv.schedule || []).reduce((s, x) => s + ((x.lateFee && Number(x.lateFee.amount)) || 0), 0));
 function lateFeeCfg() {
-  const x = (S.settings.payments || {}).lateFee || {}, type = x.type === 'pct' ? 'pct' : 'flat', value = Math.min(type === 'pct' ? 50 : 10000, Math.max(0, Number(x.value) || 0));
+  const x = (S.settings.payments || {}).lateFee || {}, type = x.type === 'pct' ? 'pct' : 'flat', value = Math.min(type === 'pct' ? 50 : 10000 * curSize(), Math.max(0, Number(x.value) || 0));
   return { on: !!x.on && value > 0, type, value, days: Math.min(365, Math.max(1, Math.round(Number(x.days)) || 5)), from: x.from || '' };
 }
 const lateFeeFor = part => { const c = lateFeeCfg(), base = r2(part.amount - ((part.lateFee || {}).amount || 0)); return r2(c.type === 'pct' ? base * c.value / 100 : c.value); };
@@ -555,9 +555,10 @@ function sendInvoice(inv, opt = {}) {
    or "words": one sentence, such as a Venmo name), words, picks (the amounts offered). A project can differ: tipAsk "on" or "off".
    A tip is always a choice made at that moment. It is never part of automatic payments. */
 const TIP_WHEN = [['booking', 'At booking, with the first payment'], ['every', 'With every payment'], ['last', 'With the last payment'], ['before', 'Before the event'], ['day', 'On the day of the event'], ['after', 'After the event']];
+const tipMin = () => curSize(), tipMax = () => 5000 * curSize(), tipFits = n => n >= tipMin() && n <= tipMax(), tipPicks = () => [50, 100, 200].map(n => n * curSize()), tipSay = () => 'Enter a tip between ' + money(tipMin()) + ' and ' + money(tipMax()) + '.';
 function tipCfg() {
-  const x = (S.settings.payments || {}).tip || {}, when = (Array.isArray(x.when) ? x.when : ['day', 'after']).filter(k => TIP_WHEN.some(w => w[0] === k)), picks = (Array.isArray(x.picks) ? x.picks : []).map(Number).filter(n => n >= 1 && n <= 5000).slice(0, 4);
-  return { on: !!(S.settings.payments || {}).tips, mode: x.mode === 'words' ? 'words' : 'card', when, days: Math.min(365, Math.max(1, Math.round(Number(x.days)) || 7)), words: String(x.words || '').slice(0, 400), title: String(x.title || '').slice(0, 80), picks: picks.length ? picks : [50, 100, 200] };
+  const x = (S.settings.payments || {}).tip || {}, when = (Array.isArray(x.when) ? x.when : ['day', 'after']).filter(k => TIP_WHEN.some(w => w[0] === k)), picks = (Array.isArray(x.picks) ? x.picks : []).map(Number).filter(tipFits).slice(0, 4);
+  return { on: !!(S.settings.payments || {}).tips, mode: x.mode === 'words' ? 'words' : 'card', when, days: Math.min(365, Math.max(1, Math.round(Number(x.days)) || 7)), words: String(x.words || '').slice(0, 400), title: String(x.title || '').slice(0, 80), picks: picks.length ? picks : tipPicks() };
 }
 // Is the tip offered on its own right now? (`part`: is it offered beside this payment?)
 function tipNow(p, inv, part) {
@@ -634,7 +635,7 @@ const docDesignOf = doc => (doc && doc.dz ? (S.settings.docDesigns || []).find(x
 // The design a client's page wears: one made for them, else the studio's own for everyone. '-' is the simple page on purpose.
 const portalDesign = p => { const id = (p && p.portalDz) || (S.settings.docDefault || {}).portal || ''; return !id || id === '-' ? null : (S.settings.docDesigns || []).find(x => x.id === id && x.kind === 'portal') || null; };
 const daysSay = p => { const n = p && p.eventDate ? dayDiff(p.eventDate, today()) : null; return n == null || n < 0 ? '' : n === 0 ? 'Today!' : n + (n === 1 ? ' day to go' : ' days to go'); };
-const moneySign = () => money(0).replace(/[\d.,\s]+/g, '') || '$';
+const moneySign = () => money(0).replace(/[\d.,]+/g, '') || '$';
 function docCtx(kind, doc) {
   const st = S.settings.studio, p = doc ? proj(doc.projectId) : null, c = p ? contactOf(p) : null, wed = st.kind !== 'other', loose = kind === 'guide' || kind === 'brochure';
   const ids = doc && doc.packageIds, list = kind === 'contract' || (doc && doc.final) ? [] : (ids ? ids.map(id => pkg(id)).filter(Boolean) : S.packages.slice(0, loose ? 12 : 3)), adds = kind === 'contract' || (doc && doc.final) ? [] : (doc && doc.addonIds ? doc.addonIds.map(id => S.addons.find(a => a.id === id)).filter(Boolean) : S.addons.filter(a => a.name).slice(0, 20));

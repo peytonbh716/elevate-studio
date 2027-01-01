@@ -150,7 +150,7 @@ export function mountGalleries(app, d) {
   app.post('/api/galleries/:id/items/:item/info', auth, staff, sameSite, wrap(async (req, res) => {
     const g = await mine(req, req.params.id), b = req.body || {}, it = (await q('select * from gallery_items where id=$1 and gallery_id=$2', [String(req.params.item), g.id]))[0]; if (!it) throw new HttpError(404, 'That file was not found.'); const set = {};
     if (typeof b.title === 'string') set.title = cut(b.title, 80);
-    if (b.price != null) { const c = Math.round(Number(b.price) * 100); if (!(c >= 0 && c <= 5e6)) throw new HttpError(400, 'A price is between 0 and 50,000.'); if (it.kind !== 'video' && c) throw new HttpError(400, 'Only a film can have a price to unlock.'); set.price = c; if (!c) set.paid = 0; }
+    if (b.price != null) { const c = Math.round(Number(b.price) * 100); if (!(c >= 0 && c <= 5e10)) throw new HttpError(400, 'That price is too high.'); if (it.kind !== 'video' && c) throw new HttpError(400, 'Only a film can have a price to unlock.'); set.price = c; if (!c) set.paid = 0; }
     if (b.stills != null && it.kind === 'video') set.stills = Math.max(0, Math.min(STILLS, Math.round(Number(b.stills) || 0)));
     if (typeof b.paid === 'boolean') set.paid = b.paid ? 1 : 0;
     if (b.w != null && b.h != null) { set.w = Math.max(0, Math.min(60000, Math.round(Number(b.w) || 0))); set.h = Math.max(0, Math.min(60000, Math.round(Number(b.h) || 0))); }

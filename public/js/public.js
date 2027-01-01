@@ -56,14 +56,14 @@
     // Recording that a document was opened must never redraw the page: the client may already be typing.
     ACT['portal.doc'] = d => { if (new URLSearchParams(location.search).get('look') !== '1') pub('POST', base + '/ops', { ops: [{ op: 'viewed', kind: d.kind, id: d.id }] }).catch(() => { }); openDoc(d); };
     ACT['portal.stripe'] = async (d, el) => {
-      const own = document.getElementById('tip-own'); if (own && d.provider === 'stripe') { const n = Math.round(Number(String(own.value).replace(/[^0-9.]/g, '')) * 100) / 100; if (own.value.trim() && !(n >= 1 && n <= 5000)) return toast('Enter a tip between ' + money(1) + ' and ' + money(5000) + '.', 'bad'); TIPADD.amt = n || 0; }
+      const own = document.getElementById('tip-own'); if (own && d.provider === 'stripe') { const n = r2(String(own.value).replace(/[^0-9.]/g, '')); if (own.value.trim() && !tipFits(n)) return toast(tipSay(), 'bad'); TIPADD.amt = n || 0; }
       const tip = d.provider === 'stripe' && TIPADD.part === d.part ? TIPADD.amt : 0, box = document.getElementById('ap-consent'), save = d.provider === 'stripe' && !!(box && box.checked); if (box && box.dataset.must && !box.checked) { box.focus(); return toast('Tick the box about automatic payments first.', 'bad'); }
       el.disabled = true; el.innerHTML = '<span class="spin"></span> Opening the payment page';
       try { const r = await pub('POST', base + '/checkout', { invoiceId: d.inv, partId: d.part, provider: d.provider || 'stripe', save, tip }); location.href = r.url; }
       catch (e) { toast(e.message, 'bad'); render(); }
     };
     const tipGo = async (amt, el) => {
-      const n = Math.round(Number(String(amt).replace(/[^0-9.]/g, '')) * 100) / 100; if (!(n >= 1 && n <= 5000)) return toast('Enter a tip between ' + money(1) + ' and ' + money(5000) + '.', 'bad');
+      const n = r2(String(amt).replace(/[^0-9.]/g, '')); if (!tipFits(n)) return toast(tipSay(), 'bad');
       if (el) { el.disabled = true; el.innerHTML = '<span class="spin"></span>'; }
       try { const r = await pub('POST', base + '/tip', { amount: n }); location.href = r.url; } catch (e) { toast(e.message, 'bad'); render(); }
     };

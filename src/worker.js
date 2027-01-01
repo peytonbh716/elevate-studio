@@ -803,7 +803,7 @@ const META_STD = new Set(['Lead', 'Schedule', 'Purchase', 'CompleteRegistration'
 /* A phone number the way Meta matches it: digits, with the country in front and no leading zero. A number typed without a country is taken to be from
    the studio's own country, which its currency tells. */
 function metaPhone(v, cur) {
-  const raw = String(v || '').trim(), d = raw.replace(/\D/g, ''); if (/^\+/.test(raw)) return d; if (/^00/.test(d)) return d.slice(2); const cc = { USD: '1', CAD: '1', GBP: '44', AUD: '61', NZD: '64', INR: '91', ZAR: '27', MXN: '52', CHF: '41', SEK: '46', NOK: '47', DKK: '45', SGD: '65' }[String(cur || 'USD').toUpperCase()];
+  const raw = String(v || '').trim(), d = raw.replace(/\D/g, ''); if (/^\+/.test(raw)) return d; if (/^00/.test(d)) return d.slice(2); const cc = { USD: '1', CAD: '1', GBP: '44', AUD: '61', NZD: '64', INR: '91', ZAR: '27', MXN: '52', CHF: '41', SEK: '46', NOK: '47', DKK: '45', SGD: '65', JPY: '81', PLN: '48', CZK: '420', HUF: '36', BRL: '55', HKD: '852', AED: '971', ILS: '972', PHP: '63', THB: '66', MYR: '60', IDR: '62', KRW: '82', TWD: '886', ISK: '354', KES: '254', NGN: '234' }[String(cur || 'USD').toUpperCase()];
   if (!cc) return d.replace(/^0+/, ''); if (cc === '1') return d.length === 10 ? '1' + d : d; if (d[0] === '0') return cc + d.replace(/^0+/, ''); return d.startsWith(cc) && d.length > 10 ? d : d.length <= 10 ? cc + d : d;
 }
 /* What a visitor's browser says about itself on a form or booking page. The address and browser come from the request, never from the page. Nothing is
@@ -847,6 +847,13 @@ async function dispatch(studioId, events) {
 /* ---------- Stripe ----------
    A studio can connect more than one Stripe account. The first is stripe_key; each other one is a key of its own (stx_<id>) with a name. Which one a
    client pays into is chosen by the studio and kept on the project (stripeAcct), so the page asking for the payment can never pick it. */
+/* Elevate counts every amount as the number times 100. Stripe wants its own smallest unit: nothing after the point for some currencies, three places for a few
+   (the last always 0), and for the rest the same number Elevate has. Króna, forint, Taiwan dollar and Uganda shilling are whole in Elevate but still times 100 at Stripe.
+   Going out use stripeOut; coming back use stripeIn, with the currency Stripe says the payment was in. */
+const ST_ZERO = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']), ST_THREE = new Set(['BHD', 'JOD', 'KWD', 'OMR', 'TND']), curUp = c => String(c || 'USD').toUpperCase();
+const stripeOut = (cents, cur) => { const c = curUp(cur), n = Math.round(Number(cents)); return String(ST_ZERO.has(c) ? Math.round(n / 100) : ST_THREE.has(c) ? n * 10 : n); };
+const stripeIn = (n, cur) => { const c = curUp(cur); n = Number(n); return ST_ZERO.has(c) ? n * 100 : ST_THREE.has(c) ? Math.round(n / 10) : n; };
+const PP_WHOLE = new Set(['HUF', 'JPY', 'TWD']), squareOut = (cents, cur) => (curUp(cur) === 'JPY' ? Math.round(cents / 100) : cents), squareIn = (n, cur) => (curUp(cur) === 'JPY' ? n * 100 : n);
 const stripeKeyOf = (cfg, acct) => (acct && cfg.stripeX[acct] ? cfg.stripeX[acct].key : cfg.stripeKey), stripeAcctOf = (cfg, acct) => (acct && cfg.stripeX[acct] ? acct : '');
 // Finds a checkout by its number. Stripe numbers belong to one account, so each connected account is asked until one knows it.
 async function stripeSession(cfg, id) {
@@ -863,14 +870,14 @@ async function stripeReq(key, method, pathname, params, idem) {
 }
 // Which of the studio's Stripe accounts holds a payment, and its number there. Asked one account at a time, the client's own first.
 async function stripeWhere(cfg, ref, hint) {
-  let first = null; for (const acct of [...new Set([stripeAcctOf(cfg, hint), ''].concat(Object.keys(cfg.stripeX)))]) { try { const k = stripeKeyOf(cfg, acct); if (!k) continue; if (/^cs_/.test(ref)) { const s = await stripeReq(k, 'GET', '/v1/checkout/sessions/' + encodeURIComponent(ref)); if (s.payment_intent) return { acct, id: s.payment_intent }; continue; } await stripeReq(k, 'GET', (/^ch_/.test(ref) ? '/v1/charges/' : '/v1/payment_intents/') + encodeURIComponent(ref)); return { acct, id: ref }; } catch (e) { first = first || e; } }
+  let first = null; for (const acct of [...new Set([stripeAcctOf(cfg, hint), ''].concat(Object.keys(cfg.stripeX)))]) { try { const k = stripeKeyOf(cfg, acct); if (!k) continue; if (/^cs_/.test(ref)) { const s = await stripeReq(k, 'GET', '/v1/checkout/sessions/' + encodeURIComponent(ref)); if (s.payment_intent) return { acct, id: s.payment_intent, currency: s.currency }; continue; } const y = await stripeReq(k, 'GET', (/^ch_/.test(ref) ? '/v1/charges/' : '/v1/payment_intents/') + encodeURIComponent(ref)); return { acct, id: ref, currency: y.currency }; } catch (e) { first = first || e; } }
   throw first || new HttpError(400, 'Stripe does not know this payment. It may belong to an account that is no longer connected.');
 }
 // A gallery order paid by card. The amount comes from the payment service and must equal the order's own total (orderPaid checks).
 async function settleOrder(studioId, session, base) {
   const md = session.metadata || {}; if (session.payment_status !== 'paid' || md.studio_id !== studioId || !md.order_id) return 'ignored';
   const sd = session.shipping_details || session.collected_information?.shipping_details || null, a = sd && sd.address ? { name: sd.name, line1: sd.address.line1, line2: sd.address.line2, city: sd.address.city, state: sd.address.state, zip: sd.address.postal_code, country: sd.address.country } : null;
-  return (await withStudio(studioId, base, api => api.call('orderPaid(a)', { id: md.order_id, amount: session.amount_total, ref: session.payment_intent || session.id, ship: a }))).out;
+  return (await withStudio(studioId, base, api => api.call('orderPaid(a)', { id: md.order_id, amount: stripeIn(session.amount_total, session.currency), ref: session.payment_intent || session.id, ship: a }))).out;
 }
 /* A card saved without a payment. Each checkout counts once: opening its return address again later must not switch automatic payments back on. */
 async function settleCard(studioId, session, base, acct) {
@@ -889,12 +896,12 @@ async function settleSession(studioId, session, base, acct) {
   if (session.mode === 'setup') return settleCard(studioId, session, base, acct);
   if (session.payment_status === 'paid' && md.studio_id === studioId && md.tip === '1' && md.project_id) {
     // A tip: the amount written down is what Stripe collected.
-    return (await withStudio(studioId, base, api => api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: session.amount_total, ref: session.payment_intent || session.id }))).out;
+    return (await withStudio(studioId, base, api => api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: stripeIn(session.amount_total, session.currency), ref: session.payment_intent || session.id }))).out;
   }
   if (session.payment_status !== 'paid' || md.studio_id !== studioId || !md.invoice_id || !md.part_id) return 'ignored';
   // A tip added to this payment was its own line at checkout. The rest has to equal the installment exactly (markPaid checks), and only then is the tip written down.
-  const extra = /^\d{3,6}$/.test(String(md.tip_add || '')) ? Number(md.tip_add) : 0;
-  const r = await withStudio(studioId, base, api => { const out = api.call('markPaid(a.inv, a.part, a.amount, "Card (Stripe)", a.ref)', { inv: md.invoice_id, part: md.part_id, amount: session.amount_total - extra, ref: session.payment_intent || session.id }); if (extra && (out === 'paid' || out === 'already')) api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: extra, ref: 'tip-' + String(session.payment_intent || session.id).slice(0, 70) }); return out; });
+  const extra = /^\d{3,12}$/.test(String(md.tip_add || '')) ? Number(md.tip_add) : 0;
+  const r = await withStudio(studioId, base, api => { const out = api.call('markPaid(a.inv, a.part, a.amount, "Card (Stripe)", a.ref)', { inv: md.invoice_id, part: md.part_id, amount: stripeIn(session.amount_total, session.currency) - extra, ref: session.payment_intent || session.id }); if (extra && (out === 'paid' || out === 'already')) api.call('tipPaid(a.p, a.amount, a.ref)', { p: md.project_id, amount: extra, ref: 'tip-' + String(session.payment_intent || session.id).slice(0, 70) }); return out; });
   await q('insert into paid_sessions(id, studio_id) values($1,$2) on conflict do nothing', [String(session.id).slice(0, 200), studioId]).catch(() => { });
   // The client ticked "save this card": remember it so later installments can be charged on their due dates.
   if (md.save === '1' && md.project_id && session.customer && session.payment_intent && (r.out === 'paid' || r.out === 'already')) {
@@ -917,7 +924,7 @@ async function runAutopay(api, studioId) {
     // No card, or the Stripe account it was saved in has been disconnected: it is never tried in another account.
     if (!row || (row.acct && !api.cfg.stripeX[row.acct])) { api.call('(p => { if (p && p.autopay) p.autopay.on = false; })(proj(a))', d.projectId); continue; }
     try {
-      const pi = await stripeReq(stripeKeyOf(api.cfg, row.acct), 'POST', '/v1/payment_intents', { amount: String(d.amount), currency: d.currency, customer: row.customer, payment_method: row.pm, off_session: 'true', confirm: 'true', description: d.label.slice(0, 240), 'metadata[studio_id]': studioId, 'metadata[invoice_id]': d.invoiceId, 'metadata[part_id]': d.partId, 'metadata[autopay]': '1' }, `autopay-${d.partId}-${d.attempt}`);
+      const pi = await stripeReq(stripeKeyOf(api.cfg, row.acct), 'POST', '/v1/payment_intents', { amount: stripeOut(d.amount, d.currency), currency: d.currency, customer: row.customer, payment_method: row.pm, off_session: 'true', confirm: 'true', description: d.label.slice(0, 240), 'metadata[studio_id]': studioId, 'metadata[invoice_id]': d.invoiceId, 'metadata[part_id]': d.partId, 'metadata[autopay]': '1' }, `autopay-${d.partId}-${d.attempt}`);
       if (pi.status === 'succeeded') { api.call('markPaid(a.d.invoiceId, a.d.partId, a.d.amount, "Autopay, " + a.d.card, a.ref)', { d, ref: pi.id }); api.call('autoLog(proj(a.projectId), "Charged " + money(a.amount / 100) + " to their saved card", "They turned on automatic payments and it was due", "money")', d); }
       else if (pi.status === 'processing') api.call('autopayResult(a, "unknown")', d);
       else api.call('autopayResult(a.d, "failed", a.why)', { d, why: 'the bank asked for extra verification' });
@@ -1503,7 +1510,7 @@ app.post('/api/refund', auth, owner, sameSite, limit('refund', 20, 36e5), wrap(a
   const b = req.body || {}, sid = req.user.studio_id, ask = { invoiceId: String(b.invoiceId || '').slice(0, 60), partId: String(b.partId || '').slice(0, 60), amount: Number(b.amount), left: b.left };
   const r = await withStudio(sid, baseUrl(req), api => ({ d: api.call('refundAsk(a)', ask), cfg: api.cfg })), d = (r.out || {}).d || {}; if (d.error) throw new HttpError(400, d.error);
   const cfg = await studioCfg(sid); if (!cfg.stripeKey) throw new HttpError(400, 'Stripe is not connected any more. Connect it again under Settings, Payments, or refund this in Stripe and record it here.');
-  const at = await stripeWhere(cfg, d.ref, d.acct), rf = await stripeReq(stripeKeyOf(cfg, at.acct), 'POST', '/v1/refunds', { [/^ch_/.test(at.id) ? 'charge' : 'payment_intent']: at.id, amount: String(d.cents), 'metadata[studio_id]': sid, 'metadata[invoice_id]': ask.invoiceId, 'metadata[part_id]': ask.partId }, `refund-${sid}-${ask.partId}-${d.nth}-${d.cents}`);
+  const at = await stripeWhere(cfg, d.ref, d.acct), rf = await stripeReq(stripeKeyOf(cfg, at.acct), 'POST', '/v1/refunds', { [/^ch_/.test(at.id) ? 'charge' : 'payment_intent']: at.id, amount: stripeOut(d.cents, at.currency || d.currency), 'metadata[studio_id]': sid, 'metadata[invoice_id]': ask.invoiceId, 'metadata[part_id]': ask.partId }, `refund-${sid}-${ask.partId}-${d.nth}-${d.cents}`);
   if (['failed', 'canceled'].includes(rf.status)) throw new HttpError(502, 'Stripe could not make this refund. Look at the payment in Stripe.');
   const w = await withStudio(sid, baseUrl(req), api => api.call('refundPart(a.i, a.p, a.n, a.o)', { i: ask.invoiceId, p: ask.partId, n: d.amount, o: { how: 'To their card, through Stripe', ref: rf.id, note: String(b.note || '').slice(0, 200) } }));
   if (w.out) throw new HttpError(500, 'The money is on its way back, but it could not be written down here. Record it by hand with "I already gave it back".'); res.json({ ok: true });
@@ -2197,29 +2204,31 @@ app.post('/api/public/guide/:token', limit('form', 12, 6e5), wrap(async (req, re
   if (b.website_url || (!loose && st.age < 1500)) return res.json({ ok: true });
   const r = await withStudio(studioOfToken(t), baseUrl(req), api => api.call('guidePick(a)', { t, b })); if (r.out.error) throw new HttpError(400, r.out.error); res.json({ ok: true });
 }));
+const tipWhy = async sid => (await withStudio(sid, null, api => api.call('tipSay()'))).out;
 app.post('/api/public/portal/:token/checkout', limit('pay', 20, 6e5), wrap(async (req, res) => {
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
   const b = req.body || {}, provider = ['paypal', 'square'].includes(b.provider) ? b.provider : 'stripe', sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req);
   if (!cfg[provider]) throw new HttpError(400, 'That way to pay is not set up for this studio yet.'); await portalOpenTo(req, token);
   const r = await withStudio(sid, base, api => api.call('payable(a.t, a.i, a.p)', { t: token, i: String(b.invoiceId || ''), p: String(b.partId || '') }));
   const pay = r.out; if (!pay) throw new HttpError(400, 'That payment is not available. It may already be paid.'); if (pay.over) throw new HttpError(400, pay.over);
+  if (pay.takes && !pay.takes.includes(provider)) throw new HttpError(400, `${provider === 'paypal' ? 'PayPal' : 'Square'} does not take ${pay.currency.toUpperCase()}. Choose another way to pay.`);
   if (pay.must && cfg.stripe && (provider !== 'stripe' || b.save !== true)) throw new HttpError(400, 'This booking is paid with automatic card payments. Tick the box that says so, then pay by card.');
   const cents = Math.round(pay.amount * 100), back = `${base}/p/${token}`, pend = (id, ref) => q('insert into pending_pay(id, studio_id, provider, ref, invoice_id, part_id, amount) values($1,$2,$3,$4,$5,$6,$7)', [id, sid, provider, ref, pay.invoiceId, pay.partId, cents]);
   if (provider === 'paypal') {
-    const o = await paypalReq(cfg, 'POST', '/v2/checkout/orders', { intent: 'CAPTURE', purchase_units: [{ reference_id: pay.partId, description: pay.label.slice(0, 120), amount: { currency_code: pay.currency.toUpperCase(), value: (cents / 100).toFixed(2) } }], payment_source: { paypal: { experience_context: { return_url: back + '?pp=1', cancel_url: back, user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', brand_name: pay.label.split(':')[0].slice(0, 120) } } } });
+    const o = await paypalReq(cfg, 'POST', '/v2/checkout/orders', { intent: 'CAPTURE', purchase_units: [{ reference_id: pay.partId, description: pay.label.slice(0, 120), amount: { currency_code: pay.currency.toUpperCase(), value: (cents / 100).toFixed(PP_WHOLE.has(curUp(pay.currency)) ? 0 : 2) } }], payment_source: { paypal: { experience_context: { return_url: back + '?pp=1', cancel_url: back, user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', brand_name: pay.label.split(':')[0].slice(0, 120) } } } });
     const link = o.ok && (o.j.links || []).find(l => l.rel === 'payer-action' || l.rel === 'approve'); if (!link || !o.j.id) throw new HttpError(502, 'PayPal did not start the payment: ' + String(o.j.message || o.status).slice(0, 160));
     await pend(String(o.j.id), String(o.j.id)); return res.json({ url: link.href });
   }
   if (provider === 'square') {
-    const id = 'sq_' + rid(18), o = await squareReq(cfg, 'POST', '/v2/online-checkout/payment-links', { idempotency_key: id, quick_pay: { name: pay.label.slice(0, 255), price_money: { amount: cents, currency: pay.currency.toUpperCase() }, location_id: cfg.squareLocation }, checkout_options: { redirect_url: `${back}?sq=${id}` } });
+    const id = 'sq_' + rid(18), o = await squareReq(cfg, 'POST', '/v2/online-checkout/payment-links', { idempotency_key: id, quick_pay: { name: pay.label.slice(0, 255), price_money: { amount: squareOut(cents, pay.currency), currency: pay.currency.toUpperCase() }, location_id: cfg.squareLocation }, checkout_options: { redirect_url: `${back}?sq=${id}` } });
     const pl = o.ok && o.j.payment_link; if (!pl || !pl.url || !pl.order_id) throw new HttpError(502, 'Square did not start the payment: ' + String(((o.j.errors || [])[0] || {}).detail || o.status).slice(0, 160));
     await pend(id, String(pl.order_id)); return res.json({ url: pl.url });
   }
-  const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': pay.currency, 'line_items[0][price_data][unit_amount]': String(cents), 'line_items[0][price_data][product_data][name]': pay.label.slice(0, 240),
+  const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': pay.currency, 'line_items[0][price_data][unit_amount]': stripeOut(cents, pay.currency), 'line_items[0][price_data][product_data][name]': pay.label.slice(0, 240),
     success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back, 'metadata[studio_id]': sid, 'metadata[invoice_id]': pay.invoiceId, 'metadata[part_id]': pay.partId, 'metadata[project_id]': pay.projectId, 'payment_intent_data[description]': pay.label.slice(0, 240) };
   const tipCents = b.tip == null || b.tip === '' || pay.payer ? 0 : Math.round(Number(b.tip) * 100);
-  if (tipCents) { const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c, a.i, a.p)', { t: token, c: tipCents, i: pay.invoiceId, p: pay.partId }))).out; if (!tip) throw new HttpError(400, 'Enter a tip between $1 and $5,000.');
-    Object.assign(params, { 'line_items[1][quantity]': '1', 'line_items[1][price_data][currency]': pay.currency, 'line_items[1][price_data][unit_amount]': String(tip.amount), 'line_items[1][price_data][product_data][name]': 'Tip, this time only', 'metadata[tip_add]': String(tip.amount) }); }
+  if (tipCents) { const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c, a.i, a.p)', { t: token, c: tipCents, i: pay.invoiceId, p: pay.partId }))).out; if (!tip) throw new HttpError(400, await tipWhy(sid));
+    Object.assign(params, { 'line_items[1][quantity]': '1', 'line_items[1][price_data][currency]': pay.currency, 'line_items[1][price_data][unit_amount]': stripeOut(tip.amount, pay.currency), 'line_items[1][price_data][product_data][name]': 'Tip, this time only', 'metadata[tip_add]': String(tip.amount) }); }
   if (pay.by && pay.by < Date.now() + 23 * 36e5) params.expires_at = String(Math.floor(Math.max(pay.by, Date.now() + 31 * 6e4) / 1000));   // Stripe allows no less than half an hour
   if (b.save === true && !pay.payer) Object.assign(params, { customer_creation: 'always', 'payment_intent_data[setup_future_usage]': 'off_session', 'metadata[save]': '1' });
   if (isEmail(pay.email) && !/@example\./i.test(pay.email)) params.customer_email = pay.email;
@@ -2244,8 +2253,8 @@ app.post('/api/public/portal/:token/tip', limit('pay', 20, 6e5), wrap(async (req
   const token = req.params.token; if (!tokenOk(token)) throw new HttpError(404, 'This link is not valid.');
   const sid = studioOfToken(token), cfg = await studioCfg(sid), base = baseUrl(req); if (!cfg.stripe) throw new HttpError(400, 'Tips are not set up for this studio.'); await portalOpenTo(req, token);
   const cents = Math.round(Number((req.body || {}).amount) * 100);
-  const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c)', { t: token, c: cents }))).out; if (!tip) throw new HttpError(400, 'Enter a tip between $1 and $5,000.');
-  const back = `${base}/p/${token}`, params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': tip.currency, 'line_items[0][price_data][unit_amount]': String(tip.amount), 'line_items[0][price_data][product_data][name]': tip.label.slice(0, 240),
+  const tip = (await withStudio(sid, base, api => api.call('tipable(a.t, a.c)', { t: token, c: cents }))).out; if (!tip) throw new HttpError(400, await tipWhy(sid));
+  const back = `${base}/p/${token}`, params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': tip.currency, 'line_items[0][price_data][unit_amount]': stripeOut(tip.amount, tip.currency), 'line_items[0][price_data][product_data][name]': tip.label.slice(0, 240),
     success_url: `${back}?paid={CHECKOUT_SESSION_ID}`, cancel_url: back, 'metadata[studio_id]': sid, 'metadata[project_id]': tip.projectId, 'metadata[tip]': '1', 'payment_intent_data[description]': tip.label.slice(0, 240), submit_type: 'pay' };
   if (isEmail(tip.email) && !/@example\./i.test(tip.email)) params.customer_email = tip.email;
   const s = await stripeReq(stripeKeyOf(cfg, tip.acct), 'POST', '/v1/checkout/sessions', params);
@@ -2264,7 +2273,7 @@ app.post('/api/public/portal/:token/confirm', limit('pay', 20, 6e5), wrap(async 
     if (o.j.status === 'COMPLETED' && c && Math.round(Number(c.amount.value) * 100) === p.amount) result = await settle(p, 'PayPal', c.id);
   } else if (typeof b.square === 'string' && /^sq_[A-Za-z0-9_-]{10,60}$/.test(b.square) && cfg.square) {
     const [p] = await q("select * from pending_pay where id=$1 and studio_id=$2 and provider='square'", [b.square, sid]); if (!p) throw new HttpError(400, 'That payment could not be checked.');
-    const o = await squareReq(cfg, 'GET', `/v2/orders/${encodeURIComponent(p.ref)}`), ord = o.j.order || {}, tenders = ord.tenders || [], got = tenders.reduce((n, t) => n + Number((t.amount_money || {}).amount || 0), 0);
+    const o = await squareReq(cfg, 'GET', `/v2/orders/${encodeURIComponent(p.ref)}`), ord = o.j.order || {}, tenders = ord.tenders || [], got = tenders.reduce((n, t) => n + squareIn(Number((t.amount_money || {}).amount || 0), (t.amount_money || {}).currency), 0);
     if (['OPEN', 'COMPLETED'].includes(ord.state) && tenders.length && got >= p.amount) result = await settle(p, 'Square', tenders[0].id || ord.id);
   } else throw new HttpError(400, 'That payment could not be checked.');
   const r = await portal(req); res.json({ state: r.out.slice, result });
@@ -3066,7 +3075,7 @@ const GALS = mountGalleries(app, { bg, owner, social: { cfg: studioCfg, run: com
     create: async (sid, base, d) => (await withStudio(sid, base, api => api.call('orderCreate(a)', d))).out, view: async (sid, d) => (await seeStudio(sid, null, SEE.orders, api => api.call('orderView(a)', d))).out, allows: async (sid, d) => (await seeStudio(sid, null, SEE.orders, api => api.call('orderAllows(a)', d))).out,
     settle: (sid, session, base) => settleOrder(sid, session, base), session: async (sid, id) => stripeReq((await studioCfg(sid)).stripeKey, 'GET', '/v1/checkout/sessions/' + encodeURIComponent(id)),
     checkout: async (sid, o) => { const cfg = await studioCfg(sid); if (!cfg.stripe) throw new HttpError(400, 'The store is closed.');
-      const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': o.currency, 'line_items[0][price_data][unit_amount]': String(o.total), 'line_items[0][price_data][product_data][name]': String(o.label).slice(0, 240), success_url: `${o.back}&paid={CHECKOUT_SESSION_ID}`, cancel_url: o.cancel, 'metadata[studio_id]': sid, 'metadata[order_id]': o.id, 'payment_intent_data[description]': String(o.label).slice(0, 240) };
+      const params = { mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][currency]': o.currency, 'line_items[0][price_data][unit_amount]': stripeOut(o.total, o.currency), 'line_items[0][price_data][product_data][name]': String(o.label).slice(0, 240), success_url: `${o.back}&paid={CHECKOUT_SESSION_ID}`, cancel_url: o.cancel, 'metadata[studio_id]': sid, 'metadata[order_id]': o.id, 'payment_intent_data[description]': String(o.label).slice(0, 240) };
       if (o.print) params['shipping_address_collection[allowed_countries][0]'] = 'US'; if (isEmail(o.email) && !/@example\./i.test(o.email)) params.customer_email = o.email;
       const s = await stripeReq(cfg.stripeKey, 'POST', '/v1/checkout/sessions', params); if (!/^https:\/\//.test(String(s.url || '')) && !VARS.STRIPE_API_URL) throw new HttpError(502, 'The payment service did not return a checkout page.'); return s.url; } },
   sendLink: async (sid, base, d) => (await withStudio(sid, base, api => api.call('galleryEmail(a)', d))).out,

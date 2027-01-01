@@ -212,7 +212,7 @@ function swPlan(v) {
   if (v.how !== 'monthly') return { parts: [{ label: 'Final payment', amount: n, due: first }] };
   if (!/^\d{4}-\d\d-\d\d$/.test(last) || last <= first) return { error: 'The last payment has to be after the next one.' };
   const [y, m, d] = first.split('-').map(Number), days = []; for (let i = 0; i < 60; i++) { const at = new Date(y, m - 1 + i, 1), end = new Date(y, m + i, 0).getDate(), s = ymd(new Date(at.getFullYear(), at.getMonth(), Math.min(d, end))); if (s >= last) break; days.push(s); }
-  if (days.length > 1 && dayDiff(last, days[days.length - 1]) < 10) days.pop(); days.push(last); const each = Math.floor(n * 100 / days.length) / 100; if (!(each > 0)) return { error: 'That is too many payments for this amount.' };
+  if (days.length > 1 && dayDiff(last, days[days.length - 1]) < 10) days.pop(); days.push(last); const u = curWhole() ? 1 : 100, each = Math.floor(n * u / days.length) / u; if (!(each > 0)) return { error: 'That is too many payments for this amount.' };
   return { parts: days.map((due, i) => ({ label: i === days.length - 1 ? 'Final payment' : `Payment ${i + 1}`, amount: i === days.length - 1 ? r2(n - each * (days.length - 1)) : each, due })) };
 }
 const swShow = v => { const r = swPlan(v); return r.error ? `<p class="small muted">${esc(r.error)}</p>` : `<div class="list">${r.parts.map(x => `<div class="item"><span class="grow">${esc(x.label)} <span class="small muted">${esc(fmtD(x.due))}</span></span><b class="num">${money(x.amount)}</b></div>`).join('')}</div>`; };
