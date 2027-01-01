@@ -1572,6 +1572,14 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.44.0: pasting keeps the formatting
+
+- `pasteLines` and `pasteHtml` in `ui.js` turn what was copied (HoneyBook, Word, Google Docs, Gmail, a web page) into HTML our editors can keep. Nothing of the other page's code goes in: words are escaped again, links are checked. Black, grey and the page's ordinary font and size are left out on purpose, so a paste looks like ours in every theme.
+- `how` is `doc` (contracts), `inc` (what is included) or `mail`. Numbered lists become typed numbers ("2. "), because a contract's numbering has to stay as it was.
+- **A box that takes contract or email wording is a `rich` box, never a plain `area`**: an `area` cannot hold what is pasted. After code changes its text, call `rtPull(id)`.
+- A line with "____" on it loses underline, color and size, so `contractBlanks` can still find the blank.
+- Texts, Instagram, forms and the website editor take plain words, because what they send or draw has no formatting of this kind.
+
 ## 3.43.1: phone pop-ups and buttons
 
 - On a phone a pop-up is one solid sheet (`--sheet`). `.modal-head` and `.modal-foot` stick to the top and bottom, full width, in that same color. Never give the foot a color or margin of its own: it then shows as a box.
