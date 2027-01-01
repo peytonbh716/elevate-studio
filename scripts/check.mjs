@@ -194,6 +194,10 @@ try {
     ok((await fetch(`${B}/book/${me.studio.slug}/calendar/not-a-real-code`)).status === 404, 'a wrong calendar link is refused');
     const rf = b => req('POST', '/api/refund', b); ok((await rf({ invoiceId: 'chkinv', partId: 'chkpp', amount: 10 })).status === 400 && (await rf({ invoiceId: 'nope', partId: 'nope', amount: 10 })).status === 400, 'only a payment Stripe took can be refunded through Stripe');
     const c0 = cookie; cookie = ''; ok((await rf({ invoiceId: 'chkinv', partId: 'chkpp', amount: 10 })).status === 401, 'a refund needs a login'); cookie = c0; }
+  // Beta, reporting and the legal links.
+  { const short = await req('POST', '/api/problem/tell', { what: 'x' }), c0 = cookie; cookie = ''; const out = await req('POST', '/api/problem/tell', { what: 'Something broke here' }); cookie = c0;
+    const login = await (await fetch(B + '/login')).text(); ok(short.status === 400 && out.status === 401, 'a problem report needs words and a login');
+    ok(/elevatecrm\.co\/terms/.test(login) && /elevatecrm\.co\/privacy/.test(login) && /in beta/.test(login), 'sign-up says Elevate is in beta and links the terms and privacy pages'); }
   // Refer friends. The counter is unreachable here (port 9), which must change nothing but the page itself.
   { const t0 = Date.now(), go = await req('POST', '/api/refer/start', {}), g = await req('GET', '/api/refer'), pf = await req('GET', '/api/refer/proof?n=' + 'ab'.repeat(16)), bad = await req('GET', '/api/refer/proof?n=x'), c0 = cookie; cookie = ''; const out = await req('GET', '/api/refer'); cookie = c0;
     ok(go.status === 200 && !go.json.go && g.status === 200 && g.json.wait === true && Date.now() - t0 < 12000, 'Elevate works as usual when the referral counter is down');
