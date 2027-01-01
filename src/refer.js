@@ -41,6 +41,11 @@ export function mountRefer(app, d) {
     const s = await mine(), email = String((req.body || {}).email || '').trim().slice(0, 200); if (!base()) throw new HttpError(400, 'Referrals are switched off for this copy.');
     try { res.json(await call('skool', { id: s.id, email }, 15000)); } catch (e) { throw new HttpError(400, e.told || 'That did not go through. Try again in a few minutes.'); }
   }));
+  // Only for the person who runs the counter: a one-time way in to its private page. The counter decides who that is, by the address it has checked.
+  app.post('/api/refer/owner', auth, sameSite, limit('rowner', 30, 36e5), boss, wrap(async (req, res) => {
+    const s = await mine(); if (!base()) throw new HttpError(404, 'Not found.'); let j; try { j = await call('owner', { id: s.id }, 8000); } catch (e) { throw new HttpError(404, 'That page is not available here.'); }
+    if (!j.go || !j.go.startsWith(base() + '/admin?in=')) throw new HttpError(404, 'That page is not available here.'); res.json({ go: j.go });
+  }));
   let first = '', offer = '';   // offer: the counter's own words, so the line on Home follows a changed number or reward
   return {
     // Should this person see Refer friends? The server checks again (boss); this only decides whether the menu shows it. The first business is looked up once, in the background.
