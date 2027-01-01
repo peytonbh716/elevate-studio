@@ -987,7 +987,7 @@ app.use((req, res, next) => {
   const formCsp = `default-src 'self' ${o} https:; script-src 'self' ${o} 'unsafe-inline' https:; style-src 'self' ${o} 'unsafe-inline' https:; font-src ${o} https: data:; img-src 'self' ${o} https: data:; connect-src 'self' ${o} https:; frame-src https:; form-action 'self' ${o}; base-uri 'none'; frame-ancestors *; sandbox allow-scripts allow-forms allow-popups allow-top-navigation`;
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': framed ? formCsp : `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' https:; frame-src ${req.path.startsWith('/q/') ? "'self' https://calendly.com" : 'https://www.youtube-nocookie.com https://player.vimeo.com'}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors ${bookPage ? '*' : "'none'"}` });   // the booking page may sit inside the studio's own website; it has no login and no custom code
   // The locked form page counts as "another site" to the browser, so the two public form addresses answer any origin. They never use cookies.
-  if (req.path.startsWith('/api/public/form/')) { res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' }); if (req.method === 'OPTIONS') return res.status(204).send(''); }
+  if (req.path.startsWith('/api/public/form/') || req.path === '/api/public/problem') { res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-CRM', 'Access-Control-Max-Age': '86400' }); if (req.method === 'OPTIONS') return res.status(204).send(''); }
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=15552000');
   // Nothing a browser may do without being asked: no location, and no camera or microphone on any page but the app itself.
   // The app (/app, behind the login) may ask for them, to record a voice or video message for a text; the browser still asks
@@ -2608,13 +2608,15 @@ let latestMem = null, latestMemAt = 0;
 async function latestKnown() { if (Date.now() - latestMemAt > 10 * 6e4) { try { latestMem = JSON.parse((await getMeta('latest')) || 'null'); } catch (e) { latestMem = null; } latestMemAt = Date.now(); } return latestMem; }
 // How updates reach this copy. `copy` is true for a GitHub copy that Cloudflare builds (the one-click install); `on` says
 // its nightly update job is in place. The job's text goes to the owner's Status page only while it is still missing.
-const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), flow: String(b.flow || '').slice(0, 6000), cfg: b.cfg === 'wrangler.json' ? 'wrangler.json' : 'wrangler.jsonc', store: String(b.store || '').slice(0, 7000), ai: String(b.ai || '').slice(0, 7000) }; })();
+const GIT = (() => { const b = BUILD || {}, repo = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(String(b.repo || '')) ? b.repo : ''; return { copy: !!(b.ci && repo), ci: !!b.ci, repo, branch: /^[A-Za-z0-9._\/-]{1,80}$/.test(String(b.branch || '')) ? b.branch : 'main', on: !!(b.ci && repo && b.auto), early: !!b.early, name: /^[a-z0-9][a-z0-9_-]{0,62}$/i.test(String(b.name || '')) ? b.name : '', flow: String(b.flow || '').slice(0, 6000), cfg: b.cfg === 'wrangler.json' ? 'wrangler.json' : 'wrangler.jsonc', store: String(b.store || '').slice(0, 7000), ai: String(b.ai || '').slice(0, 7000) }; })();
 // How this copy switches on photo storage: through its own GitHub copy when it was installed with the button, else with Claude in its folder.
 app.get('/api/galleries-setup', auth, owner, wrap(async (req, res) => res.json({ on: !!VARS.GALLERY, ci: GIT.ci, repo: GIT.repo, branch: GIT.branch, cfg: GIT.cfg, text: GIT.ci ? GIT.store : '', ears: !!VARS.AI, aiText: GIT.ci ? GIT.ai : '' })));
 async function updateFor() { const l = await latestKnown(); return l && newer(l.version, VERSION) ? { version: l.version, notes: l.notes, url: l.url, date: l.date } : null; }
 async function checkUpdate() {
   const url = String(VARS.UPDATE_URL || '').trim(); if (!/^https:\/\//.test(url) && !(VARS.ALLOW_PRIVATE_HOOKS === '1' && /^http:\/\//.test(url))) return null;
-  const r = await fetch(url, { headers: { 'User-Agent': 'WeddingStudioCRM', Accept: 'application/json' }, signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error('HTTP ' + r.status);
+  // A copy hears about the version it will get: the steady one, or the newest when it is in the test group (early-updates.txt).
+  const get = u => fetch(u, { headers: { 'User-Agent': 'WeddingStudioCRM', Accept: 'application/json' }, signal: AbortSignal.timeout(8000) }), steady = GIT.early ? url : url.replace('/elevate-studio/main/', '/elevate-studio/steady/');
+  const r = await get(steady); if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = JSON.parse((await r.text()).slice(0, 20000)), version = String(j.version || ''); if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(version)) throw new Error('no version in the file');
   const plain = (v, n) => String(v || '').replace(/[<>\x00-\x1f]+/g, ' ').trim().slice(0, n);
   const latest = { version, notes: plain(j.notes, 600), url: /^https:\/\/[^\s"'<>]+$/.test(String(j.url || '')) ? String(j.url).slice(0, 300) : '', date: /^\d{4}-\d\d-\d\d$/.test(String(j.date || '')) ? j.date : '', at: new Date().toISOString() };
@@ -2649,12 +2651,42 @@ async function restoreBackup(sid, day) {
     await q("delete from backups where studio_id=$1 and day like 'before-restore-%' and day not in (select distinct day from backups where studio_id=$1 and day like 'before-restore-%' order by day desc limit 3)", [sid]);
   });
 }
+// The version this copy had before the one it has now. Each update names its backup after it.
+async function versionBefore(sid) { const [b] = await q("select day from backups where studio_id=$1 and day like 'update-from-%' order by at desc limit 1", [sid]), v = b ? b.day.slice(12) : ''; return /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v) && v !== VERSION ? v : ''; }
+const cfPast = () => 'https://dash.cloudflare.com/?to=/:account/workers/' + (GIT.name ? `services/view/${GIT.name}/production/deployments` : 'overview');
+/* Going back to the version before. Cloudflare keeps the last 100 and switches in seconds, without a build. This page is plain and uses none of the
+   app's own files, so it opens when the app does not. The data is not part of a version and stays as it is. */
+app.get('/previous', wrap(async (req, res) => {
+  const u = await userOf(req); if (!u) return res.redirect('/login'); const own = u.role === 'owner', was = own ? await versionBefore(u.studio_id) : '', e = x => String(x).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).type('html').send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Go back to the last version</title></head><body style="font:17px/1.55 system-ui,sans-serif;color:#16161d;background:#f6f6fa;margin:0"><main style="max-width:600px;margin:0 auto;padding:40px 20px"><h1 style="font-size:28px;line-height:1.2">Go back to the last version</h1>${own ? `<p>You have version <b>${e(VERSION)}</b>.${was ? ` Before it you had <b>${e(was)}</b>.` : ''} Your clients, documents and settings stay as they are.</p><ol style="padding-left:22px"><li style="margin:10px 0"><a href="${e(cfPast())}" target="_blank" rel="noopener" style="color:#3b2fd6;font-weight:600">Open your versions on Cloudflare</a>. Sign in if it asks.${GIT.name ? '' : ' Choose your Elevate project.'} If it opens somewhere else, choose your Elevate project, then <b>Deployments</b>.</li><li style="margin:10px 0">In the list of versions, find the one below the version in use now.</li><li style="margin:10px 0">Press the <b>three dots</b> beside it, then <b>Rollback</b>, and confirm.</li><li style="margin:10px 0">Wait a minute, then <a href="/app" style="color:#3b2fd6;font-weight:600">open Elevate</a>.</li></ol><p>You stay on the older version until the next update comes out, and that one installs as usual.</p>` : '<p>Only the account owner can do this. Please ask them to open this page.</p>'}<p><a href="https://support.elevatecrm.co" target="_blank" rel="noopener" style="color:#3b2fd6">Get help</a></p></main></body></html>`);
+}));
+/* ---------- problems ----------
+   When Elevate itself breaks (in the app, on a client's page, on the server or in the every-minute job) a short note is kept: the kind of error, the
+   place in the code, the version, and how often. Never what somebody typed. At most 20, the newest first, in this copy's own database. A note leaves
+   only when somebody presses Send, and goes to the Elevate team's private channel. REPORT_HOOK set to "off" switches sending off. */
+const PROB_HOOK = () => (VARS.REPORT_HOOK === 'off' ? '' : VARS.REPORT_HOOK || 'https://hooks.zapier.com/hooks/catch/12297600/U2NjKhShlBNeMBNc/');
+const probClean = s => String(s || '').replace(/\((reading|setting) '([\w$]{1,40})'\)/g, '($1 $2)').replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '…').replace(/\S+@\S+/g, '…').replace(/https?:\/\/\S+/g, '…').replace(/\d{5,}/g, '…').replace(/[^\w .:()\[\]…,+*\/$<|-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+async function probList() { try { const l = JSON.parse((await getMeta('problems')) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+async function probAdd(kind, text) {
+  text = probClean(text); if (!text) return null; const l = await probList(), now = new Date().toISOString(); let p = l.find(x => x.text === text && x.v === VERSION), fresh = false;
+  if (p) { if (Date.now() - Date.parse(p.at) < 6e4) return { p, fresh }; p.n = Math.min((p.n || 1) + 1, 9999); p.at = now; } else { p = { id: rid(6), kind, text, v: VERSION, n: 1, at: now }; fresh = true; }
+  await setMeta('problems', JSON.stringify([p].concat(l.filter(x => x !== p)).slice(0, 20))); return { p, fresh };
+}
+const probErr = (kind, where, e) => probAdd(kind, `${(e && e.name) || 'Error'}: ${(e && e.message) || e} | ${where} | ${String((e && e.stack) || '').split('\n').map(l => (/at\s+(?:async\s+)?([\w$.]{2,40})\s/.exec(l) || [])[1]).filter(Boolean).slice(0, 5).join(' < ')}`).catch(() => null);
+app.post('/api/problem', auth, sameSite, limit('prob', 30, 36e5), wrap(async (req, res) => { const r = await probAdd('app', String((req.body || {}).text || '').slice(0, 800)); res.json(r ? { id: r.p.id, v: VERSION, ask: r.fresh && req.user.role !== 'crew' && !!PROB_HOOK() } : {}); }));
+app.post('/api/public/problem', sameSite, limit('probpub', 6, 36e5), wrap(async (req, res) => { const t = String((req.body || {}).text || ''); if (/^[A-Z]\w*: ?|^A file did not load/.test(t) && /\.js/.test(t)) await probAdd('client', t.slice(0, 800)); res.json({ ok: true }); }));
+app.post('/api/problem/send', auth, staff, sameSite, limit('probsend', 10, 864e5), wrap(async (req, res) => {
+  const l = await probList(), p = l.find(x => x.id === String((req.body || {}).id || '')), hook = PROB_HOOK(); if (!p) throw new HttpError(404, 'That problem is no longer in the list.'); if (!hook) throw new HttpError(400, 'Sending is switched off for this copy.'); if (p.sent) return res.json({ ok: true, problems: req.user.role === 'owner' ? l : undefined });
+  const r = await fetch(hook, { method: 'POST', body: new URLSearchParams({ what: `Automatic error report, seen ${p.n} time${p.n === 1 ? '' : 's'}: ${p.text}`, where: { app: 'In the app', client: 'On a client page', server: 'On the server', job: 'In the every-minute job' }[p.kind] || 'Elevate', contact: (req.body || {}).mail ? req.user.email : '', version: p.v, website: '' }), signal: AbortSignal.timeout(8000) }).catch(() => null); if (!r || !r.ok) throw new HttpError(400, 'The report could not be sent. Try again in a minute.');
+  const now = await probList(), m = now.find(x => x.id === p.id); if (m) m.sent = true; await setMeta('problems', JSON.stringify(now)); res.json({ ok: true, problems: req.user.role === 'owner' ? now : undefined });
+}));
+app.post('/api/problem/clear', auth, owner, sameSite, limit('probclear', 30, 36e5), wrap(async (req, res) => { await setMeta('problems', '[]'); res.json({ problems: [] }); }));
 app.get('/api/status', auth, owner, wrap(async (req, res) => {
   const sid = req.user.studio_id, day = new Date(Date.now() - 864e5).toISOString();
   const [secretRows, [d], [f], [a], [h], [u], metaRows, bk] = await qAll([[SECRETS_SQL, [sid]], ['select coalesce(sum(length(body)), 0) as n from docs where studio_id=$1', [sid]], ["select coalesce(sum(size), 0) as n from files where studio_id=$1 and obj=''", [sid]], ['select coalesce(sum(size), 0) as n from assets where studio_id=$1', [sid]],
     ['select count(*) as n from hook_log where studio_id=$1 and at > $2 and (status < 200 or status > 299)', [sid, day]], ['select totp_on from users where id=$1', [req.user.id]], ["select key, val from meta where key in ('updated_at', 'cron_at')"], [BACKUPS_SQL, [sid]]]);
   const cfg = await studioCfg(sid, secretRows), meta = Object.fromEntries(metaRows.map(r => [r.key, r.val]));
-  res.json({ version: VERSION, update: await updateFor(), git: { copy: GIT.copy, ci: GIT.ci, on: GIT.on, repo: GIT.repo, branch: GIT.branch, flow: GIT.ci && !GIT.on ? GIT.flow : '' }, updateCheck: !!String(VARS.UPDATE_URL || '').trim(), checkedAt: ((await latestKnown()) || {}).at || '', updatedAt: meta.updated_at || '', cronAt: meta.cron_at || '', https: req.secure, keyOutside: KEY_OUTSIDE, twoStep: !!u.totp_on,
+  res.json({ version: VERSION, update: await updateFor(), before: await versionBefore(sid), problems: await probList(), git: { copy: GIT.copy, ci: GIT.ci, on: GIT.on, repo: GIT.repo, branch: GIT.branch, early: GIT.early, name: GIT.name, flow: GIT.ci && !GIT.on ? GIT.flow : '' }, updateCheck: !!String(VARS.UPDATE_URL || '').trim(), checkedAt: ((await latestKnown()) || {}).at || '', updatedAt: meta.updated_at || '', cronAt: meta.cron_at || '', https: req.secure, keyOutside: KEY_OUTSIDE, twoStep: !!u.totp_on,
     email: { on: cfg.email, gmail: cfg.gmail, note: cfg.mailNote, at: cfg.mailAt, from: cfg.fromEmail }, pay: { stripe: cfg.stripe, paypal: cfg.paypal, square: cfg.square, test: cfg.test && !cfg.stripe }, calendar: { on: !!cfg.icsIn, at: cfg.icsAt, note: cfg.icsNote }, hookFails: Number(h.n) || 0,
     usage: { data: Number(d.n) || 0, files: Number(f.n) || 0, fileMax: FILE_QUOTA, photos: Number(a.n) || 0, photoMax: ASSET_QUOTA }, backups: backupRows(bk) });
 }));
@@ -2937,7 +2969,11 @@ app.use((req, res) => (req.path.startsWith('/api/') ? res.status(404).json({ err
 app.use((err, req, res, next) => {
   const status = err.status || (err.type === 'entity.too.large' ? 413 : err.type === 'entity.parse.failed' ? 400 : 500);
   if (status >= 500) console.error(req.method, req.path, err);
-  res.status(status).json({ error: status >= 500 && !(err instanceof HttpError) ? 'Something went wrong on the server. Try again.' : err.message });
+  const out = { error: status >= 500 && !(err instanceof HttpError) ? 'Something went wrong on the server. Try again.' : err.message };
+  if (status < 500 || err instanceof HttpError) return res.status(status).json(out);
+  // A note of it for the Status page. The address keeps its fixed words only: ids, tokens and names in it are taken out. Somebody signed in can be asked to send it.
+  const at = req.path.split('/').map(x => (/^[a-z][a-z-]{0,18}$/.test(x) || !x ? x : '*')).join('/').slice(0, 80);
+  return probErr('server', req.method + ' ' + at, err).then(r => { if (r && r.fresh && req.user && req.user.role !== 'crew' && PROB_HOOK()) out.problem = { id: r.p.id, text: r.p.text, v: VERSION }; res.status(status).json(out); });
 });
 
 /* Automations keep running with nobody logged in: Cloudflare calls this every minute (see "triggers" in wrangler.jsonc).
@@ -2957,7 +2993,7 @@ async function everyMinute(when) {
   await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today
-    let ig = false; const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); ig = api.call('igAiCfg().on && igAiCfg().bg && !autoPaused()'); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
+    let ig = false; const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); ig = api.call('igAiCfg().on && igAiCfg().bg && !autoPaused()'); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => { console.error('scheduled run failed for', s.id, e.message); return probErr('job', 'workflows, reminders and emails', e).then(() => null); }); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
     if ((pull || VARS.DM_EVERY_RUN) && ig) await dmWatch(s.id, minute).catch(e => console.error('instagram check', e.message));
     if (pull) await pullCalendar(s.id).catch(() => { });
     if (pull) await TEAMF.sweep(s.id).catch(e => console.error('team files', e.message));
@@ -2992,6 +3028,6 @@ export default {
   async scheduled(event, env, ctx) {
     VARS = env;
     await init();
-    await als.run({ ctx }, () => everyMinute(event.scheduledTime).catch(e => console.error('scheduler', e.message)));
+    await als.run({ ctx }, () => everyMinute(event.scheduledTime).catch(e => { console.error('scheduler', e.message); return probErr('job', 'every-minute job', e); }));
   }
 };

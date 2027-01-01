@@ -638,6 +638,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.39.0', [
+    ['Steadier updates', 'A new version now goes to a test group first and reaches everyone else about 3 days later. Want new features first? Join the test group under Setup, Status.'],
+    ['Go back a version', 'If an update ever breaks something, Setup, Status takes you back to the version you had before. Your data stays as it is.'],
+    ['Error reports', 'When something in Elevate breaks, you can send the error with one press. It holds no client details, and nothing is sent unless you press Send.']
+  ]],
   ['3.38.1', [
     ['Instagram AI can answer while you are away', 'For Instagram connected through Composio. Open Messages, Instagram, Answer with AI, and turn on Keep checking when Elevate is closed.'],
     ['Shorter Status page', 'Your newest backup shows first. The rest are under Older backups.']

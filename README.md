@@ -25,7 +25,8 @@ Use a computer. It takes a few minutes, and there is a video on the [install pag
 4. When it says Success, open the address Cloudflare shows and choose **Create your account** right away. The first person
    to do that is the owner.
 5. In Elevate, go to **Setup**, then **Status**, and press **Turn on automatic updates**. GitHub opens with one small file
-   filled in. Press Commit changes twice. New versions then install overnight, and your data is never touched.
+   filled in. Press Commit changes twice. New versions then install overnight, once a test group has used them for
+   about three days. An update replaces the program, not your data.
 
 If you see an empty page called "Select a repository", that happens once, right after you connect GitHub. Press the button
 again and press **Deploy**.
@@ -106,6 +107,9 @@ Your clients trust you with their names, addresses, contracts and payments. This
 **Where the data is.** In a database in your own Cloudflare account. Nobody else runs a server that holds it: not
 Full Time Wedding Pro, not an AI company, not anyone who made this software. There is no shared system to be breached.
 Cloudflare encrypts the database on its disks and every connection to it.
+
+**When something breaks.** Elevate keeps a short note in your own database: the kind of error, the place in the code and the version. It holds no
+client details. It goes to the Elevate team only if you press Send.
 
 **Who can get in.**
 - You, with your password. Turn on **2-step sign-in** (Setup, Settings, Security) so a stolen password is not enough.
