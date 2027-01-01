@@ -190,7 +190,7 @@ function createLead(d, opt = {}) {
   };
   if (p.portalToken) setPortalName(p, slugFor(p));
   if (!opt.silent || opt.home) { const hp = homePipe(), f1 = hp && S.settings.stages.find(s => !s.off && s.only === hp.id && s.kind === 'lead' && s.role !== 'lost'); if (f1) { p.pipe = hp.id; p.stage = f1.id; } }
-  if (opt.pipe) pipeStart(p, opt.pipe);   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
+  if (opt.pipe) pipeStart(p, opt.pipe); if (opt.stage && stagesOn().some(s => s.id === opt.stage)) { p.stage = opt.stage; if (opt.pipe === '') delete p.pipe; }   // sent to one pipeline by name (a form's own choice): that wins over where new leads usually start
   // Who it belongs to: the person named, or whoever new leads go to (Team, then People). An import names its own owners.
   const own = opt.ownerId !== undefined ? opt.ownerId : !opt.silent ? leadOwnerNext() : ''; if (own) p.ownerId = own;
   S.projects.push(p);
@@ -341,7 +341,21 @@ function briefing() {
 }
 function conflictsFor(p) {
   if (!p.eventDate) return [];
-  return S.projects.filter(o => o.id !== p.id && o.status === 'active' && o.eventDate === p.eventDate && o.bookedAt && !dateLetGo(o));
+  const l = S.projects.filter(o => o.id !== p.id && o.eventDate === p.eventDate && o.status === 'active' && o.bookedAt && !dateLetGo(o)); return l.length >= clashCfg().many ? l : [];
+}
+/* Two open leads who want the same day. settings.clash: leads (false turns this off) and many (how many events the studio can do in one day,
+   which also decides when a booked day counts as taken). First replies and the workflow test go by booked days only, never by this. */
+const clashCfg = () => { const x = S.settings.clash || {}; return { leads: x.leads !== false, many: Math.min(20, Math.max(1, Math.round(Number(x.many)) || 1)) }; };
+const leadWaits = p => p.status === 'active' && !p.bookedAt && !p.notLead && stage(p.stage).kind === 'lead' && stage(p.stage).role !== 'lost';
+function leadClash(p) {
+  if (!p.eventDate || p.eventDate < today() || !clashCfg().leads || !leadWaits(p)) return [];
+  const l = S.projects.filter(o => o.id !== p.id && o.eventDate === p.eventDate && o.contactId !== p.contactId && leadWaits(o)), booked = clashCfg().many > 1 ? S.projects.filter(o => o.eventDate === p.eventDate && o.status === 'active' && o.bookedAt && !dateLetGo(o)).length : 0;
+  return l.length + 1 + booked > clashCfg().many ? l : [];
+}
+// The tag on a card: who has the day, or who else wants it. Somebody booked comes first.
+function clashTag(p) {
+  if (stage(p.stage).kind !== 'lead') return null; const nm = l => (l.length > 1 ? l.length : projLabel(l[0]).length > 26 ? projLabel(l[0]).slice(0, 25).trim() + '…' : projLabel(l[0])), all = l => l.map(projLabel).join(', '), b = conflictsFor(p); if (b.length) return { text: b.length > 1 ? `Date taken by ${b.length} bookings` : `Date taken by ${nm(b)}`, tone: 'bad', all: all(b) };
+  const l = leadClash(p); return l.length ? { text: l.length > 1 ? `Clashes with ${l.length} leads` : `Clashes with ${nm(l)}`, tone: 'warn', all: all(l) } : null;
 }
 function projMoney(p) {
   const invs = S.invoices.filter(i => i.projectId === p.id && i.status !== 'draft');
