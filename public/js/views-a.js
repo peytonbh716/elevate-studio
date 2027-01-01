@@ -276,7 +276,7 @@ VIEWS.dashboard = () => {
         return `<div class="card" data-dash="sources"><div class="card-head"><h2>Where leads come from</h2></div>${rows.length ? `<p class="small muted" style="margin-bottom:8px">Most inquiries: <b>${esc(top[0])}</b>${topB && topB[1].b ? `. Most bookings: <b>${esc(topB[0])}</b>` : ''}.</p><div class="list">${rows.slice(0, 6).map(([k, r]) => `<div class="item"><div class="grow"><b>${esc(k)}</b></div><span class="small muted">${r.n} lead${r.n === 1 ? '' : 's'} · ${r.b} booked</span></div>`).join('')}</div>` : '<p class="small muted">Nothing yet. Sources fill in as leads arrive.</p>'}</div>`; })()}
       ${typeof adsCard === 'function' ? adsCard() : ''}
   ${lean ? '</details>' : flat ? '' : `</div><details class="home-rest" id="home-more" ${V.dashEdit || V.homeAll ? 'open' : ''}><summary data-act="home.rest">More numbers</summary>${numsBlock}</details><div>`}
-  </div></div></div>`;
+  </div></div>${typeof rfHome === 'function' ? rfHome() : ''}</div>`;
 };
 // The four numbers count up once when Home opens. With "reduce motion" on, they are simply shown.
 function homeCount() {

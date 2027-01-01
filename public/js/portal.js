@@ -638,6 +638,10 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.42.0', [
+    ['Refer friends, unlock the monthly workshops', 'Share your own link. When 3 wedding photographers or filmmakers install Elevate through it, you get into the monthly workshops in Wedding Pro Collective. Open Setup, then Refer friends.'],
+    ['What this sends', 'To count installs, Elevate tells elevatecrm.co a random ID, this address, your version and a referral code. Your leads, clients, messages, payments and galleries are never sent.']
+  ]],
   ['3.41.0', [
     ['Forms that talk back', 'Use an answer in a later question, like "Hey Sam, what is your email?" Open a conversational form, click a question and press Insert an answer.'],
     ['Math in your forms', 'Give each choice a number people never see, then add, subtract, multiply or divide them. Show the result in a question, such as the gap between what someone makes now and their goal.'],
