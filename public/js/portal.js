@@ -644,6 +644,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.43.1', [
+    ['Cleaner buttons on a phone', 'Pop-ups are one solid sheet with the main button easy to reach, small buttons are easier to press, and rows of buttons line up.']
+  ]],
   ['3.43.0', [
     ['Report a problem without leaving Elevate', 'Elevate is in beta, so you may find a bug now and then. Press Report a problem in the menu, or under Help, and tell us what happened.'],
     ['Terms and privacy', 'Both pages are updated and easy to find, under Help and on the login page. They say what Elevate sends us, and what it never does.']

@@ -2115,3 +2115,45 @@ details.card.et-sec,#content details.card.et-sec{padding:0;margin-bottom:6px;bor
 .beta-foot{display:flex;align-items:center;gap:8px;min-height:36px;padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-align:left}.beta-foot b{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--ink)}.beta-foot span{text-decoration:underline;text-underline-offset:3px}.beta-foot:hover span{color:var(--ink)}
 .beta-how{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--line);border-radius:14px;margin-top:14px;line-height:1.5}.beta-how svg{flex:none;margin-top:3px;color:var(--accent-text)}.wl-beta p{margin:0 0 10px;line-height:1.55}
 .legal{display:flex;gap:16px;margin:16px 0 0}.legal a,.auth-legal a{color:inherit;text-decoration:underline;text-underline-offset:3px;display:inline-flex;align-items:center;min-height:32px}.auth-legal{display:flex;gap:18px;justify-content:center;margin:14px 0 0;color:var(--muted)}
+/* ---------- phone: pop-ups and their buttons ----------
+   A pop-up on a phone is one solid sheet. Its title and its buttons stay put at the top and bottom, the full width of the sheet and in the
+   sheet's own color, so nothing shows through or sits in a box of its own. The main button is the last one in the code and comes first when
+   the buttons need two rows. */
+@media (max-width:700px){
+  #modal-root{--sheet:color-mix(in srgb,var(--surface) 95%,var(--ink))}
+  html[data-branded] body.public #modal-root{--sheet:var(--surface)}
+  #modal-root .modal{background:var(--sheet)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  #modal-root .modal-head{background:var(--sheet);-webkit-backdrop-filter:none;backdrop-filter:none;padding:16px 18px 12px 22px;z-index:6}
+  #modal-root .modal-head h2{min-width:0} #modal-root .modal-head .btn{flex:none;background:var(--surface);border-color:var(--line)}
+  #modal-root .modal-body{padding-top:8px}
+  #modal-root .modal-foot{margin:20px -22px -22px;padding:12px 22px calc(14px + env(safe-area-inset-bottom));background:var(--sheet);border-top:1px solid var(--line);z-index:5;gap:10px;flex-wrap:wrap-reverse;justify-content:stretch}
+  #modal-root .modal:has(.modal-foot){padding-bottom:0}
+  #modal-root .modal-foot .btn{flex:1 1 auto;min-width:min(120px,100%);min-height:48px;justify-content:center;text-align:center} #modal-root .modal-foot .btn.ghost{background:var(--surface);border-color:var(--line-2)}
+  /* a wide button with a second line under its name */
+  .btn.block:has(small){white-space:normal;height:auto;padding:12px 18px;border-radius:18px;text-align:left;line-height:1.35}
+  /* day pop-up: four actions as a tidy square */
+  .cal-day-acts{display:grid!important;grid-template-columns:1fr 1fr;gap:10px} .cal-day-acts .btn{justify-content:center;text-align:center;white-space:normal;line-height:1.2;padding:8px 10px;min-height:48px}
+  /* preview bar: one row. A phone needs no Computer or Phone switch. */
+  .pv-bar{gap:8px;padding:8px 14px} .pv-bar>b{margin-right:auto} .pv-bar:has(.pv-who)>b,.pv-bar .seg{display:none} .pv-bar .pv-who{flex:1 1 110px;width:auto;min-width:0} .pv-bar .btn{flex:none} .pv-bar #pv-look{order:9;flex:1 0 100%;justify-content:center}
+  /* editing a pipeline: the name has the row to itself, its settings sit under it */
+  .pd-row.pd-head{display:none} .stg-row.pd-row.mine{grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:10px 0 12px} .stg-row.pd-row.mine>.inp:not(.pd-role){grid-column:1/-1;grid-row:1} .pd-row.mine .pd-mv{grid-row:2;grid-column:1} .pd-row.mine .pd-role{grid-row:2;grid-column:2;width:100%;min-width:0} .pd-row.mine>.btn{grid-row:2;grid-column:3} .pd-mv .btn{min-width:40px;justify-content:center} .pd-mv .btn+.btn{margin-left:6px}
+  .pj-crow{flex-wrap:nowrap} .pj-crow .check{min-width:0} .pj-crow>.btn{flex:none}
+  [data-form="ref.many"] label.row>span{min-width:0;overflow-wrap:anywhere} [data-form="ref.many"] label.row>.inp{flex:0 0 56%;max-width:none}
+  .list>.item.pj-crow{flex-wrap:nowrap} .list>.item.pj-crow>.grow{min-width:0}
+  #modal-root .modal-foot .btn.ghost{max-width:none}
+  /* a plain button keeps a hairline, so it reads as a button on a white card */
+  .btn.ghost:not(.on):not(.danger){border-color:color-mix(in srgb,var(--ink) 24%,transparent)}
+  /* small text buttons: same look, a larger area to press */
+  .linkish,.linkbtn,.kcol-name,.se-name,button.sort{position:relative} .linkish::after,.linkbtn::after,.kcol-name::after,.se-name::after,button.sort::after{content:"";position:absolute;inset:-9px -4px}
+  button.mf-add{min-height:34px;padding-left:12px;padding-right:12px} .mf-picks{gap:8px} .stg-add{height:34px} .stg-add span{padding:5px 12px}
+  /* the Undo message uses the width of the screen before it starts a new line */
+  .toast.undo{width:max-content}
+  /* an Integrations row: the words get the width, the status sits under them */
+  .cn-head{flex-wrap:wrap;row-gap:8px} .cn-head .cn-name{flex:1 1 calc(100% - 44px);min-width:0;order:1} .cn-head .cn-chev{order:2} .cn-head .pill{order:3}
+  #calls-setup .row.between{align-items:flex-start;flex-direction:column}
+  /* rows of buttons: no single button left alone on the next line */
+  .se-side{align-items:stretch} .se-side .se-sw{align-self:flex-start} .se-acts{flex-wrap:nowrap} .se-acts>.btn{flex:1 1 0;min-width:0;justify-content:center;padding-left:8px;padding-right:8px;white-space:nowrap}
+  #content .list>.item:has(>[data-act="portal.open"]){display:grid;grid-template-columns:1fr 1fr;gap:8px} #content .list>.item:has(>[data-act="portal.open"])>.grow{grid-column:1/-1} .list>.item:has(>[data-act="portal.open"])>.btn{justify-content:center}
+  .item[data-on] .inp[data-chg="tm.pay"]{width:72px!important} .item[data-on]>.btn{padding-left:11px;padding-right:11px}
+  #content .list>.item>.grow:has(~.num):has(~.btn:last-child){min-width:min(100%,150px)}
+}

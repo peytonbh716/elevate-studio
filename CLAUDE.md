@@ -1572,6 +1572,12 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.43.1: phone pop-ups and buttons
+
+- On a phone a pop-up is one solid sheet (`--sheet`). `.modal-head` and `.modal-foot` stick to the top and bottom, full width, in that same color. Never give the foot a color or margin of its own: it then shows as a box.
+- Put the main button **last** in `.modal-foot`. When there are two rows (`wrap-reverse`) it lands on top.
+- The phone rules are one block at the end of `app.css`. A row of three or four buttons gets a grid or `nowrap` there, so none is left alone on the next line.
+
 ## 3.43.0: beta note, reporting, terms and privacy
 
 - **Terms and Privacy** live at elevatecrm.co/terms and /privacy, in the project `elevate-referrals` (`src/legal.js`). Anything new that leaves a copy for us has to be added to the privacy page in the same release.
