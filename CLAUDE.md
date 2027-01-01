@@ -1580,6 +1580,7 @@ The counting is a separate project (`elevate-referrals`, on elevatecrm.co/r/). T
 - **New means new**: `REFER.born` writes `kind: 'new'` at the first sign-up only. A copy that had an account before this version is `old`; it gets a link and never counts.
 - `/api/refer/proof` is how the counter checks an address. It answers a random word with a fingerprint and never shows the ID.
 - **Sign-up never waits on it**: `settle` in login.js gives it 4 seconds, and `REFER.tick` (every-minute job) tries again later. `REFER_URL` set to `off` switches it all off; the tests point it at a stand-in.
+- `/api/refer/owner` opens the counter's private page for the one copy whose address is `OWNER_ADDR` on the counter; every other copy gets 404 and never sees the button (`d.runs`).
 - The number and the words come from the counter (`words`). `RF_WORDS` is only what shows before it has answered.
 - `wdev` in `meta` is the workers.dev name, noted when the login page first opens there, because a custom domain hides it.
 - Only the owner of the first business in the copy sees it (`boss` on the server, `rfMine` on the screen).
