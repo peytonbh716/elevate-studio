@@ -1572,6 +1572,10 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.47.0: the name emails come from
+
+- `settings.email.fromName` is the sender name on every email to clients, the email list and contractors, and on test emails. Empty means the business name. `mailFrom()` (engine.js) gives it to the server and `mailName` cleans it. Emails to the studio itself (alerts, sign-in, password) keep the business name.
+
 ## 3.46.0: the signature on list emails
 
 - `campaigns[].sig` (a sequence or a campaign) adds the studio's signature to list emails; `step.noSig` leaves one email of a sequence out. Sequences from before 3.46.0 have no `sig` and go out as they always did. New ones start with it on.
