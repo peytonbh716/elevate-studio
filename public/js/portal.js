@@ -644,6 +644,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.45.0', [
+    ['See their answers in the email', 'When someone sends a form, the email you get shows everything they answered. If they started a form and finish it later, you get a second email with the rest.'],
+    ['Quiet forms', 'Choose which forms tell you about a new person. Open a form, then Where the leads go, and untick Tell me when someone sends this form.'],
+    ['Forms for your email list', 'A form can add people to your email list only, with no lead in your pipeline. Good for newsletters, guides and freebies.']
+  ]],
   ['3.44.0', [
     ['Paste and keep the formatting', 'Copy a contract or an email from HoneyBook, Word, Google Docs or anywhere else and paste it. Headings, bold, lists, links and colors come along. To paste plain words instead, press Ctrl+Shift+V, or Cmd+Shift+V on a Mac.']
   ]],

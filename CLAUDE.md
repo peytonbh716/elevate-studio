@@ -1572,6 +1572,14 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.45.0: answers in the emails, quiet forms, list-only forms, and who updates first
+
+- **Answers in the studio's email**: `ownerAlerts` finds the form by `data.fid` and adds `formAnswerRows`. That function takes brackets and stars out of what people typed, so an answer can never become a link. Keep it that way.
+- A form saved in two goes (`early`, or the calendar after page one) sends `form.finished` when the rest arrives, which is a second email with every answer.
+- **`form.alert === false`**: that form never tells the studio. Email, phone notification and the lead's owner alike.
+- **`form.only === 'list'`** (`formListOnly`, `listFormIn` in engine.js): on the email list and nothing else. No lead, contact, form send or workflow. `form.listN` counts them, `subscriber.said` keeps other answers. Its Meta events travel with `data.who` because there is no project (`enrich`), once per person.
+- **The beta group**: `apply-update.sh` writes `early-updates.txt` once into every copy older than 3.45.0. Those were all installed by members of the Slack beta channel. Copies installed from 3.45.0 on follow `steady`, about 3 days later.
+
 ## 3.44.0: pasting keeps the formatting
 
 - `pasteLines` and `pasteHtml` in `ui.js` turn what was copied (HoneyBook, Word, Google Docs, Gmail, a web page) into HTML our editors can keep. Nothing of the other page's code goes in: words are escaped again, links are checked. Black, grey and the page's ordinary font and size are left out on purpose, so a paste looks like ours in every theme.
