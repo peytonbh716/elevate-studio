@@ -49,7 +49,7 @@
   var askCal = null; root.addEventListener('click', function (e) { if (askCal && e.target.closest && e.target.closest('[data-cal-open]')) { e.preventDefault(); askCal(); } });
   call('GET').then(function (r) {
     var form = r.form; document.title = form.name + ' · ' + r.studio;
-    var bk = form.booking && form.booking.when ? form.booking : null;
+    var cals = form.cals || {}, bk = form.booking && form.booking.when ? form.booking : Object.keys(cals).map(function (k) { return cals[k]; })[0] || null;
     // Opened by its own link, a form with a calendar step moves to the page that can show both.
     if (bk && !framed) { location.replace('/q/' + encodeURIComponent(KEY) + location.search); return; }
     if (bk) say({ crmFormHello: 1 });
@@ -67,14 +67,14 @@
       // Without the page around it answering (the form was put in a frame by hand), the calendar step is skipped.
       onCalendar: !bk ? null : function (answers, opt) {
         if (!hosted) return Promise.resolve(true);
-        return new Promise(function (done) { waiting = done; askCal = function () { say({ crmFormCalendar: { name: String(answers[bk.nameId] || '').slice(0, 120), email: String(answers[bk.emailId] || '').slice(0, 200), back: !!(opt && opt.back) } }); }; askCal(); });
+        return new Promise(function (done) { waiting = done; askCal = function () { say({ crmFormCalendar: { name: String(answers[bk.nameId] || '').slice(0, 120), email: String(answers[bk.emailId] || '').slice(0, 200), back: !!(opt && opt.back), end: (opt && opt.end) || '' } }); }; askCal(); });
       },
       onSaved: function (answers) {
         say({ crmFormSubmitted: KEY, crmFormTags: r.tags || null }); if (r.tags && !framed) count(r.tags, 'lead', location.href.split('#')[0], document.referrer, qs.get('fbclid'));
         try { document.dispatchEvent(new CustomEvent('crm:form-submitted', { detail: { form: form.name, answers: answers } })); } catch (e) { /* the studio's own code failed; the lead is already saved */ }
       },
       // A rule's own message stays up for 4 seconds, long enough to read, before they are sent on.
-      onDone: function (answers, res) { send(true); var to = cfUrl(res.redirect || form.redirect); if (!to) return; if (res.note) setTimeout(function () { leave(to); }, 4000); else leave(to); },
+      onDone: function (answers, res) { send(true); var to = cfUrl(res.ending ? res.redirect : res.redirect || form.redirect); if (!to) return; if (res.note) setTimeout(function () { leave(to); }, 4000); else leave(to); },
       // The form ended early for these answers: nothing was sent. A rule may send them to another page.
       onEnd: function (answers, end) { if (end && cfUrl(end.url)) leave(cfUrl(end.url)); }
     });

@@ -74,6 +74,10 @@
   var asked = false, early = null, earlyAt = 0, calUrl = function (bk, who) { var h = new URLSearchParams(); if (who && who.name) h.set('name', who.name); if (who && who.email) h.set('email', who.email); var e = new URLSearchParams(q.toString()); e.set('embed', '1'); if (bk.show !== 'over' && !full) { var bh = behind(f.parentNode); if (bh) e.set('_bg', bh); } return base + '/book/' + encodeURIComponent(bk.slug) + (bk.type ? '/' + encodeURIComponent(bk.type) : '') + '?' + e.toString() + '#' + h.toString(); };
   var fetchEarly = function () { if (early || calBox || !calCfg || calCfg.with !== 'elevate' || !calCfg.slug || false) return; if (calCfg.show === 'over' || full) { early = true; return showCal(calCfg, { back: calCfg.when === 'gate' }, true); } early = document.createElement('iframe'); early.src = calUrl(calCfg, null); early.style.colorScheme = 'light'; early.title = 'Pick a time'; early.setAttribute('aria-hidden', 'true'); early.tabIndex = -1; early.setAttribute('allowtransparency', 'true'); early.style.cssText = 'color-scheme:light;position:absolute;left:-10000px;top:0;width:' + Math.max(280, Math.round(f.getBoundingClientRect().width || 360)) + 'px;height:700px;border:0;visibility:hidden'; var hold = document.createElement('div'); hold.style.cssText = 'width:100%'; hold.appendChild(early); early.hold = hold; f.parentNode.insertBefore(hold, f.nextSibling); earlyAt = 700; };
   var answer = function (ok) { if (calBox) { calBox.remove(); calBox = null; cal = null; } f.style.display = 'block'; try { f.contentWindow.postMessage({ crmFormBooked: !!ok }, '*'); } catch (x) { /* the form is gone */ } };
+  /* A form can have a calendar for everyone and one for each of its endings. The one most likely to be needed is fetched ahead; when an ending asks for
+     another, the one waiting is thrown away. */
+  var cals = {}, calFrom = function (j) { var fm = j.form || {}; cals = fm.cals || {}; calCfg = fm.booking || cals[Object.keys(cals)[0]] || {}; }, calFor = function (end) { var c = end && cals[end]; if (!c) return calCfg; if (c.with === calCfg.with && c.slug === calCfg.slug && c.type === calCfg.type && c.url === calCfg.url && c.show === calCfg.show) return calCfg;
+    if (kept) { kept.box.remove(); kept = null; } if (early && early.hold) early.hold.remove(); early = null; return c; };
   var barOf = null;   // the bar of that window, which takes the calendar's own colors
   var kept = null;   // the window over the page, built ahead of time and still hidden
   var tellWho = function (who) { var go = function () { try { cal.contentWindow.postMessage({ crmBookWho: { name: who.name || '', email: who.email || '' } }, base); } catch (z) { /* it closed */ } }; go(); cal.addEventListener('load', go); setTimeout(go, 1500); };
@@ -146,12 +150,12 @@
     if (typeof d.crmFormHeight === 'number' && !full) f.style.height = Math.min(6000, Math.max(200, d.crmFormHeight)) + 'px';
     // A long question answered on a phone leaves the next, shorter one above the screen: bring its top back.
     if (d.crmFormStep && !full) setTimeout(function () { var r = f.getBoundingClientRect(); if (r.top < 0) window.scrollTo({ top: Math.max(0, r.top + window.pageYOffset - 90), behavior: window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 120);
-    if ((d.crmFormStep || d.crmFormTouch) && !asked && !calBox) { asked = true; fetch(base + '/api/public/form/' + encodeURIComponent(token)).then(function (r) { return r.json(); }).then(function (j) { if (!calCfg) calCfg = (j.form && j.form.booking) || {}; if (calCfg.when !== 'middle') fetchEarly(); }).catch(function () { asked = false; }); }
+    if ((d.crmFormStep || d.crmFormTouch) && !asked && !calBox) { asked = true; fetch(base + '/api/public/form/' + encodeURIComponent(token)).then(function (r) { return r.json(); }).then(function (j) { if (!calCfg) calFrom(j); if (calCfg.when !== 'middle') fetchEarly(); }).catch(function () { asked = false; }); }
     if (d.crmFormHello) { try { f.contentWindow.postMessage({ crmFormHost: 1 }, '*'); } catch (x) { /* the form is gone */ } }
     if (d.crmFormCalendar && !cal) {
       var who = { name: String(d.crmFormCalendar.name || '').slice(0, 120), email: String(d.crmFormCalendar.email || '').slice(0, 200), back: !!d.crmFormCalendar.back };
-      if (calCfg) return showCal(calCfg, who);
-      fetch(base + '/api/public/form/' + encodeURIComponent(token)).then(function (r) { return r.json(); }).then(function (j) { calCfg = (j.form && j.form.booking) || {}; showCal(calCfg, who); }).catch(function () { answer(true); });
+      var at = String(d.crmFormCalendar.end || ''); if (calCfg) return showCal(calFor(at), who);
+      fetch(base + '/api/public/form/' + encodeURIComponent(token)).then(function (r) { return r.json(); }).then(function (j) { calFrom(j); showCal(calFor(at), who); }).catch(function () { answer(true); });
     }
     if (d.crmFormSeen && full) count(d.crmFormSeen, 'visit', location.href.split('#')[0], document.referrer, here.get('fbclid'));
     if (d.crmFormSubmitted && d.crmFormTags) { var t = { ga: d.crmFormTags.ga, meta: d.crmFormTags.meta, metaLead: d.crmFormTags.metaLead };

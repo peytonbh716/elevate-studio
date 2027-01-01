@@ -638,6 +638,11 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.41.0', [
+    ['Forms that talk back', 'Use an answer in a later question, like "Hey Sam, what is your email?" Open a conversational form, click a question and press Insert an answer.'],
+    ['Math in your forms', 'Give each choice a number people never see, then add, subtract, multiply or divide them. Show the result in a question, such as the gap between what someone makes now and their goal.'],
+    ['Logic and endings', 'Show, skip or jump to a question based on answers, and send people to different endings: a message, a web page or your calendar. Press Preview to walk each path. Forms you already have stay the same.']
+  ]],
   ['3.40.0', [
     ['Leads from Meta instant forms', 'Someone fills in the form on your Facebook or Instagram ad and becomes a lead here within about two minutes, with their answers and the ad they came from. Open Forms, then Meta lead forms.'],
     ['Same date, two leads', 'When two leads want the same day, both cards say "Clashes with" and the other person\'s name. A day you have booked now says who has it. Settings has an off switch, and how many events you can do in a day.']

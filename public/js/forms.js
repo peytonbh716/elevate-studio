@@ -7,14 +7,17 @@ const CF_TYPES = [
   ['text', 'Short answer', 'q'], ['textarea', 'Long answer', 'q'], ['email', 'Email', 'q'], ['phone', 'Phone', 'q'], ['number', 'Number', 'q'], ['date', 'Date', 'q'],
   ['select', 'Dropdown', 'q'], ['radio', 'Single choice', 'q'], ['checks', 'Multiple choice', 'q'], ['checkbox', 'Checkbox', 'q'], ['file', 'File upload', 'q'],
   ['heading', 'Heading', 'l'], ['paragraph', 'Text', 'l'], ['statement', 'Message', 'l'], ['image', 'Image', 'l'], ['button', 'Button', 'l'], ['divider', 'Divider', 'l'], ['pagebreak', 'New page', 'l'],
-  ['hidden', 'Hidden field', 't']
+  ['hidden', 'Hidden field', 't'], ['calc', 'Calculated number', 't']
 ];
-const CF_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'button', 'divider', 'pagebreak'];           // shown, never answered
 // The choices ticked in one answer. They are kept as one line with commas between; a choice that has a comma of its own stays whole. The same function is in core.js.
 function optPicks(v, opts) { let s = String(v == null ? '' : v); const out = [], l = (opts || []).map(String).filter(Boolean).sort((a, b) => b.length - a.length); while (s) { const hit = l.find(o => s === o || s.startsWith(o + ', ')); if (hit) { out.push(hit); s = s.slice(hit.length + 2); } else { const i = s.indexOf(', '); if (i < 0) { out.push(s); s = ''; } else { if (i) out.push(s.slice(0, i)); s = s.slice(i + 2); } } } return out; }
+/* form-logic:start
+   Everything that decides which question comes next, what a form works out, and where it ends. scripts/build.mjs copies this part into the
+   server too, so the page and the server can never disagree. It uses only optPicks (core.js has the same one) and nothing of the page. */
+const CF_LAYOUT = ['heading', 'paragraph', 'statement', 'image', 'button', 'divider', 'pagebreak', 'calc'];           // shown, never answered
 /* Pages and logic. A "New page" field splits a form into pages. A choice question can carry rules: if the answer is X,
    end the form there (nothing is sent) or jump ahead to a page. The server walks the same path (formPath in ctx-extra.js). */
-function cfPages(form) { const pages = [[]]; (form.fields || []).forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else pages[pages.length - 1].push(fl); }); return pages; }
+function cfPages(form) { const pages = [[]]; (form.fields || []).forEach(fl => { if (fl.type === 'pagebreak') pages.push([]); else if (fl.type !== 'calc') pages[pages.length - 1].push(fl); }); return pages; }
 function cfNext(form, a, i) {
   const pages = cfPages(form); for (const fl of pages[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (!r || !r.is || !(fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) continue; if (r.then === 'end' || r.then === 'endurl') return 'end'; const to = Number(r.then) - 1; if (to > i && to < pages.length) return to; }
   if (cfEndRule(form, a, i)) return 'end';
@@ -22,24 +25,86 @@ function cfNext(form, a, i) {
   return i + 1;
 }
 // The page a "skip ahead" rule belongs to: the last page any of its questions is on. It is checked as people leave that page.
-function cfHome(rule, form) { const pages = cfPages(form); let h = -1; (rule.when || []).forEach(c => { const fl = c && c.f && (form.fields || []).find(x => x.id === c.f); if (!fl) return; h = Math.max(h, fl.type === 'hidden' ? 0 : pages.findIndex(pg => pg.includes(fl))); }); return h; }
+function cfHome(rule, form) { const pages = cfPages(form); let h = -1; const look = (id, deep) => { const fl = id && (form.fields || []).find(x => x.id === id); if (!fl || deep > 20) return; if (fl.type === 'calc') return ((fl.calc || {}).parts || []).forEach(x => x && x.k !== 'n' && look(x.f, deep + 1)); h = Math.max(h, fl.type === 'hidden' ? 0 : pages.findIndex(pg => pg.includes(fl))); }; (rule.when || []).forEach(c => c && look(c.f, 0)); return h; }
 // Does a rule's set of conditions match these answers? The same test the server runs (formRuleHit in engine.js).
-function cfHit(rule, form, a) {
+function cfHit(rule, form, a, asked) {
   const when = (rule.when || []).filter(c => c && c.f), low = v => String(v == null ? '' : v).trim().toLowerCase();
-  const ok = c => { const fl = (form.fields || []).find(x => x.id === c.f); if (!fl) return false; const raw = low((a || {})[c.f]), list = fl.type === 'checks' ? optPicks(raw, (fl.options || []).map(low)) : [raw], v = low(c.v); return c.op === 'filled' ? !!raw : c.op === 'empty' ? !raw : c.op === 'has' ? !!v && raw.includes(v) : c.op === 'not' ? !list.includes(v) : list.includes(v); };
+  const ok = c => { const fl = (form.fields || []).find(x => x.id === c.f); if (!fl || (asked && c.op === 'not' && !asked(fl))) return false; if (CF_NUM_OPS.includes(c.op) || (fl.type === 'calc' && ['is', 'not', undefined].includes(c.op))) { const n = cfNum(fl, (a || {})[c.f]), m = cfParse(c.v); return n == null || m == null ? false : { gt: n > m, gte: n >= m, lt: n < m, lte: n <= m, not: n !== m }[c.op] ?? n === m; } const raw = low((a || {})[c.f]), list = fl.type === 'checks' ? optPicks(raw, (fl.options || []).map(low)) : [raw], v = low(c.v); return c.op === 'filled' ? !!raw : c.op === 'empty' ? !raw : c.op === 'has' ? !!v && raw.includes(v) : c.op === 'not' ? !list.includes(v) : list.includes(v); };
   return !!when.length && (rule.any ? when.some(ok) : when.every(ok));
 }
 // A rule on several answers that ends the form. It is only looked at once every question it reads has been shown (page i or earlier).
-function cfEndRule(form, a, i) { const seen = {}; cfPages(form).slice(0, i + 1).forEach(pg => pg.forEach(fl => { seen[fl.id] = 1; })); (form.fields || []).forEach(fl => { if (fl.type === 'hidden') seen[fl.id] = 1; }); return (form.rules || []).find(r => r && r.then === 'end' && (r.when || []).filter(c => c && c.f).every(c => seen[c.f]) && cfHit(r, form, a)) || null; }
+function cfEndRule(form, a, i) { const seen = {}; cfPages(form).slice(0, i + 1).forEach(pg => pg.forEach(fl => { seen[fl.id] = 1; })); (form.fields || []).forEach(fl => { if (fl.type === 'hidden') seen[fl.id] = 1; }); (form.fields || []).forEach(fl => { if (fl.type === 'calc' && ((fl.calc || {}).parts || []).every(x => x && (x.k === 'n' || seen[x.f]))) seen[fl.id] = 1; }); return (form.rules || []).find(r => r && r.then === 'end' && (r.when || []).filter(c => c && c.f).every(c => seen[c.f]) && cfHit(r, form, a)) || null; }
+function cfPath(form, a) { const pages = cfPages(form), seen = []; let i = 0; while (i < pages.length) { seen.push(i); const n = cfNext(form, a, i); if (n === 'end') return { pages: seen, ended: true }; i = n; } return { pages: seen, ended: false }; }
+function cfSteps(form) { return cfPages(form).map(pg => { const out = []; let cur = []; pg.forEach(fl => { cur.push(fl); if (fl.type === 'statement' || (!CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden')) { out.push(cur); cur = []; } }); if (cur.length) { if (out.length) out[out.length - 1].push(...cur); else out.push(cur); } return out.length ? out : [[]]; }); }
+const CF_NUM_OPS = ['gt', 'gte', 'lt', 'lte'];
+// A number out of words: "$1,250.50" is 1250.5. Nothing in it, no number.
+function cfParse(v) { if (typeof v === 'number') return isFinite(v) ? v : null; const m = /-?\d[\d,]*(?:\.\d+)?|-?\.\d+/.exec(String(v == null ? '' : v).replace(/(-)\s*[^\d\s.,-]+\s*(?=\d)/, '$1')); if (!m) return null; const n = Number(m[0].replace(/,/g, '')); return isFinite(n) ? n : null; }
+/* The number behind an answer: what was typed in a number question, the hidden number of a choice (fl.num, fl.vals in the order of the choices; several
+   picks are added up), or a calculated number. null when there is none. */
+function cfNum(fl, v) {
+  if (!fl || v == null || v === '') return null; if (!['select', 'radio', 'checks', 'checkbox'].includes(fl.type)) return ['number', 'calc', 'hidden'].includes(fl.type) ? cfParse(v) : null;
+  if (!fl.num) return null; const val = i => { const x = (fl.vals || [])[i]; return x === '' || x == null || !isFinite(Number(x)) ? null : Number(x); }; if (fl.type === 'checkbox') return val(0);
+  const l = (fl.type === 'checks' ? optPicks(v, fl.options) : [String(v)]).map(o => val((fl.options || []).indexOf(o))).filter(n => n != null); return l.length ? l.reduce((a, b) => a + b, 0) : null;
+}
+/* Calculated numbers: fields of type "calc" that nobody is asked. fl.calc.parts is worked out from left to right: [{ k: 'f', f }, { op: '-', k: 'f', f }, { op: '*', k: 'n', n }].
+   A part may be a question or a calculated number made earlier. One without all its answers has no value, unless fl.calc.zero counts a blank as 0. */
+function cfCalcText(fl, n, form) { const r = Math.round(n * 100) / 100 || 0, d = r % 1 ? 2 : 0, t = Math.abs(r).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: 2 }); if (fl.fmt === 'num') return (r < 0 ? '-' : '') + t; return (r < 0 ? '-' : '') + ((form && form.cur) || (typeof moneySign === 'function' && typeof S === 'object' && S && S.settings ? moneySign() : '$')) + t; }
+function cfCalcs(form, a) {
+  const l = (form.fields || []).filter(fl => fl.type === 'calc'); if (!l.length) return a; const out = Object.assign({}, a), val = {}; l.forEach(fl => delete out[fl.id]);
+  l.forEach(fl => { const c = fl.calc || {}, parts = (c.parts || []).filter(x => x && (x.k === 'n' || x.f)); if (!parts.length) return; let n = null, ok = true;
+    parts.forEach((x, i) => { if (!ok) return; let v; if (x.k === 'n') v = cfParse(x.n); else { const q = form.fields.find(y => y.id === x.f); v = !q ? null : q.type === 'calc' ? (q.id in val ? val[q.id] : null) : cfNum(q, out[x.f]); } if (v == null) { if (!c.zero) { ok = false; return; } v = 0; }
+      if (!i) n = v; else if (x.op === '-') n -= v; else if (x.op === '*') n *= v; else if (x.op === '/') { if (!v) ok = false; else n /= v; } else n += v; });
+    if (!ok || n == null || !isFinite(n)) return; val[fl.id] = n; out[fl.id] = cfCalcText(fl, n, form); });
+  return out;
+}
+/* An earlier answer inside a later question: {{question id}}, {{question id:first}} for the first word of a name, and {{question id|words}} for what to say
+   when there is no answer. Web addresses and link marks are taken out of an answer, so nothing somebody types can become a link. */
+const CF_TOK = /\{\{\s*([\w-]{1,60})(:first)?\s*(?:\|([^{}]*))?\}\}/g, cfHasTok = t => typeof t === 'string' && t.includes('{{');
+function cfFill(text, form, a) {
+  if (!cfHasTok(text)) return text; let gap = false;
+  const out = text.replace(CF_TOK, (m, id, first, other) => { const fl = (form.fields || []).find(x => x.id === id); let v = fl ? String((a || {})[id] == null ? '' : a[id]).replace(/https?:\/\//gi, '').replace(/[[\]{}]/g, '').trim() : ''; if (first) v = v.split(/\s+/)[0]; v = v.slice(0, 200) || String(other || '').trim(); if (!v) gap = true; return v; });
+  return gap ? out.replace(/ +([,.!?;:])/g, '$1').replace(/^[\s,]+/, '').replace(/ {2,}/g, ' ') : out;
+}
+/* Conversational logic, for forms that ask one question at a time. form.branches: { any, when: [conditions], then: 'show' | 'skip' | 'jump' | 'end', q, end }.
+   form.ends: the endings { id, name, title, body, go: 'msg' | 'url' | 'cal', url, tag }. A form with neither walks exactly as it always did.
+   cfWalk follows the answers from the top every time. Only questions on the way count, so an answer somebody gave before they went back and changed their
+   path is never used or sent. A question that was never asked is not "is not X". seen: the steps shown. end: the ending reached. gone: an older "end the form, nothing is sent" rule. */
+const cfTalk = form => !!form && form.flow === 'steps' && ((form.branches || []).length > 0 || (form.ends || []).length > 0);
+const cfGroups = form => cfSteps(form).flatMap((sts, pg) => sts.map((g, st) => ({ pg, st, g })));
+function cfWhere(form, G) {   // which step a question is on; a calculated number is as far along as the last question in it
+  const at = {}; (G || cfGroups(form)).forEach((x, n) => x.g.forEach(fl => { at[fl.id] = n; })); const of = (id, deep) => { const fl = (form.fields || []).find(x => x.id === id); if (!fl || deep > 20) return -1; if (fl.type === 'hidden') return 0; if (fl.type !== 'calc') return at[id] == null ? -1 : at[id]; return Math.max(-1, ...((fl.calc || {}).parts || []).filter(x => x && x.k !== 'n').map(x => of(x.f, (deep || 0) + 1))); }; return id => of(id, 0);
+}
+const cfAfter = (r, where) => Math.max(-1, ...(r.when || []).filter(c => c && c.f).map(c => where(c.f)));
+function cfWalk(form, raw) {
+  const G = cfGroups(form), where = cfWhere(form, G), b = {}, seen = [], ends = form.ends || [], hits = [], got = {}; let end = null, gone = false, i = 0, hold = 0; const has = v => v != null && v !== '';
+  (form.fields || []).forEach(fl => { if (fl.type === 'hidden' && has((raw || {})[fl.id])) b[fl.id] = raw[fl.id]; });
+  const B = (form.branches || []).filter(r => r && (r.when || []).some(c => c && c.f) && (r.then === 'end' ? ends.some(e => e.id === r.end) : !!r.q)), now = () => cfCalcs(form, b), asked = fl => fl.type === 'hidden' || fl.type === 'calc' || !!got[fl.id], hit = r => cfHit(r, form, now(), asked);
+  while (i < G.length) {
+    // Jumped over: not asked, but a rule that ends here still counts.
+    if (i < hold) { const r = B.find(x => x.then === 'end' && cfAfter(x, where) === i && hit(x)); if (r) { hits.push(r.id); end = ends.find(e => e.id === r.end); break; } i++; continue; }
+    const ids = G[i].g.map(fl => fl.id), mine = k => B.filter(r => r.then === k && ids.includes(r.q)), show = mine('show'), yes = show.find(hit), off = mine('skip').find(hit);
+    if (!off && (!show.length || yes)) { seen.push(i); ids.forEach(id => { got[id] = 1; if (has((raw || {})[id])) b[id] = raw[id]; }); if (yes) hits.push(yes.id); } else if (off) hits.push(off.id);
+    const r = B.find(x => (x.then === 'end' || (x.then === 'jump' && where(x.q) > i)) && cfAfter(x, where) === i && hit(x));
+    if (r) { hits.push(r.id); if (r.then === 'end') { end = ends.find(e => e.id === r.end); break; } hold = where(r.q); i++; continue; }
+    if (i === G.length - 1 || G[i + 1].pg !== G[i].pg) { const n = cfNext(form, now(), G[i].pg); if (n === 'end') { gone = true; break; } const to = G.findIndex(x => x.pg >= n); if (to < 0) break; hold = to; i++; continue; }
+    i++;
+  }
+  return { G, seen, a: now(), end, gone, hits };
+}
+// The answers that count, with every calculated number worked out.
+const cfAnswers = (form, a) => cfTalk(form) ? cfWalk(form, a).a : cfCalcs(form, a);
+// A question's words for the owner: what this person saw (with their answers), or the name of what goes in each gap.
+const cfSaid = (t, form, a) => a ? cfFill(String(t || ''), form, a) : String(t || '').replace(CF_TOK, (m, id, first) => { const fl = ((form || {}).fields || []).find(x => x.id === id); return '[' + (fl ? (first ? 'first word of ' : '') + String(fl.label || fl.param || 'an answer').replace(CF_TOK, '…').slice(0, 30) : 'an answer') + ']'; });
+// Was this question on the way these answers took? (A calculated number: was there enough to work it out.)
+const cfAsked = (form, a, fl) => { if (fl.type === 'calc') return (a || {})[fl.id] != null; const w = cfWalk(form, a); return w.seen.some(i => w.G[i].g.includes(fl)); };
+/* form-logic:end */
 // What to show, and where to send them, when the form ends on page i.
 function cfEnding(form, a, i) { for (const fl of cfPages(form)[i] || []) for (const r of fl.logic || []) { const v = String((a || {})[fl.id] || ''); if (r && r.is && (r.then === 'end' || r.then === 'endurl') && (fl.type === 'checks' ? optPicks(v, fl.options).includes(r.is) : v === r.is)) return { msg: '', url: r.then === 'endurl' ? r.url || '' : '' }; } const r = cfEndRule(form, a, i); return r ? { msg: r.msg || '', url: r.url || '' } : { msg: '', url: '' }; }
-function cfPath(form, a) { const pages = cfPages(form), seen = []; let i = 0; while (i < pages.length) { seen.push(i); const n = cfNext(form, a, i); if (n === 'end') return { pages: seen, ended: true }; i = n; } return { pages: seen, ended: false }; }
 /* "One question at a time": each page is shown a question at a time. Text, images and hidden fields stay with the question
    after them. Pages and rules are unchanged, so cfPath above and the server's formPath still agree. */
 // A Message is text with nothing to answer. One question at a time, it gets a screen of its own with its own button ("Okay").
 const cfStepMsg = g => (g || []).some(fl => !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden') ? null : (g || []).find(fl => fl.type === 'statement') || null;
 const cfStepBtn = g => { const m = cfStepMsg(g); return m ? String(m.btn || '').trim() || 'Okay' : 'Next'; };
-function cfSteps(form) { return cfPages(form).map(pg => { const out = []; let cur = []; pg.forEach(fl => { cur.push(fl); if (fl.type === 'statement' || (!CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden')) { out.push(cur); cur = []; } }); if (cur.length) { if (out.length) out[out.length - 1].push(...cur); else out.push(cur); } return out.length ? out : [[]]; }); }
 /* One question at a time can fill the whole page with no card around it (style.open): big words, a line to type on, lettered choices that answer to
    the keyboard, and the progress along the top. New forms start that way. A form with a picture behind it keeps its card, so the words stay readable. */
 const cfIsOpen = (form, o, st) => cfIsSteps(form, o) && st.open === true && !cfUrl(st.bgImage);
@@ -244,6 +309,7 @@ function cfFieldHTML(fl, val, opt) {
   const wrap = (inner, tag) => `<${tag || 'div'} class="cf-field field cf-t-${cfEsc(fl.type)}${half}${pick}" data-fid="${cfEsc(fl.id)}"${o.cfNum ? ` data-n="${o.cfNum}"` : ''}>${inner}</${tag || 'div'}>`;
   const req = fl.required ? ' required' : '', star = fl.required ? ' <span class="cf-req" aria-hidden="true">*</span>' : '', help = fl.help ? `<span class="cf-help">${cfEsc(fl.help)}</span>` : '', ph = fl.placeholder ? ` placeholder="${cfEsc(fl.placeholder)}"` : '';
   const label = `<label class="cf-label" for="${id}">${cfEsc(fl.label)}${star}</label>`;
+  if (fl.type === 'calc') return '';
   if (fl.type === 'pagebreak') return o.pick ? wrap('<span class="cf-help cf-brk">New page starts here</span>') : '';
   if (fl.type === 'hidden') return o.pick ? wrap(`<span class="cf-help">Hidden field: ${cfEsc(fl.param || fl.label)}</span>`) : `<input type="hidden" id="${id}" name="${id}" value="${cfEsc(o.params && fl.param && o.params[fl.param] != null ? o.params[fl.param] : (fl.value || ''))}">`;
   if (fl.type === 'heading') return wrap(`<h2 class="cf-h">${cfEsc(fl.label)}</h2>`);
@@ -287,15 +353,27 @@ function cfHTML(form, opt) {
       ${cfShows(form) ? `<div class="cf-total" aria-live="polite"><span>Total so far</span><b>${cfEsc(cfMoney(cfTotal(form, o.answers), form))}</b></div>` : ''}
       <div class="cf-actions">${o.paged ? '<button class="cf-back" type="button" hidden>Back</button>' : ''}<button class="cf-btn btn primary" type="submit" data-send="${cfEsc(label)}">${cfEsc(many ? 'Next' : label)}</button>${steps ? '<span class="cf-hint">or press Enter</span>' : ''}</div></div></form></div></div>`;
 }
+// Puts earlier answers into the words of one question that is already on the page.
+function cfRetext(el, fl, form, a) {
+  const q = s => el.querySelector(s), t = k => cfFill(fl[k], form, a), star = fl.required ? ' <span class="cf-req" aria-hidden="true">*</span>' : '', put = (x, h) => { if (x && x.innerHTML !== h) x.innerHTML = h; };
+  if (cfHasTok(fl.label)) { if (fl.type === 'checkbox') put(q('.cf-opt > span'), cfEsc(t('label')) + star); else if (fl.type === 'heading' || fl.type === 'statement') put(q('.cf-h'), cfEsc(t('label'))); else if (fl.type === 'button') put(q('.cf-lbtn'), cfEsc(t('label'))); else put(q('.cf-label'), cfEsc(t('label')) + star); }
+  if (cfHasTok(fl.text)) put(q('.cf-p'), cfText(t('text'))); if (cfHasTok(fl.help)) { const h = el.querySelectorAll('.cf-help'); put(h[h.length - 1], cfEsc(t('help'))); }
+  if (cfHasTok(fl.placeholder)) { const i = q('.cf-input'); if (i && i.tagName !== 'SELECT') i.placeholder = t('placeholder'); else if (i && i.options[0]) i.options[0].textContent = t('placeholder'); }
+}
+// An ending of the studio's own: its heading and message, with the answers in them.
+function cfFinishHTML(form, opt, e, a) {
+  const o = opt || {}, st = cfStyle(form, o.look), body = cfFill(e.body || '', form, a), url = e.go === 'url' ? cfUrl(e.url) : '';
+  return `<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done" data-end="${cfEsc(e.id || '')}"><h1 class="cf-title">${cfEsc(cfFill(e.title || '', form, a) || form.thanks || 'Thank you!')}</h1>${body ? `<p>${cfText(body)}</p>` : ''}${url ? `<p style="margin-top:1em"><a class="cf-lbtn" href="${cfEsc(url)}" target="_top" rel="noopener">Continue</a></p>` : ''}</div></div>`;
+}
 // The screen someone sees when their answer ends the form early. Nothing was sent.
 function cfEndHTML(form, opt, msg) {
   const o = opt || {}, st = cfStyle(form, o.look);
   return `<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done cf-ended"><h1 class="cf-title">${cfEsc(form.endTitle || 'Thank you')}</h1><p>${cfEsc(msg || form.endBody || 'Based on your answers, we are not the right fit. Thank you for your interest.')}</p></div></div>`;
 }
-function cfDoneHTML(form, opt, thanks, note) {
-  const o = opt || {}, st = cfStyle(form, o.look);
-  if (note) return `<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done cf-note"><h1 class="cf-title">${cfEsc(thanks || form.thanks || 'Thank you!')}</h1><p>${cfEsc(note)}</p></div></div>`;
-  return `<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done"><h1 class="cf-title">${cfEsc(thanks || form.thanks || 'Thank you!')}</h1>${form.thanksBody ? `<p>${cfText(form.thanksBody)}</p>` : ''}</div></div>`;
+function cfDoneHTML(form, opt, thanks, note, a) {
+  const o = opt || {}, st = cfStyle(form, o.look), got = cfAnswers(form, a || o.answers || {}); thanks = cfFill(thanks || form.thanks || '', form, got);
+  if (note) return `<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done cf-note"><h1 class="cf-title">${cfEsc(thanks || 'Thank you!')}</h1><p>${cfEsc(cfFill(note, form, got))}</p></div></div>`;
+  return `<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-done"><h1 class="cf-title">${cfEsc(thanks || 'Thank you!')}</h1>${form.thanksBody ? `<p>${cfText(cfFill(form.thanksBody, form, got))}</p>` : ''}</div></div>`;
 }
 
 /* Reads the answers out of a rendered form. Works inside a shadow root too. */
@@ -312,7 +390,7 @@ function cfRead(root, form) {
   return a;
 }
 const cfMissing = (form, a, onlyPage) => { const pages = cfPages(form), path = cfPath(form, a), use = onlyPage != null ? [onlyPage] : path.ended ? [] : path.pages;   // a page nobody was sent to asks for nothing
-  return use.flatMap(i => pages[i] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label); };
+  return use.flatMap(i => pages[i] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => cfFill(fl.label, form, a)); };
 
 /* ---------- typing mistakes ----------
    An address whose ending is one slip away from a well-known one ("gmial.com") is asked about once. Endings that are real themselves
@@ -377,6 +455,8 @@ function cfMount(host, form, opt) {
   const sel = box => (box || root).querySelectorAll('.cf-opt').forEach(l => { const i = l.querySelector('input'); l.classList.toggle('cf-sel', !!(i && i.checked)); });
   const draw = html => { root.innerHTML = css + html; sel(); if (o.onDraw) o.onDraw(root); };
   if (!o.pick && o.paged == null) o.paged = true;   // a live form shows one page at a time; the builder's preview shows them all
+  const talk = cfTalk(form), toks = ((form.fields || []).some(fl => ['label', 'text', 'help', 'placeholder', 'btn'].some(k => cfHasTok(fl[k]))) || cfHasTok((form.style || {}).btnLabel)) && !o.pick;
+  const retext = (f, g) => { if (!toks || !f) return; const a = cfAnswers(form, cfRead(f, form)); (g || form.fields || []).forEach(fl => { const el = f.querySelector(`.cf-field[data-fid="${fl.id}"]`); if (el) cfRetext(el, fl, form, a); }); const b = f.querySelector('.cf-btn'); if (b && !o.paged && cfHasTok(b.dataset.send)) b.textContent = cfFill(b.dataset.send, form, a); };
   let pg = 0, stp = 0, booked = false, resume = '', busy = false, earlyDone = false; const trail = [];
   /* "Save their details as soon as they give them": once an email or phone number has been given, what they have answered so far is saved as a lead.
      After that every answer is added to the same lead as they go, and once more when they leave the page, so someone who stops halfway keeps everything
@@ -400,17 +480,26 @@ function cfMount(host, form, opt) {
   const submit = async e => {
     const f = e.target.closest('form.cf-form'); if (!f) return; e.preventDefault(); e.stopPropagation(); if (busy) return;
     if (o.pick) { if (o.onNext) o.onNext(); return; }   // the builder's preview never sends anything
-    const err = f.querySelector('.cf-error'), btn = f.querySelector('.cf-btn'), a = cfRead(f, form), hp = (f.querySelector('[name="website_url"]') || {}).value || '';
+    const err = f.querySelector('.cf-error'), btn = f.querySelector('.cf-btn'), hp = (f.querySelector('[name="website_url"]') || {}).value || '';
+    let a = cfAnswers(form, cfRead(f, form)), ending = null;
     const box = (steps && f.querySelector(`.cf-pg[data-pg="${pg}"] .cf-st[data-st="${stp}"]`)) || (o.paged && f.querySelector(`.cf-pg[data-pg="${pg}"]`)) || f;
-    const miss = steps ? (groups[pg][stp] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => fl.label) : cfMissing(form, a, o.paged ? pg : null);
+    const miss = steps ? (groups[pg][stp] || []).filter(fl => fl.required && !CF_LAYOUT.includes(fl.type) && fl.type !== 'hidden' && !a[fl.id]).map(fl => cfFill(fl.label, form, a)) : cfMissing(form, a, o.paged ? pg : null);
     clearMarks(box); if (!o.pick) { const n = check(box, a); if (n) { err.textContent = n > 1 ? `Check the ${n} answers marked above.` : steps ? 'Check this answer.' : 'Check the answer marked above.'; err.hidden = n < 2 && !!box.querySelector('.cf-ask,.cf-fe'); return; } }
     const bad = Array.from(box.querySelectorAll('.cf-input,input[type=radio],input[type=checkbox]')).find(x => !x.checkValidity());
     if (miss.length || bad) { err.textContent = miss.length ? (steps ? 'Please answer this one.' : 'Please answer: ' + miss.join(', ')) : 'Check the highlighted answer.'; err.hidden = false; if (bad && !miss.length && bad.reportValidity) bad.reportValidity(); return; }
     err.hidden = true;
-    if (steps && stp < groups[pg].length - 1) { passing(pg, stp + 1); early(a, hp); trail.push([pg, stp]); show(f, pg, stp + 1); if (o.onStep) o.onStep(); return; }   // saved behind the scenes: nobody waits for it
+    if (talk) {
+      const w = cfWalk(form, a), cur = w.G.findIndex(x => x.pg === pg && x.st === stp), nx = w.seen.find(i => i > cur); a = w.a; if (o.onPath) o.onPath(w, cur, nx);
+      if (nx != null) { const to = w.G[nx];
+        if (book === 'middle' && pg === 0 && to.pg > 0 && !booked) { busy = true; try { if (!(await calendar(f, a, true))) return; booked = true; try { const r = await o.onSubmit(a, hp, { part: true }); resume = (r && r.resume) || ''; } catch (x) { /* the booking is made; the full form is sent at the end */ } } finally { busy = false; } }
+        passing(to.pg, to.st); early(a, hp, to.pg !== pg); trail.push([pg, stp]); show(f, to.pg, to.st); if (o.onStep) o.onStep(); return; }
+      if (w.gone) { busy = true; try { const e = cfEnding(form, a, pg); draw(cfEndHTML(form, o, e.msg)); if (earlyP || resume) { early(a, hp, true); if (earlyP) await Promise.race([earlyP, new Promise(r => setTimeout(r, 2500))]); } if (o.onEnd) o.onEnd(a, e); } finally { busy = false; } return; }
+      ending = w.end;
+    }
+    if (!talk && steps && stp < groups[pg].length - 1) { passing(pg, stp + 1); early(a, hp); trail.push([pg, stp]); show(f, pg, stp + 1); if (o.onStep) o.onStep(); return; }   // saved behind the scenes: nobody waits for it
     busy = true;
     try {
-      if (o.paged) {
+      if (o.paged && !talk) {
         const n = cfNext(form, a, pg), last = cfPages(form).length - 1;
         if (n === 'end') { const e = cfEnding(form, a, pg); draw(cfEndHTML(form, o, e.msg)); if (earlyP || resume) { early(a, hp, true); if (earlyP) await Promise.race([earlyP, new Promise(r => setTimeout(r, 2500))]); } if (o.onEnd) o.onEnd(a, e); return; }
         if (n <= last) {
@@ -424,14 +513,18 @@ function cfMount(host, form, opt) {
       if (!o.paged) { const pth = cfPath(form, a); if (pth.ended) { const e = cfEnding(form, a, pth.pages[pth.pages.length - 1]); draw(cfEndHTML(form, o, e.msg)); if (o.onEnd) o.onEnd(a, e); return; } }   // a form on one page ends here, before anything is sent
       if (!o.onSubmit) return;
       // "Must pick a time": people a rule sends elsewhere (not a fit, say) skip the calendar and are sent straight on.
-      if (book === 'gate' && !booked) { let ruled = false; try { const pk = await o.onSubmit(a, hp, { peek: true }); ruled = !!(pk && pk.ruled); } catch (x) { /* could not ask: show the calendar */ } if (!ruled) { if (!(await calendar(f, a, true))) return; booked = true; } }
+      if (book === 'gate' && !booked && !ending) { let ruled = false; try { const pk = await o.onSubmit(a, hp, { peek: true }); ruled = !!(pk && pk.ruled); } catch (x) { /* could not ask: show the calendar */ } if (!ruled) { if (!(await calendar(f, a, true))) return; booked = true; } }
       btn.disabled = true; await earlyStop();   // the finished form goes to the lead that was just started
       try {
         const r = await o.onSubmit(a, hp, Object.assign({ files: sentFiles() }, resume ? { resume: resume } : {})); if (r && r.keep) { btn.disabled = false; return; }
         if (o.onSaved) o.onSaved(a, r || {});
+        // One of the form's own endings: a message, another page, or a calendar. What it says comes back from the server with the answers in it.
+        if (ending) { const e = Object.assign({}, ending, (r && r.end) || {});
+          if (e.go === 'cal' && o.onCalendar) { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait"><p>One step left: pick a time that works for you.</p><button type="button" class="cf-btn" data-cal-open>Pick a time</button></div></div>`); await o.onCalendar(a, { back: false, end: e.id }); }
+          draw(cfFinishHTML(form, o, e, a)); if (o.onDone) o.onDone(a, { ending: e, redirect: e.go === 'url' ? e.url : '', note: e.title || e.body ? 1 : '' }); return; }
         // Someone a rule sends elsewhere (not a fit, say) goes straight there and is never shown the calendar.
         if (book === 'after' && !(r && r.ruled)) { draw(`<div class="cf${o.embed ? ' cf-embed' : ''}${cfIsOpen(form, o, st) ? ' cf-open' : ''}" style="${cfEsc(cfVars(st, o.embed))}"><div class="cf-box cf-wait"><p>One step left: pick a time that works for you.</p><button type="button" class="cf-btn" data-cal-open>Pick a time</button></div></div>`); await o.onCalendar(a, { back: false }); }
-        draw(cfDoneHTML(form, o, r && r.thanks, r && r.note)); if (o.onDone) o.onDone(a, r || {});
+        draw(cfDoneHTML(form, o, r && r.thanks, r && r.note, a)); if (o.onDone) o.onDone(a, r || {});
       } catch (x) { err.textContent = x.message || 'That did not work. Try again.'; err.hidden = false; btn.disabled = false; }
     } finally { busy = false; }
   };
@@ -459,15 +552,16 @@ function cfMount(host, form, opt) {
   const flat = groups ? groups.reduce((n, g) => n + g.length, 0) : 0, before = i => groups.slice(0, i).reduce((n, g) => n + g.length, 0);
   const show = (f, n, k, backwards) => {
     pg = n; stp = k || 0; f.querySelectorAll('.cf-pg').forEach(el => { el.hidden = Number(el.dataset.pg) !== n; });
+    retext(f, steps ? groups[n][stp] : cfPages(form)[n]);
     const back = f.querySelector('.cf-back'), btn = f.querySelector('.cf-btn'), top = f.closest('.cf-box'), lastPg = n >= cfPages(form).length - 1; if (back) back.hidden = !trail.length;
     if (steps) {
       let cur = null; f.querySelectorAll(`.cf-pg[data-pg="${n}"] .cf-st`).forEach(el => { const on = Number(el.dataset.st) === stp; el.hidden = !on; el.classList.remove('cf-in', 'cf-in-b'); if (on) cur = el; });
       if (cur) { void cur.offsetWidth; cur.classList.add(backwards ? 'cf-in-b' : 'cf-in'); const first = cur.querySelector('.cf-input, input[type=radio], input[type=checkbox]'); if (first && first.focus) try { first.focus({ preventScroll: true }); } catch (x) { /* nothing to focus */ } if (!first && btn && cfStepMsg(groups[n][stp])) try { btn.focus({ preventScroll: true }); } catch (x) { /* Enter still works once they click */ } }
-      btn.textContent = lastPg && stp >= groups[n].length - 1 ? btn.dataset.send : cfStepBtn(groups[n][stp]);
+      btn.textContent = lastPg && stp >= groups[n].length - 1 ? cfFill(btn.dataset.send, form, toks ? cfAnswers(form, cfRead(f, form)) : {}) : cfFill(cfStepBtn(groups[n][stp]), form, toks ? cfAnswers(form, cfRead(f, form)) : {});
       const bar = top && top.querySelector('.cf-prog i'); if (bar) bar.style.width = Math.round(100 * (before(n) + stp) / Math.max(1, flat)) + '%';
       if (top) top.classList.toggle('cf-started', before(n) + stp > 0); if (o.onDraw) o.onDraw(root); if (!o.pick && top && top.scrollIntoView && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: 'start' }); return;   // a long question before this one: start at the top again
     }
-    btn.textContent = lastPg ? btn.dataset.send : 'Next'; if (top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
+    btn.textContent = lastPg ? cfFill(btn.dataset.send, form, toks ? cfAnswers(form, cfRead(f, form)) : {}) : 'Next'; if (top && top.scrollIntoView) top.scrollIntoView({ block: 'start' });
   };
   const click = e => { const bk = e.target.closest && e.target.closest('.cf-back'); if (bk) { e.preventDefault(); if (o.pick) { if (o.onBack) o.onBack(); return; } if (trail.length && !busy) { const t = trail.pop(); show(bk.closest('form'), t[0], t[1], true); } return; }
     if (!o.onPick) return; const el = e.target.closest('.cf-pick'); if (!el) return;
@@ -484,7 +578,7 @@ function cfMount(host, form, opt) {
     if (typed && !t.checkValidity()) return;
     setTimeout(() => { const at = root.activeElement || document.activeElement; if (e.type === 'focusout' && at === t) return; if (typed && at && at !== t && f.contains(at) && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(at.tagName)) return; if (!busy && f.isConnected && f.requestSubmit) f.requestSubmit(); }, typed ? 250 : 350); };
   const addUp = f => { const el = f && f.querySelector('.cf-total b'); if (el) el.textContent = cfMoney(cfTotal(form, cfRead(f, form)), form); };
-  const change = e => { const t0 = e.target; if (t0 && t0.closest) addUp(t0.closest('form.cf-form')); if (t0 && (t0.type === 'radio' || t0.type === 'checkbox') && t0.closest) sel(t0.closest('.cf-field')); if (o.pick) return; if (!steps) return lastPick(e); const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-button):not(.cf-t-statement):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
+  const change = e => { const t0 = e.target; if (t0 && t0.closest) addUp(t0.closest('form.cf-form')); if (toks && !steps && t0 && t0.closest) retext(t0.closest('form.cf-form')); if (t0 && (t0.type === 'radio' || t0.type === 'checkbox') && t0.closest) sel(t0.closest('.cf-field')); if (o.pick) return; if (!steps) return lastPick(e); const t = e.target; if (!t || !t.closest || !(t.type === 'radio' || t.tagName === 'SELECT') || !t.value) return; const f = t.closest('form.cf-form'), box = t.closest('.cf-st'); if (!f || !box || box.querySelectorAll('.cf-field:not(.cf-t-hidden):not(.cf-t-heading):not(.cf-t-paragraph):not(.cf-t-image):not(.cf-t-button):not(.cf-t-statement):not(.cf-t-divider)').length !== 1) return; setTimeout(() => { if (!box.hidden && f.requestSubmit) f.requestSubmit(); }, 260); };
   // The full-page look: press A, B, C to pick a choice.
   if (!o.pick && cfIsOpen(form, o, cfStyle(form, o.look))) { const keys = e => { const host = root.host || root; if (!host.isConnected) return document.removeEventListener('keydown', keys); if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || busy || !/^[a-z]$/i.test(e.key || '')) return;
     const at = root.activeElement || document.activeElement; if (at && (at.tagName === 'TEXTAREA' || at.tagName === 'SELECT' || at.isContentEditable || (at.tagName === 'INPUT' && !/^(radio|checkbox)$/.test(at.type)))) return; const out = document.activeElement; if (out && out !== host && out !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(out.tagName) && !host.contains(out)) return;
@@ -501,6 +595,7 @@ function cfMount(host, form, opt) {
   root.addEventListener('change', files); root.addEventListener('click', e => { const u = e.target.closest && e.target.closest('[data-unfile]'); if (!u || o.pick) return; e.preventDefault(); const box = u.closest('.cf-file'), l = cfFileList(box.querySelector('input[type=hidden]').value); const n = Number(u.dataset.unfile), id = box.querySelector('input[type=file]').dataset.upload, list = ups[id] || [], was = l.length - list.length, off = n >= was ? list.splice(n - was, 1)[0] : null; l.splice(n, 1); fileSet(box, l); if (off && o.onUnfile) o.onUnfile(off); });
   root.addEventListener('change', change); if (!steps && !o.pick && book) root.addEventListener('focusout', e => { const t = e.target; if (t && t.type !== 'radio' && t.tagName !== 'SELECT') lastPick(e); });   // back in the last box and out again, without a change
   root.addEventListener('submit', submit); root.addEventListener('click', click); root.__cf = { submit, click, change };
+  { const f = root.querySelector('form.cf-form'); if (f) { if (toks) retext(f); if (talk && !o.pick) { const w = cfWalk(form, cfAnswers(form, cfRead(f, form))), to = w.G[w.seen[0]]; if (w.seen[0] > 0 && to) show(f, to.pg, to.st); if (o.onPath) o.onPath(w, -1, w.seen[0]); } } }
   return root;
 }
 

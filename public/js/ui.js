@@ -348,7 +348,7 @@ function render() {
   const c = $('#content'); if (!c) return;
   const key = [V.route, V.id, V.tab, V.mode].join('|'); const key0 = key === lastKey, keep = key0 ? c.scrollTop : 0; lastKey = key;
   // The form builder's settings panel scrolls by itself. A redraw keeps it where it was, so changing a setting does not jump to the top.
-  const wide0 = key0 ? wideKeep(c) : [], side0 = V.route === 'form-edit' ? document.querySelector('.fbx .fb-side') : null, sideKeep = side0 && typeof FBX !== 'undefined' ? [FBX.tab || '', side0.scrollTop] : null;
+  const wide0 = key0 ? wideKeep(c) : [], side0 = V.route === 'form-edit' ? document.querySelector('.fbx .fb-side') : null, sideKeep = side0 && typeof FBX !== 'undefined' ? [FBX.tab || '', side0.scrollTop, FBX.view + (FBX.mode || ''), (document.querySelector('.fbt-body') || {}).scrollTop, (document.querySelector('.fbt-left') || {}).scrollTop] : null;
   const counts = navCounts();
   { const br = (S.settings.custom || {}).brand || {}, name = S.settings.studio.name || 'Your studio', box = $('#brand');   // the Elevate logo, drawn by the theme (app.css, "the logo"), then the studio this is
     // On a hosted CRM the name is a button: one login can hold several businesses, each with its own leads, pipeline and numbers.
@@ -387,7 +387,7 @@ function render() {
   // Rows that scroll sideways on a phone always show where you are.
   c.querySelectorAll('.subnav,.subviews,.tabs,.tab-sub,.seg').forEach(r => { const x = r.querySelector('.on'); if (x && r.scrollWidth > r.clientWidth + 4) r.scrollLeft = x.offsetLeft - r.offsetLeft - (r.clientWidth - x.offsetWidth) / 2; });
   wideBack(c, wide0.filter(x => !/\btabs\b/.test(x[2])));
-  if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; }
+  if (V.route === 'form-edit' && typeof fbPreview === 'function') { fbPreview(); const side1 = document.querySelector('.fbx .fb-side'); if (side1 && sideKeep && sideKeep[0] === (FBX.tab || '') && sideKeep[1]) side1.scrollTop = sideKeep[1]; if (side1 && sideKeep && sideKeep[2] === FBX.view + (FBX.mode || '')) { const bd = document.querySelector('.fbt-body'), lf = document.querySelector('.fbt-left'); if (bd && sideKeep[3]) bd.scrollTop = sideKeep[3]; if (lf && sideKeep[4]) lf.scrollTop = sideKeep[4]; } }
   if (V.route === 'workflow-edit' && typeof wfcAfter === 'function') wfcAfter();
   if (typeof homeAfter === 'function') homeAfter();
   if (typeof chatAfter === 'function') chatAfter();

@@ -225,7 +225,7 @@ function nextBar(p) {
 function prepAnswers(p, a) {
   const out = [], put = (q, v) => { v = Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v).trim(); if (v && !out.some(x => x[1] === v && x[0] === q)) out.push([q, v]); };
   if (a) { (a.answers || []).forEach(x => put(x.q, x.a)); if (a.notes) put('Message with the booking', a.notes); }
-  S.formSends.filter(x => x.projectId === p.id && x.submittedAt && x.answers).sort((x, y) => String(y.submittedAt).localeCompare(String(x.submittedAt))).slice(0, 2).forEach(fs => { const f = S.forms.find(x => x.id === fs.formId); if (f) (f.fields || []).forEach(fl => { if (!['heading', 'paragraph', 'divider', 'image', 'hidden', 'file', 'name', 'email', 'phone'].includes(fl.type) && !/^contact\.(name|email|phone)/.test(fl.map || '')) put(fl.label, fs.answers[fl.id]); }); });
+  S.formSends.filter(x => x.projectId === p.id && x.submittedAt && x.answers).sort((x, y) => String(y.submittedAt).localeCompare(String(x.submittedAt))).slice(0, 2).forEach(fs => { const f = S.forms.find(x => x.id === fs.formId); if (f) (f.fields || []).forEach(fl => { if (!['heading', 'paragraph', 'divider', 'image', 'hidden', 'file', 'name', 'email', 'phone'].includes(fl.type) && !/^contact\.(name|email|phone)/.test(fl.map || '')) put(cfSaid(fl.label, f, fs.answers), fs.answers[fl.id]); }); });
   if (p.notes) put('Notes', p.notes); return out;
 }
 ACT['call.prep'] = d => {
