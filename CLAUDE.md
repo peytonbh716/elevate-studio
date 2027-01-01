@@ -115,7 +115,7 @@ that way.
 | An event type's own booking rules (hours, notice, days ahead, most per day, free time before or after) and events that are not sales calls | `typeNotice`, `typeMaxDays`, `typeWins`, `salesAppt`, `slotsHost` and `bookAppt` in `public/js/engine.js`; the fields are in `etModal` and `etRead` in `public/js/scheduler.js` |
 | The website editor (sections, pieces placed by hand, layers, site design, header and footer, taking a ready-made section apart) | the screen is `public/js/canvas.js`; pages, templates, publishing and undo are the "website" part of `public/js/extra.js`; a canvas is drawn by `src/canvas.js` (every number clamped, every word escaped, colors and links checked) with the `.free`, `.fe` rules in `public/css/site.css`; motion on the live page is `public/js/site.js`. Pasted code is only ever served by `/s/<studio>/embed/<id>` in the locked box, never inside the CRM |
 | The email list: who joins, sequences, campaigns, big sends through Resend | `listJoin`, `seqStart`, `formToList` in `public/js/engine.js`; `campaignBatch`, `campaignAgain` in `src/ctx-extra.js`; `deliverCampaigns`, `resendBatch` in `src/worker.js`; the screens are in `public/js/extra.js` |
-| Forms list and the form builder | `public/js/formbuilder.js` |
+| Forms list and the form builder | `public/js/formbuilder.js`; answers in questions, math, logic and endings in `public/js/formtalk.js`, and their rules in the form-logic part of `public/js/forms.js` |
 | Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
 | Dates typed in words, who referred a lead, payments by type and "Record a payment" | `public/js/smart.js` (`smartDue`, `refList`/`repRefs`, `payWays`/`recordPayment`) |
@@ -1570,6 +1570,23 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **A document goes out with the link of whoever is in the To box** (`guestByMail`). `docWho` picks who it starts with; `p.docsTo` remembers the last choice. Such an email is marked `py`, so it never shows on the page.
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
+
+## 3.41.0: conversational forms
+
+`flow: 'steps'` is called Conversational on the screen. It always asked one question at a time; these are new, and a form without them walks exactly as before.
+
+- **One set of rules for the page and the server**: the part of `forms.js` between `form-logic:start` and `form-logic:end`. `scripts/build.mjs` copies it into the server.
+  Keep it free of the page (only `optPicks`). Never write a second copy of a rule in `ctx-extra.js` or `engine.js`.
+- `cfWalk(form, answers)` follows the answers from the top each time and returns the steps shown, the answers that count, the ending and the rules used. An answer on a path
+  somebody left is never used, sent or saved. The server walks again and works the math out again; it never takes a calculated number from the page.
+- **Data**: `fl.num` and `fl.vals` (a number behind each choice, in their order); fields of type `calc` (`calc.parts`, left to right; `fmt`), never asked, saved with the
+  answers as text such as `$800,000`; `form.branches` (show, skip, jump, end; `any` is OR); `form.ends` (`go`: msg, url, cal; `tag`). Codes in text: `{{question id:first|fallback}}`.
+  The builder shows a code as a chip (`ftHTML`, `ftRead`). Owners' screens use `cfSaid` for a question's words, never `fl.label` by itself.
+- A rule is decided at the last question it reads (`cfAfter`). "Is not" is false for a question that was never asked. A jump only goes forward.
+- An ending is a sent form: the lead is saved, `fs.end` and `fs.endName` are kept, the tag is added (`formEnded`). The older "end the form" rules still send nothing.
+- Each ending can have a calendar of its own (`formCalendar`; `form.cals` on the public page, `calFor` in embed.js).
+- Workflow test `said` takes `op` (not, has, filled, empty, gt, gte, lt, lte) and the question id `__end` for which ending.
+- The screens are in `public/js/formtalk.js`. `ftProblems` says what is wrong before a form is saved. `ftPath` is the panel beside Preview.
 
 ## 3.40.0: Meta lead forms and date clashes
 
