@@ -264,7 +264,7 @@ async function studioCfg(studioId, have) {
     twilioSid: s.twilio_sid || '', twilioToken: s.twilio_token || '', twilioFrom: s.twilio_from || '', twilioWa: s.twilio_wa || '', twilio: !!(s.twilio_sid && s.twilio_token && s.twilio_from), hubLogins: s.hub_logins || '',
     metaAds: s.meta_ad_account || '', metaAdsToken: s.meta_ads_token || '',
     formHook: s.form_hook || '', grain: s.grain || '',
-    manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook), igdm: s.ig_inbox === '1' && !!s.composio_key && !(s.manychat_key && s.manychat_hook), igSeen: s.ig_seen || '',
+    manychatKey: s.manychat_key || '', manychatHook: s.manychat_hook || '', manychat: !!(s.manychat_key && s.manychat_hook), igdm: s.ig_inbox === '1' && !!s.composio_key && !(s.manychat_key && s.manychat_hook), igSeen: s.ig_seen || '', igBad: s.ig_bad || '',
     socIgId: s.soc_ig_id || '', socIgName: s.soc_ig_name || '', socFbId: s.soc_fb_id || '', socFbName: s.soc_fb_name || '',
     cfToken: s.cf_token || '', cfAccount: s.cf_account || '', registrar: !!(s.cf_token && s.cf_account),
     sendblueKey: s.sendblue_key || '', sendblueSecret: s.sendblue_secret || '', sendblueFrom: s.sendblue_from || '', sendblueHook: s.sendblue_hook || '', sendblue: !!(s.sendblue_key && s.sendblue_secret && s.sendblue_from),
@@ -697,11 +697,11 @@ function textAnswer(sid, base, got) { if (!got || !got.id || got.dup) return; bg
 })().catch(e => console.error('answering a text', e.message))); }
 // The same for Instagram. The rules are in dmAiNext and dmAiDone (ctx-extra.js). One at a time, so a busy inbox never sends a burst.
 function dmAnswer(sid, base, ids) { const l = (ids || []).filter(Boolean); if (!l.length) return; bg((async () => {
-  const cfg = await studioCfg(sid); for (const id of l) {
+  const cfg = await studioCfg(sid); for (const id of l) try {
     const ask = (await withStudio(sid, base, api => api.call('dmAiNext(a)', { id }))).out; if (!ask) continue; let text = '', error = '';
     if (!cfg.ai) error = 'no AI key is saved under Integrations'; else try { text = await aiWrite(cfg, ask.prompt, null, { system: ask.system, max: 500, wait: 25000 }); } catch (e) { error = e.message; }
     await withStudio(sid, base, api => api.call('dmAiDone(a)', { id: ask.id, hard: ask.hard, open: ask.open, text, error }));
-  }
+  } catch (e) { console.error('one Instagram answer', e.message); }   // one that fails never holds up the others
 })().catch(e => console.error('answering on Instagram', e.message))); }
 /* Where Twilio sends a text that comes in. Without this address in Twilio, replies never reach Elevate, so it is looked up and can be set from here. */
 async function twilioReplies(cfg, set, mine) {
@@ -2300,7 +2300,7 @@ async function composioAsk(cfg, sid, tool, args, ms) {
 async function composioOn(cfg, sid) { let a; try { a = await composioReq(cfg.composioKey, 'GET', '/connected_accounts?limit=200&user_ids=' + encodeURIComponent(composioUser(sid))); } catch (e) { throw composioSay(e); } const on = {}; for (const x of a.items || []) if (x.status === 'ACTIVE' && !x.is_disabled) on[String((x.toolkit || {}).slug || '').toLowerCase()] = String(x.id); return on; }
 /* ---------- Instagram messages through Composio, for a studio without ManyChat ----------
    Composio has no "new message" event for Instagram, so the CRM asks. It asks only while someone has the inbox open (the page calls this every
-   few seconds; dmWatch in public/js/extra.js) and never by itself. One question brings back the newest conversations; only the ones that changed
+   few seconds; dmWatch in public/js/extra.js), and every ten minutes for a studio that chose it with its AI (dmWatch below). One question brings back the newest conversations; only the ones that changed
    since last time are looked at. ManyChat and this are never on together. */
 const dmAsked = new Map(), dmLvl = new Map(), dmSig = new Map();
 /* The most that is asked about each message first, then less when Instagram or Composio refuses a field. Instagram gives details for the newest 20 messages of a chat only. */
@@ -2337,7 +2337,16 @@ async function dmTake(sid, cfg, pg, opt) {
 async function dmPull(sid, cfg, base) {
   if (Date.now() - (dmAsked.get(sid) || 0) < (Number(VARS.DM_GAP_MS) || 7000)) return { n: 0, soon: true }; dmAsked.set(sid, Date.now());   // two people with the inbox open ask once between them
   const first = !cfg.igSeen, seen = cfg.igSeen || '', pg = await dmPage(cfg, sid, {}), r = await dmTake(sid, cfg, pg, { first, seen });
-  if (r.news && r.news !== seen) await putSecret(sid, 'ig_seen', r.news); else if (first) await putSecret(sid, 'ig_seen', new Date().toISOString()); if (!first && base) dmAnswer(sid, base, r.asks); return { n: r.n, more: r.more, after: pg.after, ai: !first && !!(r.asks || []).length };
+  if (r.news && r.news !== seen) await putSecret(sid, 'ig_seen', r.news); else if (first) await putSecret(sid, 'ig_seen', new Date().toISOString()); if (!first && base !== undefined) dmAnswer(sid, base, r.asks); return { n: r.n, more: r.more, after: pg.after, ai: !first && !!(r.asks || []).length };
+}
+/* Looking for new messages with the inbox closed: every ten minutes, through Composio only, and only for a studio whose Instagram AI is on with
+   "keep checking" ticked and a key saved. Everyone else spends nothing. When Composio refuses three times in a row the owner hears once, and it asks
+   only once an hour until it works again. */
+async function dmWatch(sid, minute) {
+  const cfg = await studioCfg(sid); if (!cfg.igdm || !cfg.ai || Date.now() - (dmAsked.get(sid) || 0) < (Number(VARS.DM_GAP_MS) || 9 * 6e4)) return;
+  const bad = Number(cfg.igBad) || 0; if (bad >= 3 && minute % 60 >= 10 && !VARS.DM_EVERY_RUN) return;
+  try { await dmPull(sid, cfg, null); if (bad) await putSecret(sid, 'ig_bad', ''); }
+  catch (e) { await putSecret(sid, 'ig_bad', String(Math.min(bad + 1, 9))); if (bad === 2) await teamNote(sid, { title: 'Your AI cannot see new Instagram messages', body: `Composio did not let Elevate check Instagram: ${String(e.message).slice(0, 200)}\n\nThe usual reasons are that this month's Composio calls are used up, or Instagram needs to be connected again.`, url: '/app#connections' }); }
 }
 const dmGate = async req => { const acc = await accessOf(req); if (acc && (acc.own || !acc.pages.includes('messages'))) return null; const cfg = await studioCfg(req.user.studio_id); return cfg.igdm ? cfg : null; };
 app.post('/api/dm/check', auth, staff, sameSite, limit('dmck', 40, 6e4), wrap(async (req, res) => { const cfg = await dmGate(req); res.json(cfg ? await dmPull(req.user.studio_id, cfg, baseUrl(req)) : { n: 0, off: true }); }));
@@ -2948,7 +2957,8 @@ async function everyMinute(when) {
   await GALS.social.tick().catch(e => console.error('social calendar', e.message));
   for (const s of await q('select id from studios')) {
     await nightlyBackup(s.id).catch(e => console.error('backup failed for', s.id, e.message));   // before anything changes today
-    const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
+    let ig = false; const ran = await withStudio(s.id, null, async api => { api.call('(ensureTokens(mkToken), tick(), true)'); api.call('teamTick(a)', s.id); await deliverCampaigns(api); await mailWatch(api, pull); ig = api.call('igAiCfg().on && igAiCfg().bg && !autoPaused()'); return api.call('replyAsks(2)'); }, null, { autopay: true }).catch(e => console.error('scheduled run failed for', s.id, e.message)); if (ran && ran.out && ran.out.length) await aiReplies(s.id, ran.out).catch(e => console.error('first replies', e.message));
+    if ((pull || VARS.DM_EVERY_RUN) && ig) await dmWatch(s.id, minute).catch(e => console.error('instagram check', e.message));
     if (pull) await pullCalendar(s.id).catch(() => { });
     if (pull) await TEAMF.sweep(s.id).catch(e => console.error('team files', e.message));
     if (mail) await pullMail(s.id).catch(() => { });

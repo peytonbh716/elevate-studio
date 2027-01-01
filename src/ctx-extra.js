@@ -902,7 +902,7 @@ function dmSync(a) {
     if (user && !newest[sub] && !(g && g.hid)) { const old = S.texts.filter(t => t.ch === 'ig' && t.igUser === user).slice(-1)[0]; if (old) { const was = old.igSub, wp = igPerson(was); S.texts.forEach(t => { if (t.ch === 'ig' && t.igSub === was) t.igSub = sub; }); S.contacts.forEach(c => { if (c.igSub === was) c.igSub = sub; }); if (wp) wp.id = sub; newest[sub] = newest[was]; } }
     { const was = mine ? newest[sub] : newIn[sub], r = inboundDm(Object.assign({}, m, { sub, body, user, mid, out: mine, old: !!a.first || !!(was && m.ts <= was) })); if (r.id) asks.set(sub, r.id); } by.set(mid, S.texts[S.texts.length - 1]); n++;
   });
-  return { n, more: dmTodo().more, asks: [...asks.values()].slice(-6) };
+  return { n, more: dmTodo().more, asks: [...asks.values()].slice(-15) };
 }
 /* Photos and pictures from Instagram live at addresses that stop working after a few days, so a copy is kept (dmKeep in src/worker.js), a few at a time. */
 function dmTodo() {
