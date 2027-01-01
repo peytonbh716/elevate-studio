@@ -115,6 +115,7 @@ that way.
 | An event type's own booking rules (hours, notice, days ahead, most per day, free time before or after) and events that are not sales calls | `typeNotice`, `typeMaxDays`, `typeWins`, `salesAppt`, `slotsHost` and `bookAppt` in `public/js/engine.js`; the fields are in `etModal` and `etRead` in `public/js/scheduler.js` |
 | The website editor (sections, pieces placed by hand, layers, site design, header and footer, taking a ready-made section apart) | the screen is `public/js/canvas.js`; pages, templates, publishing and undo are the "website" part of `public/js/extra.js`; a canvas is drawn by `src/canvas.js` (every number clamped, every word escaped, colors and links checked) with the `.free`, `.fe` rules in `public/css/site.css`; motion on the live page is `public/js/site.js`. Pasted code is only ever served by `/s/<studio>/embed/<id>` in the locked box, never inside the CRM |
 | The email list: who joins, sequences, campaigns, big sends through Resend | `listJoin`, `seqStart`, `formToList` in `public/js/engine.js`; `campaignBatch`, `campaignAgain` in `src/ctx-extra.js`; `deliverCampaigns`, `resendBatch` in `src/worker.js`; the screens are in `public/js/extra.js` |
+| Refer friends (the link, the count, the Skool unlock) | `src/refer.js`, `public/js/refer.js`; the counter itself is the separate project elevate-referrals |
 | Forms list and the form builder | `public/js/formbuilder.js`; answers in questions, math, logic and endings in `public/js/formtalk.js`, and their rules in the form-logic part of `public/js/forms.js` |
 | Sending people to different pages after a form, by their answers | `fbGoBody` in `public/js/formbuilder.js` (the screen), `formGoesTo` and `formGoesNote` in `src/ctx-extra.js` (the rule), `onDone` in `public/js/form-page.js` (the wait) |
 | Import from another CRM (spreadsheets and migration files) | `public/js/import.js` |
@@ -1570,6 +1571,18 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - **A document goes out with the link of whoever is in the To box** (`guestByMail`). `docWho` picks who it starts with; `p.docsTo` remembers the last choice. Such an email is marked `py`, so it never shows on the page.
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
+
+## 3.42.0: refer friends
+
+The counting is a separate project (`elevate-referrals`, on elevatecrm.co/r/). This copy's side is `src/refer.js` and the screen is `public/js/refer.js`.
+
+- **What may be sent**: a random install ID, this copy's address (and its workers.dev name), the version, whether the install is new, a typed code, and the Skool email once the owner types it. Nothing else, ever. The sign-up page and elevatecrm.co/privacy say exactly this, so change them together.
+- **New means new**: `REFER.born` writes `kind: 'new'` at the first sign-up only. A copy that had an account before this version is `old`; it gets a link and never counts.
+- `/api/refer/proof` is how the counter checks an address. It answers a random word with a fingerprint and never shows the ID.
+- **Sign-up never waits on it**: `settle` in login.js gives it 4 seconds, and `REFER.tick` (every-minute job) tries again later. `REFER_URL` set to `off` switches it all off; the tests point it at a stand-in.
+- The number and the words come from the counter (`words`). `RF_WORDS` is only what shows before it has answered.
+- `wdev` in `meta` is the workers.dev name, noted when the login page first opens there, because a custom domain hides it.
+- Only the owner of the first business in the copy sees it (`boss` on the server, `rfMine` on the screen).
 
 ## 3.41.0: conversational forms
 
