@@ -86,6 +86,13 @@ try {
     const stg = (await req('GET', '/api/status')).json.git || {};
     ok(job === spare && copy.ci && copy.repo === 'some-studio/my-elevate' && copy.auto === false && copy.flow === job && !/ghs_|x-access-token/.test(JSON.stringify(copy)) && folder.repo === '' && src.repo === '' && stg.ci === false && stg.copy === false && stg.on === false,
       'Status can tell a one-click copy from a folder install, and keeps no sign-in token from the build'); }
+  { // which version everyone outside the test group gets: the last of a day, three days old, never one on the skip list, never backwards
+    const { pick } = await import('./steady.mjs'), now = Date.parse('2027-01-10T12:00:00Z'), l = [['1.3.0', '2027-01-09T15:00:00Z'], ['1.2.1', '2027-01-06T20:00:00Z'], ['1.2.0', '2027-01-06T15:00:00Z'], ['1.1.0', '2027-01-04T15:00:00Z']].map(([v, at]) => ({ v, at, sha: v })), g = o => (pick(l, { now, ...o }) || {}).v;
+    ok(g({}) === '1.2.1' && g({ skip: ['1.2.1'] }) === '1.1.0' && g({ have: '1.2.1' }) === undefined && g({ want: '1.3.0', have: '1.2.1' }) === '1.3.0' && g({ want: '1.1.0', have: '1.2.1' }) === undefined, 'new versions reach everyone three days after the test group, and never go backwards'); }
+  { // what is kept about something that broke: the place in the code, and nothing a person typed
+    const add = async text => (await req('POST', '/api/problem', { text })).json, a = await add('TypeError: bad "Dana Whitlock" dana@checkstudio.net 5550100142 | commit core.js:10'), s = (await req('GET', '/api/status')).json, mine = (s.problems || []).find(p => p.id === a.id) || {};
+    const out = await fetch(B + '/api/problem/send', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CRM': '1' }, body: '{}' });
+    ok(a.id && /core\.js:10/.test(mine.text) && !/Dana|checkstudio|5550100142/.test(JSON.stringify(s.problems)) && out.status === 401, 'a note of an error holds no client details, and sending one needs a login'); await req('POST', '/api/problem/clear', {}); }
   { // an imported lead stays quiet until they apply themselves, and then it is the same lead, not a second one
     const now = async () => (await req('GET', '/api/state')).json, put = async (list, fn) => { const s = await now(), b = s.docs[list].v.find(fn.find); await req('POST', '/api/sync', { vers: Object.fromEntries(Object.entries(s.docs).map(([k, d]) => [k, d.ver])), docs: {}, patch: { [list]: { put: [{ b, v: fn.to(b) }], del: [] } } }); };
     let s = await now(); const c = s.docs.contacts.v.find(x => x.email === 'jo@checkstudio.net'), p0 = s.docs.projects.v.find(x => x.contactId === c.id), count = s.docs.projects.v.length, old = new Date(Date.now() - 300 * 864e5).toISOString();

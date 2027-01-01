@@ -31,7 +31,9 @@ export function withAi(text) {
   } catch (e) { return ''; }
 }
 export function buildInfo(dir, env = {}) {
-  const out = { ci: !!env.WORKERS_CI, repo: '', branch: 'main', auto: fs.existsSync(path.join(dir, '.github/workflows/update-elevate.yml')), flow: '' };
+  const out = { ci: !!env.WORKERS_CI, repo: '', branch: 'main', auto: fs.existsSync(path.join(dir, '.github/workflows/update-elevate.yml')), early: fs.existsSync(path.join(dir, 'early-updates.txt')), flow: '' };
+  // The project's name on Cloudflare, so Status can open the page that lists its earlier versions.
+  try { const f = ['wrangler.json', 'wrangler.jsonc'].find(x => fs.existsSync(path.join(dir, x))), n = String(readJsonc(fs.readFileSync(path.join(dir, f), 'utf8')).name || ''); out.name = /^[a-z0-9][a-z0-9_-]{0,62}$/i.test(n) ? n : ''; } catch (e) { out.name = ''; }
   try { out.flow = fs.readFileSync(path.join(dir, 'scripts/update-elevate.yml'), 'utf8'); } catch (e) { /* no spare copy: Status shows the steps without the button */ }
   if (!out.ci) return out;
   try {
