@@ -1173,6 +1173,9 @@ function listSigned(body) {
   let n = lines.length; while (n && (!lines[n - 1].trim() || same(lines[n - 1]))) n--;
   return (n ? lines.slice(0, n).join('\n') : text) + '\n\n' + sig;
 }
+// Who an email to a client is from, as their inbox shows it: the name the studio chose, or else the business name.
+const mailName = v => String(v || '').replace(/[<>"\\,;:@\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+const mailFrom = () => ({ name: S.settings.studio.name, email: S.settings.studio.email, from: mailName(S.settings.email.fromName) });
 function sendEmail(p, m, opt = {}) {
   const c = contactOf(p), mode = S.settings.email.mode, gmail = mode === 'gmail', sig = String(S.settings.email.signature || '').trim();
   if (sig && !opt.noSig && !String(m.body).includes(sig)) m = Object.assign({}, m, { body: String(m.body).replace(/\s+$/, '') + '\n\n' + sig });   // the studio's signature, once
