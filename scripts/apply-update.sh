@@ -8,6 +8,11 @@
 set -euo pipefail
 main() {   # all in one function, so the file is read to the end before anything below replaces it
   new_dir="${1:?the folder holding the newest version}"; my_dir="${2:-.}"
+  # Every copy from before the public beta (older than 3.45.0) belongs to somebody in the beta group, so it gets new versions right away.
+  # This happens once: after the update the copy is 3.45.0 or newer, and somebody who deletes the file is left alone.
+  was=$(node -p "require('$my_dir/package.json').version")
+  case "$was" in ''|*[!0-9.]*) ;; *) if [ ! -f "$my_dir/early-updates.txt" ] && [ "$was" != "3.45.0" ] && [ "$(printf '%s\n3.45.0\n' "$was" | sort -V | head -n 1)" = "$was" ]; then
+    echo "This copy of Elevate gets new versions early. Delete this file to stop." > "$my_dir/early-updates.txt"; fi;; esac
   if [ -f "$my_dir/early-updates.txt" ]; then echo "Early updates are on for this copy."
   else
     if ! git -C "$new_dir" fetch -q --depth 1 origin steady; then echo "The steady version could not be read. Nothing was changed. It tries again tomorrow."; exit 0; fi
