@@ -92,6 +92,15 @@ const addDays = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return 
 const addMonths = (s, n) => { const d = pd(s), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
 const dayDiff = (a, b) => Math.round((pd(a) - pd(b)) / 864e5);
 const fmtD = (s, opt) => s ? pd(s).toLocaleDateString('en-US', opt || { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+/* An event can run over several days: eventDate is the first and eventEnd (only then) the last. Everything that asks "is this day taken" goes through these.
+   A last day before the first, or more than a month on, is a leftover from a date that moved and is not used. */
+const EV_MAX = 31;
+const lastDay = p => (p && p.eventDate && p.eventEnd > p.eventDate && dayDiff(p.eventEnd, p.eventDate) < EV_MAX ? p.eventEnd : (p && p.eventDate) || '');
+const evDays = p => (p && p.eventDate ? Array.from({ length: dayDiff(lastDay(p), p.eventDate) + 1 }, (x, i) => addDays(p.eventDate, i)) : []);
+const evOn = (p, d) => !!(p && p.eventDate && d) && d >= p.eventDate && d <= lastDay(p);
+const evMeet = (a, b) => !!(a && b && a.eventDate && b.eventDate) && a.eventDate <= lastDay(b) && b.eventDate <= lastDay(a);
+const evShort = p => { const a = p.eventDate, z = lastDay(p); return z === a ? fmtD(a) : a.slice(0, 7) === z.slice(0, 7) ? `${fmtD(a, { month: 'short', day: 'numeric' })}-${Number(z.slice(8))}, ${a.slice(0, 4)}` : a.slice(0, 4) === z.slice(0, 4) ? `${fmtD(a, { month: 'short', day: 'numeric' })} to ${fmtD(z)}` : `${fmtD(a)} to ${fmtD(z)}`; };
+const evLong = p => { const a = p.eventDate, z = lastDay(p); return z === a ? fmtLong(a) : `${a.slice(0, 4) === z.slice(0, 4) ? fmtD(a, { weekday: 'long', month: 'long', day: 'numeric' }) : fmtLong(a)} to ${fmtLong(z)}`; };
 const fmtLong = s => s ? pd(s).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'date to be set';
 const fmtDT = iso => iso ? new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
 const fmtT = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });

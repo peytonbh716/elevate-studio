@@ -18,7 +18,7 @@ const epKind = p => (epOther() ? 'other' : ['photo', 'video', 'both'].includes(p
 const epSteps = p => ((p.edit || {}).steps ? p.edit.steps : epKit(epKind(p)).map(s => Object.assign({ state: 'todo' }, s)));
 // The first change to a job copies its steps onto it.
 function epOwn(p) { p.edit = p.edit || {}; if (!p.edit.steps) p.edit.steps = clone(epSteps(p)); return p.edit; }
-const epDay = p => p.eventDate || dayOf(p.bookedAt || p.created), epDoneAll = p => (p.deliverables || []).length > 0 && p.deliverables.every(d => d.done);
+const epDay = p => lastDay(p) || dayOf(p.bookedAt || p.created), epDoneAll = p => (p.deliverables || []).length > 0 && p.deliverables.every(d => d.done);
 /* Which jobs are on the planner: booked, not finished, and not long past. A job from years ago (an import) only shows when it was put here by hand. */
 function epJobs() {
   const td = today(), c = epCfg(), old = addDays(td, -Math.round(c.hard * 7) - 60), far = addDays(td, 400);
