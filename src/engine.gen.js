@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.57.0";
+export const VERSION = "3.58.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -1755,7 +1755,31 @@ function listFormIn(form, answers, web, resume) {
   // One event for each person and rule, however often they send it: the id is the person's own.
   const key = 'l.' + form.id + '.' + (s ? s.id : uid('x')), who = { name: d.name || '', email, phone: d.phone || '', web: web || {} };
   (form.metaRules || []).slice(0, 10).forEach(r1 => { const name = metaName(r1.event); if (name && formRuleHit(r1, form, answers)) emit('action.meta', null, { name, custom: true, id: key + '.' + r1.id, who }); });
+  listFit(form, answers);
   return s;
+}
+/* Some of the people on a list-only form can also get a card in a pipeline: form.fits = [{ id, pipe, stage, any, when }], first match wins. Nobody asked to be
+   contacted, so nothing that welcomes a new lead starts: no first reply, no alert, no Lead event for Meta, not counted as an inquiry (p.notLead). Workflows set to
+   start when somebody enters that stage do run. A client gets no second card, and a card somebody already moved by hand stays where it is. */
+const fitPipe = r => r && (S.settings.pipelines || []).find(x => x.id === r.pipe);
+const fitRule = (form, answers) => (form.fits || []).slice(0, 5).find(r => fitPipe(r) && formRuleHit(r, form, answers)) || null;
+function listFit(form, answers) {
+  const r = fitRule(form, answers), d = formLeadData(form, answers), email = listMail(form, answers); if (!r || !email) return null; d.email = email;
+  const ids = new Set(contactsByEmail(email).map(c => c.id)), mine = S.projects.filter(x => ids.has(x.contactId)), why = `Fits what you look for: "${form.name}"`;
+  let p = mine.filter(x => x.pipe === r.pipe && x.status === 'active').sort(newestFirst)[0]; const client = !p && mine.find(x => x.status === 'active' && x.bookedAt); if (client) { log(client, 'form', `Sent "${form.name}"`); return null; }
+  if (p) {
+    const old = S.formSends.find(s => s.projectId === p.id && s.formId === form.id && s.list); fillLead(p, d); formExtras(p, form, answers, d); if (old) { old.answers = answers; old.submittedAt = nowISO(); } else log(p, 'form', why);
+    const t = {}; pipeStart(t, r.pipe); if (r.stage && p.stage !== r.stage && p.stage === t.stage) setStage(p, r.stage, { auto: true, step: true }); if (old) return p;
+  } else {
+    p = createLead(Object.assign({ source: form.name }, d), { via: form.name, pipe: r.pipe, stage: r.stage || '', silent: true }); p.notLead = true; p.firstResponseAt = p.created; log(p, 'form', why); formExtras(p, form, answers, d); trigger('stage_entered', p, { stageId: p.stage, from: '' });
+  }
+  S.formSends.push({ id: uid('fs'), formId: form.id, projectId: p.id, status: 'submitted', sentAt: nowISO(), submittedAt: nowISO(), answers, list: true }); return p;
+}
+/* People already on the list who fit, from the answers kept with them (s.said), and have no card there yet. Returns [{ s, answers }]. */
+function listFitted(form) {
+  if (!formListOnly(form) || !(form.fits || []).length) return []; const fl = k => (form.fields.find(x => x.map === k) || {}).id, mail = fl('contact.email') || (form.fields.find(x => x.type === 'email') || {}).id, name = fl('contact.name'), src = 'Form: ' + form.name;
+  return (S.subscribers || []).filter(s => s.status !== 'off' && !s.part && (s.said || []).length && s.source === src).map(s => { const answers = {}; form.fields.forEach(x => { const row = s.said.find(y => y[0] === String(x.label || '').slice(0, 120)); if (row) answers[x.id] = row[1]; }); if (mail) answers[mail] = s.email; if (name) answers[name] = s.name || ''; return { s, answers }; })
+    .filter(y => { const r = fitRule(form, y.answers); if (!r) return false; const ids = new Set(contactsByEmail(y.s.email).map(c => c.id)); return !S.projects.some(x => ids.has(x.contactId) && x.status === 'active' && (x.bookedAt || (x.pipe === r.pipe && S.formSends.some(f => f.projectId === x.id && f.formId === form.id && f.list)))); });
 }
 /* ---------- leads that are not real ---------- */
 const FAKE_MAIL = ['test.com', 'asdf.com', 'none.com', 'noemail.com', 'fake.com', 'mailinator.com', 'guerrillamail.com', '10minutemail.com', 'tempmail.com', 'temp-mail.org', 'yopmail.com', 'trashmail.com', 'sharklasers.com', 'getnada.com', 'throwawaymail.com', 'maildrop.cc', 'dispostable.com'];

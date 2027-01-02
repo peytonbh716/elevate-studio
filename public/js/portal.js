@@ -644,6 +644,9 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.58.0', [
+    ['Your best sign-ups in your pipeline', 'A form that adds people to your email list can now also put some of them in a pipeline. You choose which answers count and which stage they land in. Everyone else just stays on your list. Open your form, then More, then Where the leads go.']
+  ]],
   ['3.57.0', [
     ['Move your website and keep your old links', 'Coming from Squarespace, Showit, Wix or WordPress? Elevate reads the addresses your old website has and helps you send each one to the right new page, so links from Google keep working. Open Website, Settings, Old links.'],
     ['Choose a page\'s address', 'A page can keep the exact address it had, like /blog/ava-and-ryan. Open a page\'s settings in the builder. Change it later and the old address leads to the new one.'],

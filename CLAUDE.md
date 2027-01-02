@@ -1572,6 +1572,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.58.0: some people from a list-only form in a pipeline
+
+- `form.fits = [{ id, pipe, stage, any, when }]` on a list-only form. `listFit` (engine.js) runs at the end of `listFormIn`, so only when the whole form is in. First match wins. It makes a quiet card (`silent`, `notLead`): **no first reply, alert, `lead.created` or Lead event for Meta**. `stage_entered` workflows do run.
+- Somebody with a card in that pipeline gets no second one, and it moves only if it still sits in the first stage. An active client (`bookedAt`) gets a line in their history and no card.
+- Its `formSends` record has `list: true`, and the response count leaves it out because `form.listN` already has it.
+- `listFitted` finds people who signed up earlier and fit, from `subscriber.said` matched by question wording. The builder's "Add N people already on your list" uses it.
+
 ## 3.57.0: page addresses, old links, sitemap
 
 - **The rules are in core.js between `site-paths:start` and `:end`**, and `build.mjs` also exports them for `src/site.js`. `SITE_TAKEN` lists the addresses Elevate answers itself: **add a new public route there**, or a member's page or redirect could cover it.
