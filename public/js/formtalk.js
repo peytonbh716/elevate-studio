@@ -91,6 +91,7 @@ function ftVals(fl, p, t) {
 function ftOpts(fl, was, now) {
   was = was || []; now = now || [];
   ['vals', 'prices'].forEach(k => { if (!Array.isArray(fl[k])) return; if (was.length !== now.length) { const old = fl[k]; fl[k] = now.map(o => { const i = was.indexOf(o); return i >= 0 && old[i] != null ? old[i] : k === 'vals' ? ftGuess(o) : ''; }); } });
+  Object.keys(fl.curs || {}).forEach(c => { const old = fl.curs[c] || [], from = curNow(); fl.curs[c] = now.map((o, i) => { const j = was.length === now.length ? i : was.indexOf(o); return j >= 0 && old[j] != null && (was[j] === o || old[j] !== curWords(was[j], from, c)) ? old[j] : curWords(o, from, c); }); });   // words nobody changed follow the choice
   if (was.length !== now.length) return; const ch = now.map((o, i) => i).filter(i => was[i] !== now[i]); if (ch.length !== 1) return; const a = was[ch[0]], b = now[ch[0]];
   ['branches', 'rules', 'metaRules'].forEach(k => (FB[k] || []).forEach(r => (r.when || []).forEach(c => { if (c && c.f === fl.id && c.v === a) c.v = b; }))); (fl.logic || []).forEach(r => { if (r && r.is === a) r.is = b; });
 }
@@ -221,5 +222,5 @@ function ftProblems() {
 }
 function ftClean(f) {
   f.ends = (f.ends || []).map(e => { const x = Object.assign({}, e, { url: e.go === 'url' ? cfUrl(e.url) : '', tag: String(e.tag || '').trim() }); if (x.go !== 'cal') delete x.cal; else x.cal = { with: (x.cal || {}).with === 'calendly' ? 'calendly' : 'elevate', typeId: (x.cal || {}).typeId || '', url: String((x.cal || {}).url || '').trim(), show: (x.cal || {}).show || '' }; return x; });
-  if (!f.ends.length) delete f.ends; if (!(f.branches || []).length) delete f.branches; f.fields.forEach(fl => { if (!fl.num) { delete fl.num; delete fl.vals; } });
+  if (!f.ends.length) delete f.ends; if (!(f.branches || []).length) delete f.branches; f.fields.forEach(fl => { if (!fl.num) { delete fl.num; delete fl.vals; } if (!fl.money || !CF_CHOICE.includes(fl.type)) { delete fl.money; delete fl.curs; } });
 }

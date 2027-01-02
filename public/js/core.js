@@ -78,6 +78,19 @@ const LANDS = 'AD AE AF AG AI AL AM AO AR AT AU AW AX AZ BA BB BD BE BF BG BH BI
 const LAND_EU = 'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' '), LAND_EURO = LAND_EU.filter(c => !['CZ', 'DK', 'HU', 'PL', 'RO', 'SE'].includes(c));
 const LAND_X = { EUR: LAND_EURO, XOF: 'BF BJ CI GW ML NE SN TG'.split(' '), XAF: 'CF CG CM GA GQ TD'.split(' '), XCD: 'AG AI DM GD KN LC MS VC'.split(' '), XPF: ['NC', 'PF', 'WF'] };
 function landHome() { const c = curNow(), one = c.slice(0, 2); return LAND_X[c] || (LANDS.includes(one) ? [one] : ['US']); }   // a currency code starts with its country's code
+// The currency people use in a country, or '' when it is not known here. Most currency codes start with the country's own.
+const LAND_MORE = { EUR: 'AD MC SM VA ME XK'.split(' '), GBP: ['GG', 'IM', 'JE'], CHF: ['LI'], USD: 'AS EC FM GU MH MP PR PW SV TC TL UM VG VI'.split(' '), DKK: ['FO', 'GL'], AUD: ['CC', 'CX', 'KI', 'NF', 'NR', 'TV'], NZD: ['CK', 'NU', 'PN', 'TK'] };
+const curOfLand = land => { const l = String(land || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(l)) return ''; for (const m of [LAND_X, LAND_MORE]) { const hit = Object.keys(m).find(c => m[c].includes(l)); if (hit) return hit; } return CUR_ALL.find(c => c.slice(0, 2) === l) || ''; };
+/* A choice like "$2k-$5k" in another currency, as a start the owner checks and changes ("Show prices in each visitor's own currency" on a form).
+   CUR_RATE is roughly what one US dollar was worth in January 2027. It only fills in these words. Never use it to charge, add up or convert real money. */
+const CUR_RATE = { USD: 1, CAD: 1.4, GBP: 0.75, AUD: 1.5, EUR: 0.88, NZD: 1.72, CHF: 0.8, SEK: 9.5, NOK: 10, DKK: 6.5, ZAR: 17.5, INR: 88, MXN: 18.5, SGD: 1.3, HKD: 7.8, AED: 3.67, JPY: 150, BRL: 5.4, PHP: 58, PLN: 3.7 };
+const curSign = c => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(0).replace(/[\d.,\s]+/g, '') || '$'; } catch (e) { return '$'; } };
+// A round number close to n: 6.9 is 7, 13.8 is 14, 34 is 35, 6,870 is 7,000.
+const curRound = n => { if (!(n > 0)) return 0; const p = Math.pow(10, Math.floor(Math.log10(n))), m = n / p, step = m < 2 ? (n >= 10 ? 0.1 : 0.5) : n >= 10 ? 0.5 : 1; return Number((Math.round(m / step) * step * p).toFixed(2)); };
+function curWords(text, from, to) {
+  const k = CUR_RATE[to] / CUR_RATE[from]; if (!k || from === to) return String(text || ''); const a = curSign(from), b = curSign(to), esc1 = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return String(text || '').replace(new RegExp(`(${esc1}\\s?)?(\\d[\\d,]*(?:\\.\\d+)?)(\\s?[kKmM]\\b)?`, 'g'), (all, sign, num, unit) => { const n = curRound(Number(num.replace(/,/g, '')) * k); return (sign ? b + (b.length > 1 && !/\s$/.test(sign) ? ' ' : '') : '') + n.toLocaleString('en-US') + (unit || ''); }).replace(new RegExp('\\b' + from + '\\b', 'g'), to);
+}
 function shipTo() { const v = ((S.settings || {}).store || {}).ship; if (v === 'all') return LANDS; const l = Array.isArray(v) ? v.filter(c => LANDS.includes(c)) : []; return l.length ? l : landHome(); }
 const r2 = n => (curWhole() ? Math.round(Number(n) || 0) : r2n(n));
 const pad = n => String(n).padStart(2, '0');

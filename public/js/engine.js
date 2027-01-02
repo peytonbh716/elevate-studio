@@ -1138,10 +1138,25 @@ function formAnswerRows(form, answers, all) {
   return ((form || {}).fields || []).filter(fl => !ANSWER_SKIP.includes(fl.type) && !fl.listAgree && (all || !['contact.name', 'contact.email', 'contact.phone'].includes(fl.map))).map(fl => [plain(cfSaid(fl.label, form, a), 300).replace(/\s+/g, ' ') || 'Answer', plain(a[fl.id], 2000)]).filter(x => x[1]).slice(0, 60);
 }
 // Somebody sent a list-only form: onto the list, what else they said kept with them, a note for the studio, and the form's own events for Meta.
-function listFormIn(form, answers, web) {
-  const d = formLeadData(form, answers), email = d.email || answers[((form.fields || []).find(x => x.type === 'email') || {}).id] || '', r = formToList(form, answers), s = r && r.sub, said = formAnswerRows(form, answers);
-  form.listN = (Number(form.listN) || 0) + 1; if (s && said.length) s.said = said.slice(0, 20).map(x => [x[0].slice(0, 120), x[1].slice(0, 500)]);
-  emit('list.joined', null, { fid: form.id, form: form.name, name: d.name || '', email, again: !!(r && !r.joined), said });
+const listMail = (form, a) => String(formLeadData(form, a).email || a[((form.fields || []).find(x => x.type === 'email') || {}).id] || '').trim();
+const listSaid = (s, said) => { if (s && said.length) s.said = said.slice(0, 20).map(x => [x[0].slice(0, 120), x[1].slice(0, 500)]); };
+/* Saved in two goes (form.early): people are added the moment they press Next after their email, so they get their emails even if they stop there. What they
+   answer after that is kept with them. s.part = { f: the form, k: the key their page holds, at, made: this form is what added them } until the form is sent.
+   No Meta event goes out before the whole form is in: the rules may read answers that come later. */
+const listOpen = (form, key) => (key && (S.subscribers || []).find(s => s.part && s.part.f === form.id && s.part.k === key && Date.now() - s.part.at < 864e5)) || null;
+// They went back and corrected their email: the address typed by mistake comes off again, if this form is what added it.
+function listSwap(form, answers, open) { const mail = listMail(form, answers).toLowerCase(); if (!open || !mail || open.email === mail) return open; if (open.part.made) S.subscribers = S.subscribers.filter(s => s !== open); else delete open.part; return null; }
+function listFormPart(form, answers, key) {
+  const said = formAnswerRows(form, answers), had = listOpen(form, key); if (key && !had) return ''; let s = listSwap(form, answers, had); if (s) { listSaid(s, said); return s.part.k; }
+  const r = formToList(form, answers); s = r && r.sub; if (!s) return '';   // no email yet, or they have to tick a box first
+  s.part = { f: form.id, k: mkToken(), at: Date.now(), made: !!r.joined }; if (!had) { form.listN = (Number(form.listN) || 0) + 1; emit('list.joined', null, { fid: form.id, form: form.name, name: formLeadData(form, answers).name || '', email: s.email, again: !r.joined, said }); }
+  listSaid(s, said); return s.part.k;
+}
+function listFormIn(form, answers, web, resume) {
+  const had = listOpen(form, resume), open = listSwap(form, answers, had);
+  const d = formLeadData(form, answers), email = listMail(form, answers), r = open ? { sub: open, joined: false } : formToList(form, answers), s = r && r.sub, said = formAnswerRows(form, answers);
+  if (!had) form.listN = (Number(form.listN) || 0) + 1; listSaid(s, said); if (s) delete s.part;
+  if (!had || said.length) emit('list.joined', null, { fid: form.id, form: form.name, name: d.name || '', email, again: !!(r && !r.joined), rest: !!had, said });
   // One event for each person and rule, however often they send it: the id is the person's own.
   const key = 'l.' + form.id + '.' + (s ? s.id : uid('x')), who = { name: d.name || '', email, phone: d.phone || '', web: web || {} };
   (form.metaRules || []).slice(0, 10).forEach(r1 => { const name = metaName(r1.event); if (name && formRuleHit(r1, form, answers)) emit('action.meta', null, { name, custom: true, id: key + '.' + r1.id, who }); });
