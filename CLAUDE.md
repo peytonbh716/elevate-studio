@@ -1572,6 +1572,17 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.55.0: what happens to an email to the list
+- `src/listmail.js` holds it all on the server: `mountResendIn` (before bodies are parsed, because the signature is over the raw body) and `mountListMail`. `scripts/build.mjs` now collects `api.call('...')` from it too. A new server module that uses `api.call` must be added there, or the call fails as an unknown operation.
+- Tables (migration 29): `list_mail` one row per email sent (`tr` says what was counted: 1 opens, 2 clicks), `list_links` the addresses in it, `list_clicks`. All kept in the member's own database. Nothing is sent to us or anyone else.
+- `ready()` writes the rows and makes the HTML: `/m/o/<code>.gif` counts an open, `/m/c/<code>/<link>` counts a click and sends the person on. The address only ever comes from `list_links`, so the link cannot be pointed anywhere else. Clicks in the first 8 seconds and from known scanners do not count. The plain text part keeps the real links.
+- Rates are worked out over emails where that thing was counted (`no`, `nc`), so switching tracking off shows a dash, never 0%.
+- Bounces need a webhook in the member's Resend account. It is made only when the owner presses Turn on, never by itself. A permanent bounce or a spam complaint sets the person to `off` with `offWhy`.
+- Segments: `segTester` in engine.js, used by the screen and the server. `eng` comes from `engage()`. A rule that needs it and does not have it matches nobody. `c.seg` is `all`, `tag:X`, `seg:<id>` or `pick`.
+- Two subject lines: `c.ab` {subject, pct, hours, by, n, until, win}. `campaignNeeds()` tells the server which ones are due for a winner.
+- A subscriber can be `on`, `off` or `wait` (asked to confirm). `s.no` lists topics they left: an import, a form or a workflow never puts those back.
+- Screens are in `public/js/listreports.js` (names start with `rp` and `sg`), loaded after extra.js.
+
 ## 3.54.0: the email list
 
 - The People tab is `elTab()` in `extra.js`. One filter (`V.ls`), one `elRows()`: counts, the download and every bulk action go by it. Typing redraws only the rows (`elRedraw`), so the box keeps its cursor.
