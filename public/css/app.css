@@ -2203,3 +2203,6 @@ details.card.et-sec,#content details.card.et-sec{padding:0;margin-bottom:6px;bor
 @media (min-width:701px) and (max-width:1080px){.top-b#refer-btn{padding:0;width:44px}}
 @media (max-width:380px){.topbar #refer-btn{display:none}}
 .ship-l{display:flex;flex-wrap:wrap;gap:6px} .ship-c{display:inline-flex;align-items:center;gap:2px;padding:0 12px;min-height:34px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:14px} .ship-c button{border:0;background:none;color:inherit;font-size:18px;line-height:1;width:32px;height:32px;margin-right:-10px;cursor:pointer;opacity:.65} .ship-c button:hover{opacity:1}
+
+/* a locked film sold on the studio's own link: the box for it shows only when that is picked */
+.gal-film-own{display:none;margin-top:4px}.gal-film:has(option[value=link]:checked) .gal-film-own{display:block}
