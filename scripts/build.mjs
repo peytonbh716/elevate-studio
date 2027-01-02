@@ -28,7 +28,7 @@ function collect(src, file) {
   }
   return found;
 }
-const exprs = [...collect(read('src/worker.js'), 'src/worker.js')].sort();
+const exprs = [...new Set(['src/worker.js', 'src/listmail.js'].flatMap(f => [...collect(read(f), f)]))].sort();
 // The rules for which question comes next and what a form works out are written once, in forms.js, and the server gets the same ones.
 const LOGIC = /\/\* form-logic:start[\s\S]*?\/\* form-logic:end \*\//.exec(read('public/js/forms.js'))[0];
 const body = SOURCES.map(f => `/* ===== ${f} ===== */\n${f === 'src/ctx-extra.js' ? LOGIC + '\n' : ''}${read(f)}`).join('\n');

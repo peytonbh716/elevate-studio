@@ -1084,15 +1084,34 @@ function formAfter(p, form, answers, key) {
 /* ---------- the email list ----------
    One way in for everybody: the sign-up form, a form, a workflow step, or added by hand. Someone who unsubscribed stays off
    unless they ask to be on it again themselves (o.agreed: they ticked the box or used the sign-up form). */
-// Who a campaign goes to: everybody, a tag, or people picked by hand (c.pick), less anyone with the tag in c.not.
-const segHit = (c, s) => (c.seg === 'all' || (c.seg === 'pick' ? (c.pick || []).includes(s.id) : (s.tags || []).includes(String(c.seg || '').slice(4)))) && !(c.not && (s.tags || []).includes(c.not));
+/* Segments: a group worked out from rules, always up to date. { id, name, any, rules: [{ k, v }] }, saved in settings.list.segs; a few come ready-made.
+   `eng` is what people did with past emails, from the server (engage in src/listmail.js): by[sid] = [sent, opened, clicked, last open, last click] and
+   camp[cid][sid] = -1 sent with opens not counted, 0 not opened, 1 opened, 2 clicked. A rule that needs it and does not have it matches nobody, so nothing goes to the wrong people. */
+const SEG_READY = [{ id: 'hot', name: 'Most engaged', rules: [{ k: 'open', v: 90 }, { k: 'click', v: 90 }] }, { id: 'open90', name: 'Opened in the last 90 days', rules: [{ k: 'open', v: 90 }] }, { id: 'click90', name: 'Clicked in the last 90 days', rules: [{ k: 'click', v: 90 }] }, { id: 'cold', name: 'No opens in 90 days', rules: [{ k: 'noopen', v: 90 }] }, { id: 'new30', name: 'Joined in the last 30 days', rules: [{ k: 'joined', v: 30 }] }];
+const SEG_ENG = ['open', 'noopen', 'click', 'noclick', 'got', 'copen', 'cnoopen', 'cclick', 'cnoclick'], SEG_CAMP = ['got', 'copen', 'cnoopen', 'cclick', 'cnoclick'];
+const segAll = () => SEG_READY.concat((S.settings.list || {}).segs || []), segOf = id => segAll().find(g => g.id === id) || null;
+const segNeeds = g => (g && (g.rules || []).some(r => SEG_ENG.includes(r.k)) ? g.rules.filter(r => SEG_CAMP.includes(r.k)).map(r => String(r.v)) : null);
+function segTester(g, eng) {
+  const rules = (g && g.rules) || []; if (!rules.length) return () => false; if (segNeeds(g) && !eng) return () => false; const ago = n => new Date(Date.now() - (Number(n) || 0) * 864e5).toISOString(); let won = null;
+  const client = s => { if (!won) { const ids = new Set(S.projects.filter(p => p.bookedAt && p.status !== 'lost').map(p => p.contactId)); won = new Set(S.contacts.filter(c => ids.has(c.id)).map(c => String(c.email || '').toLowerCase())); } return won.has(s.email); };
+  const one = rules.map(r => { const v = r.v, t = ago(v), E = s => (eng && eng.by[s.id]) || [0, 0, 0, '', ''], C = s => ((eng && eng.camp[v]) || {})[s.id];
+    return { tag: s => (s.tags || []).includes(v), nottag: s => !(s.tags || []).includes(v), joined: s => (s.ts || '') >= t, joinedb: s => !!s.ts && s.ts < t, src: s => (s.source || 'Not known') === v, mail: s => (s.email + ' ' + (s.name || '')).toLowerCase().includes(String(v || '').toLowerCase()), client, notclient: s => !client(s),
+      open: s => E(s)[3] >= t && !!E(s)[3], noopen: s => E(s)[0] > 0 && (s.ts || '') < t && !(E(s)[3] && E(s)[3] >= t), click: s => !!E(s)[4] && E(s)[4] >= t, noclick: s => E(s)[0] > 0 && (s.ts || '') < t && !(E(s)[4] && E(s)[4] >= t),
+      got: s => C(s) != null, copen: s => C(s) >= 1, cnoopen: s => C(s) === 0, cclick: s => C(s) === 2, cnoclick: s => C(s) != null && C(s) >= 0 && C(s) < 2 }[r.k] || (() => false); });
+  return s => (g.any ? one.some(f => f(s)) : one.every(f => f(s)));
+}
+// A list in random order, so the two halves of a subject line test are alike.
+const mixed = l => { const a = l.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// Who a campaign goes to: everybody, a tag, a segment, or people picked by hand (c.pick), less anyone with the tag in c.not.
+function segTest(c, eng) { const seg = String(c.seg || ''), pick = seg === 'pick' ? new Set(c.pick || []) : null, g = seg.startsWith('seg:') ? segTester(segOf(seg.slice(4)), eng) : null, tag = seg.slice(4); return s => (seg === 'all' || (pick ? pick.has(s.id) : g ? g(s) : (s.tags || []).includes(tag))) && !(c.not && (s.tags || []).includes(c.not)); }
 const listSeqs = () => (S.campaigns || []).filter(c => c.kind === 'seq');
 function listJoin(o) {
   const email = String(o.email || '').trim().toLowerCase().slice(0, 200), name = String(o.name || '').trim().slice(0, 120); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
   const subs = S.subscribers = S.subscribers || [], tags = (o.tags || []).map(t => String(t || '').trim().slice(0, 40)).filter(Boolean); let s = subs.find(x => x.email === email), joined = false;
   if (!s) { if (subs.length >= 20000) return null; s = { id: uid('sb'), email, name, tags: [], status: 'on', source: String(o.source || '').slice(0, 60), ts: nowISO() }; subs.push(s); joined = true; }
-  else { if (name && !s.name) s.name = name; if (s.status !== 'on') { if (!o.agreed) return { sub: s, joined: false }; s.status = 'on'; s.ts = nowISO(); delete s.offAt; joined = true; } }
-  s.tags = s.tags || []; const fresh = tags.filter(t => !s.tags.includes(t)); s.tags.push(...fresh); seqStart(s, joined, fresh);
+  else { if (name && !s.name) s.name = name; if (s.status !== 'on') { if (!o.agreed) return { sub: s, joined: false }; s.status = 'on'; s.ts = nowISO(); delete s.offAt; delete s.offWhy; joined = true; } }
+  if (o.agreed && s.no) { s.no = s.no.filter(t => !tags.includes(t)); if (!s.no.length) delete s.no; }   // they asked for it themselves
+  s.tags = s.tags || []; const fresh = tags.filter(t => !s.tags.includes(t) && !(s.no || []).includes(t)); s.tags.push(...fresh); seqStart(s, joined, fresh);
   return { sub: s, joined };
 }
 // Starts every switched-on sequence that begins with joining, or with a tag the person was just given. Nobody gets the same one twice.

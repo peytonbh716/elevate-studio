@@ -12,6 +12,7 @@ import { brandFrom, siteFacts, sitePages, slimPage, textLines, cleanLines } from
 import { LIGHTROOM_SQL, LIGHTROOM_COLS } from './lightroom.js';
 import { mountGalleries, GALLERY_SQL, GALLERY_SQL2, GALLERY_SQL3, GALLERY_SQL4, GALLERY_SQL5, GALLERY_SQL6, smallStore, bothStores } from './gallery.js';
 import { BLOG_SQL } from './blog.js';
+import { mountListMail, mountResendIn, LIST_SQL } from './listmail.js';
 import { SOCIAL_SQL, dig, listIn } from './social.js';
 import { siteHtml, CSP as SITE_CSP, mountSite, SITE_SQL, SITE_SQL2, SITE_SQL3, SITE_SQL4 } from './site.js';
 import { smtpSend, imapNew } from './mail.js';
@@ -141,7 +142,9 @@ const MIGRATIONS = [
   // Added in 3.23.0: files of any size sent with a form. "obj" is where a file sits in the file storage ('' is the database); form_files are uploads on their way.
   { v: 27, sql: ["create table if not exists form_files(id text primary key, studio_id text not null, token text not null, field text not null, name text not null, size integer not null, k text not null, part integer not null, up_id text not null default '', parts text not null default '{}', ready integer not null default 0, project_id text not null default '', created_at text not null)", 'create index if not exists form_files_studio on form_files(studio_id, created_at)'], columns: [['files', 'obj', "text not null default ''"]] },
   // Added in 3.53.0: a locked film can be paid for on a page of the studio's own.
-  { v: 28, sql: ['select 1'], columns: [['gallery_items', 'buy', "text not null default ''"]] }
+  { v: 28, sql: ['select 1'], columns: [['gallery_items', 'buy', "text not null default ''"]] },
+  // Added in 3.55.0: what happened to each email to the list (src/listmail.js).
+  { v: 29, sql: LIST_SQL }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.
@@ -259,7 +262,7 @@ async function studioCfg(studioId, have) {
   const resendKey = s.resend_key || VARS.RESEND_API_KEY || '', gmail = !!(s.gmail_user && s.gmail_pass), outlook = !gmail && s.mail_via === 'outlook' && !!s.composio_key && !!s.outlook_acct, fromEmail = gmail ? s.gmail_user : outlook ? s.outlook_addr || '' : s.from_email || VARS.EMAIL_FROM || '';
   // Big sends to the email list go through Resend when it is set up, whatever the everyday email is connected to.
   const bulkFrom = s.from_email || VARS.EMAIL_FROM || '', bulk = resendKey && isEmail(bulkFrom) ? { resendKey, fromEmail: bulkFrom } : null;
-  return { sid: studioId, bulk, vapid: s.vapid || '', push: s.push_on === '1', composioKey: s.composio_key || '', composio: !!s.composio_key, composioWh: s.composio_wh || '', composioWhId: s.composio_whid || '', composioZoom: s.composio_zoom || '', zoomAttach: !!s.composio_zoom && s.zoom_use !== 'wf', metaPixel: s.meta_pixel || '', metaToken: s.meta_token || '', meta: !!(s.meta_pixel && s.meta_token), stripeKey: s.stripe_key || '', stripeWh: s.stripe_wh || '', resendKey, fromEmail, stripe: !!s.stripe_key, email: gmail || outlook || !!(resendKey && isEmail(fromEmail)), outlook, outlookAcct: s.outlook_acct || '', outlookAddr: s.outlook_addr || '', outlookState: s.outlook_state || '', gmail, gmailUser: s.gmail_user || '', gmailPass: s.gmail_pass || '', mailState: s.mail_state || '', mailNote: s.mail_note || '', mailAt: s.mail_at || '', test: s.test_pay === '1',   /* off unless the owner turns it on: a real client must never be offered a pretend payment */
+  return { sid: studioId, bulk, resendWh: s.resend_wh || '', vapid: s.vapid || '', push: s.push_on === '1', composioKey: s.composio_key || '', composio: !!s.composio_key, composioWh: s.composio_wh || '', composioWhId: s.composio_whid || '', composioZoom: s.composio_zoom || '', zoomAttach: !!s.composio_zoom && s.zoom_use !== 'wf', metaPixel: s.meta_pixel || '', metaToken: s.meta_token || '', meta: !!(s.meta_pixel && s.meta_token), stripeKey: s.stripe_key || '', stripeWh: s.stripe_wh || '', resendKey, fromEmail, stripe: !!s.stripe_key, email: gmail || outlook || !!(resendKey && isEmail(fromEmail)), outlook, outlookAcct: s.outlook_acct || '', outlookAddr: s.outlook_addr || '', outlookState: s.outlook_state || '', gmail, gmailUser: s.gmail_user || '', gmailPass: s.gmail_pass || '', mailState: s.mail_state || '', mailNote: s.mail_note || '', mailAt: s.mail_at || '', test: s.test_pay === '1',   /* off unless the owner turns it on: a real client must never be offered a pretend payment */
     paypalId: s.paypal_id || '', paypalSecret: s.paypal_secret || '', paypalSandbox: s.paypal_sandbox === '1', paypal: !!(s.paypal_id && s.paypal_secret),
     squareToken: s.square_token || '', squareLocation: s.square_location || '', squareSandbox: s.square_sandbox === '1', square: !!(s.square_token && s.square_location),
     icsIn: s.ics_in || '', feedToken: s.feed_token || '', icsAt: s.ics_at || '', icsNote: s.ics_note || '',
@@ -375,7 +378,7 @@ async function siteLook(sid, base, draft, which) {
    Only what a website shows is ever kept: never the CRM, a portal, a form, a gallery or anything with a cookie. */
 const edgeCache = () => (typeof caches !== 'undefined' && caches.default) || null, edgeKey = (host, path) => new Request(`https://${host}/__kept/${VERSION}${path}`), markKey = host => edgeKey(host, '/__mark');
 const edgeText = (t, extra) => new Response(t, { headers: Object.assign({ 'Cache-Control': 'public, max-age=2592000' }, extra) });
-const NOT_SITE = /^\/(api|app|login|crew|healthz|js|css|help|data|vendor|lightroom|doc-designs|gallery-designs|site-demo|embed\.js|sw\.js|connect|connected|join|authorize|oauth|\.well-known|mcp|g|p|f|q|d|a|v|book|blog|job|call|cal|share|s|subscribe|unsubscribe|icon[\w.-]*)(\/|$)/;
+const NOT_SITE = /^\/(api|app|login|crew|healthz|js|css|help|data|vendor|lightroom|doc-designs|gallery-designs|site-demo|embed\.js|sw\.js|connect|connected|join|authorize|oauth|\.well-known|mcp|g|p|f|q|d|a|v|book|blog|job|call|cal|share|s|subscribe|unsubscribe|confirm|m|icon[\w.-]*)(\/|$)/;
 async function edgeServe(request, ctx, path, handle) {
   const cache = edgeCache(), host = String(request.headers.get('host') || new URL(request.url).host).toLowerCase(), later = p => { const x = p.catch(e => console.error('edge', e.message)); if (ctx && ctx.waitUntil) ctx.waitUntil(x); return x; };
   if (!cache || request.method !== 'GET' || /^(localhost|127\.0\.0\.1)(:|$)|workers\.dev$/.test(host)) return handle(request, {});
@@ -471,7 +474,7 @@ async function sendOne(cfg, st, m) {
   const fromName = String(st.from || st.name).replace(/[<>"\r\n]/g, ''), subject = String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300);
   // Every email goes out twice in one message: as plain text, and as the designed version (bold, links, images) made from the same text.
   if (m.links) m = Object.assign({}, m, { body: `${m.body}\n\n${m.links}` });   // files that go as a download link instead
-  const files = m.att || [], text = emailPlain(m.body), html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>${m.pixel ? `<img src="${m.pixel}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}`;
+  const files = m.att || [], text = emailPlain(m.body), html = m.html || `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>${m.pixel ? `<img src="${m.pixel}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}`;
   if (cfg.outlook) return outlookSend(cfg, st, { to: m.to, subject, html });
   if (cfg.gmail) {
     try { await smtpSend(smtpHost(cfg), { fromName, to: m.to, subject, text, html, files }); return { status: 'sent', error: '' }; }
@@ -747,16 +750,19 @@ async function deliverTexts(api) {
 }
 /* ---------- campaigns: a few emails a minute, each claimed first so none goes twice ---------- */
 async function deliverCampaigns(api) {
-  const bulk = api.cfg.bulk; if (!api.cfg.email && !bulk) return; const list = api.call('campaignBatch(a)', { n: bulk ? 100 : 10, bulk: !!bulk }); if (!list.length) return;
-  const st = api.call('mailFrom()'), sid = api.studio.id, keys = JSON.stringify(list.map(m => m.key)), got = new Set((await q("insert into sent(studio_id, id, status) select $1, value, 'claimed' from json_each($2) where true on conflict do nothing returning id", [sid, keys])).map(r => r.id)), go = list.filter(m => got.has(m.key)); if (!go.length) return;
-  const mark = async (l, ok) => { if (!l.length) return; await q('update sent set status=$1 where studio_id=$2 and id in (select value from json_each($3))', [ok ? 'sent' : 'failed', sid, JSON.stringify(l.map(m => m.key))]); l.forEach(m => api.call('campaignMark(a)', { cid: m.cid, step: m.step, ok })); };
-  if (bulk) { const r = await resendBatch(bulk, st, go); if (r === 'later') { await q('delete from sent where studio_id=$1 and id in (select value from json_each($2))', [sid, JSON.stringify(go.map(m => m.key))]); api.call('campaignAgain(a)', { list: go.map(m => ({ cid: m.cid, sid: m.sid, step: m.step })) }); } else await mark(go, r === 'sent'); return; }
-  for (const m of go) { let ok = false; try { const r = await sendOne(api.cfg, st, m); ok = !!r && r.status === 'sent'; } catch (e) { console.error('campaign send', e.message); } await mark([m], ok); }
+  const bulk = api.cfg.bulk; if (!api.cfg.email && !bulk) return; const sid = api.studio.id, need = api.call('campaignNeeds()');
+  const eng = need.eng ? await listMail.engage(sid, need.eng) : null, ab = need.ab.length ? await listMail.abScore(sid, need.ab) : {};
+  const list = api.call('campaignBatch(a)', { n: bulk ? 100 : 10, bulk: !!bulk, eng, ab }); if (!list.length) return;
+  const st = api.call('mailFrom()'), keys = JSON.stringify(list.map(m => m.key)), got = new Set((await q("insert into sent(studio_id, id, status) select $1, value, 'claimed' from json_each($2) where true on conflict do nothing returning id", [sid, keys])).map(r => r.id)), go = list.filter(m => got.has(m.key)); if (!go.length) return;
+  const o = api.call('listTrack()'); await listMail.ready(sid, o.base, go, o);
+  const mark = async (l, ok, ids) => { if (!l.length) return; await q('update sent set status=$1 where studio_id=$2 and id in (select value from json_each($3))', [ok ? 'sent' : 'failed', sid, JSON.stringify(l.map(m => m.key))]); await listMail.done(sid, l, ok, ids); l.forEach(m => api.call('campaignMark(a)', { cid: m.cid, step: m.step, ok })); };
+  if (bulk) { const r = await resendBatch(bulk, st, go); if (r === 'later') { await listMail.drop(sid, go); await q('delete from sent where studio_id=$1 and id in (select value from json_each($2))', [sid, JSON.stringify(go.map(m => m.key))]); api.call('campaignAgain(a)', { list: go.map(m => ({ cid: m.cid, sid: m.sid, step: m.step })) }); } else await mark(go, r !== 'failed', r.ids); return; }
+  for (const m of go) { let ok = false, id = ''; try { const r = await sendOne(api.cfg, st, m); ok = !!r && r.status === 'sent'; id = (r && r.mid) || ''; } catch (e) { console.error('campaign send', e.message); } await mark([m], ok, id ? [id] : null); }
 }
 // Up to 100 list emails in one request to Resend. "later" means its limit was reached or it was unreachable, so nothing went out and they wait an hour.
 async function resendBatch(b, st, list) {
-  const name = String(st.from || st.name).replace(/[<>"\r\n]/g, ''), body = list.map(m => ({ from: `${name} <${b.fromEmail}>`, to: [m.to], subject: String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: emailPlain(m.body), html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222">${emailHtml(m.body)}</div>`, ...(isEmail(st.email) ? { reply_to: st.email } : {}), ...(m.unsub ? { headers: { 'List-Unsubscribe': `<${m.unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }));
-  try { const r = await fetch(RESEND_URL() + '/emails/batch', { method: 'POST', headers: { Authorization: 'Bearer ' + b.resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': sha(list.map(m => m.key).join('|')).slice(0, 64) }, signal: AbortSignal.timeout(20000), body: JSON.stringify(body) }); if (r.ok) return 'sent'; const j = await r.json().catch(() => ({})); console.error('resend batch', r.status, String(j.message || '').slice(0, 160)); return r.status === 429 || r.status >= 500 ? 'later' : 'failed'; }
+  const name = String(st.from || st.name).replace(/[<>"\r\n]/g, ''), body = list.map(m => ({ from: `${name} <${b.fromEmail}>`, to: [m.to], subject: String(m.subject).replace(/[\r\n]+/g, ' ').slice(0, 300), text: emailPlain(m.body), html: m.html, ...(isEmail(st.email) ? { reply_to: st.email } : {}), ...(m.unsub ? { headers: { 'List-Unsubscribe': `<${m.unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}) }));
+  try { const r = await fetch(RESEND_URL() + '/emails/batch', { method: 'POST', headers: { Authorization: 'Bearer ' + b.resendKey, 'Content-Type': 'application/json', 'Idempotency-Key': sha(list.map(m => m.key + m.mid).join('|')).slice(0, 64) }, signal: AbortSignal.timeout(20000), body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); if (r.ok) return { ids: (Array.isArray(j.data) ? j.data : []).map(x => x && x.id) }; console.error('resend batch', r.status, String(j.message || '').slice(0, 160)); return r.status === 429 || r.status >= 500 ? 'later' : 'failed'; }
   catch (e) { console.error('resend batch', e.message); return 'later'; }
 }
 
@@ -1098,6 +1104,7 @@ app.post('/api/in/composio/:studio', limit('cmpin', 240, 6e4), raw({ limit: 5e5 
     if (c && !c.had) await withStudio(sid, baseUrl(req), api => api.call('recordingReady(a)', { title: o.title, at: o.at, url: o.url, key: o.key || o.url, transcript: o.transcript, slot, projectId: o.projectId })); }
   res.json({ received: true, result: o });
 }));
+mountResendIn(app, { q, wrap, limit, raw, crypto, withStudio, studioCfg });
 app.use(json({ limit: 6e6 }));
 
 /* sessions */
@@ -1458,7 +1465,7 @@ app.post('/api/secrets', auth, owner, sameSite, wrap(async (req, res) => {
     if (!px && !tok) { await put('meta_pixel', ''); await put('meta_token', ''); }
     else { if (!/^\d{8,20}$/.test(px)) throw new HttpError(400, 'The pixel ID is the long number shown under your pixel\'s name in Meta Events Manager.'); if (tok.length < 40 || tok.length > 600 || /\s/.test(tok)) throw new HttpError(400, 'That access token does not look right. Copy it again from Meta.'); await put('meta_pixel', px); await put('meta_token', tok); }
   }
-  if (typeof b.resend_key === 'string') { const k = b.resend_key.trim(); if (k && k.length < 10) throw new HttpError(400, 'That email key looks too short.'); await put('resend_key', k); }
+  if (typeof b.resend_key === 'string') { const k = b.resend_key.trim(); if (k && k.length < 10) throw new HttpError(400, 'That email key looks too short.'); await put('resend_key', k); await put('resend_wh', ''); await put('resend_whid', ''); }
   if (typeof b.from_email === 'string') { const k = b.from_email.trim(); if (k && !isEmail(k)) throw new HttpError(400, 'Enter the address emails should come from.'); await put('from_email', k); }
   if (typeof b.gmail_user === 'string' && typeof b.gmail_pass === 'string') {
     const user = b.gmail_user.trim().toLowerCase(), pass = b.gmail_pass.replace(/\s+/g, '');
@@ -1553,7 +1560,7 @@ app.post('/api/brands', auth, owner, sameSite, limit('brand', 10, 36e5), wrap(as
    bizSweep runs at once and again from the every-minute job until nothing is left, because a big business takes more than one go.
    A new table with a studio_id, or one that hangs off such a table, has to be added to bizWipe. */
 const BIZ_TABLES = ['docs', 'secrets', 'api_keys', 'hooks', 'hook_log', 'paid_sessions', 'autopay', 'files', 'assets', 'pending_pay', 'backups', 'sent', 'push_subs', 'oauth_codes', 'oauth_tokens', 'invites', 'text_media', 'form_stats', 'form_files',
-  'galleries', 'gallery_items', 'gallery_lists', 'gallery_visitors', 'gallery_notes', 'gallery_carts', 'gallery_posts', 'site_domains', 'social_posts', 'notes', 'calls', 'call_text', 'team_spaces', 'team_files', 'team_links', 'lr_keys', 'memberships'];
+  'galleries', 'gallery_items', 'gallery_lists', 'gallery_visitors', 'gallery_notes', 'gallery_carts', 'gallery_posts', 'site_domains', 'social_posts', 'notes', 'calls', 'call_text', 'team_spaces', 'team_files', 'team_links', 'lr_keys', 'memberships', 'list_mail', 'list_links', 'list_clicks'];
 const bizWipe = sid => [
   'delete from file_chunks where file_id in (select id from files where studio_id=?1 union select id from form_files where studio_id=?1)',
   'delete from text_media_chunks where media_id in (select id from text_media where studio_id=?1)',
@@ -1964,18 +1971,26 @@ app.post('/api/hub/logins', auth, staff, sameSite, wrap(async (req, res) => {
 app.post('/api/list/test', auth, staff, sameSite, limit('testmail', 20, 36e5), wrap(async (req, res) => {
   const acc = await accessOf(req); if (acc && !acc.pages.includes('messages')) throw new HttpError(403, 'Your login cannot send email.');
   const b = req.body || {}, cfg = await studioCfg(req.user.studio_id), subject = String(b.subject || '').trim().slice(0, 300), text = String(b.body || '').slice(0, 20000); if (!cfg.email && !cfg.bulk) throw new HttpError(400, 'Connect your email first, under Setup, Settings.'); if (!subject || !text.trim()) throw new HttpError(400, 'Write a subject and a message first.');
-  const [s] = await q('select name from studios where id=$1', [req.user.studio_id]), first = String(req.user.name || '').trim().split(/\s+/)[0] || 'there', put = t => t.replace(/\{\{\s*first\s*\}\}/g, first).replace(/\{\{\s*name\s*\}\}/g, req.user.name || 'there');
+  const [s] = await q('select name from studios where id=$1', [req.user.studio_id]), first = String(req.user.name || '').trim().split(/\s+/)[0] || 'there', last = String(req.user.name || '').trim().split(/\s+/).slice(1).pop() || '', put = t => t.replace(/\{\{\s*first\s*(\|[^{}]{0,40})?\}\}/g, first).replace(/\{\{\s*last\s*\}\}/g, last).replace(/\{\{\s*email\s*\}\}/g, req.user.email).replace(/\{\{\s*name\s*\}\}/g, req.user.name || 'there');
   const r = await sendOne(cfg.bulk || cfg, { name: s.name, email: '', from: await fromOf(req.user.studio_id) }, { to: req.user.email, subject: '[Test] ' + put(subject), body: put(text) + '\n{foot}\n(Your business name, mailing address and an unsubscribe link go here.)' }); if (r.status !== 'sent') throw new HttpError(400, r.error || 'It could not be sent.'); res.json({ to: req.user.email });
 }));
+const listMail = mountListMail(app, { q, qAll, wrap, limit, auth, staff, owner, sameSite, rid, sha, withStudio, studioCfg, putSecret, baseUrl, accessOf, emailHtml, bg, dot: () => DOT, RESEND_URL, test: () => !!VARS.RESEND_API_URL });
 /* ---------- the email list's sign-up page and the unsubscribe link ---------- */
-app.get('/subscribe/:slug', page('subscribe.html')); app.get('/unsubscribe/:token', page('subscribe.html'));
+app.get('/subscribe/:slug', page('subscribe.html')); app.get('/unsubscribe/:token', page('subscribe.html')); app.get('/confirm/:token', page('subscribe.html'));
 app.get('/api/public/subscribe/:slug', limit('pget', 120, 6e4), wrap(async (req, res) => { const s = await studioBySlug(req.params.slug), r = await seeStudio(s.id, baseUrl(req), SEE.look, api => api.call('lookInfo()')).catch(() => null); res.json({ studio: s.name, look: (r && r.out) || null }); }));
 app.post('/api/public/subscribe/:slug', limit('subscribe', 20, 36e5), wrap(async (req, res) => {
   const s = await studioBySlug(req.params.slug), b = req.body || {}; if (b.website) return res.json({ ok: true });   // a box people cannot see; only a robot fills it
-  const r = await withStudio(s.id, baseUrl(req), api => api.call('subscribeOp(a)', { email: b.email, name: b.name, source: 'Sign-up form' })); if (r.out.error) throw new HttpError(400, r.out.error); res.json({ ok: true });
+  const r = await withStudio(s.id, baseUrl(req), api => api.call('subscribeOp(a)', { email: b.email, name: b.name, source: 'Sign-up form' })); if (r.out.error) throw new HttpError(400, r.out.error); if (!r.out.ask) return res.json({ ok: true });
+  const cfg = await studioCfg(s.id), base = baseUrl(req), a = r.out.ask; if (!cfg.email && !cfg.bulk) { await withStudio(s.id, base, api => api.call('confirmOp(a)', a.token)); return res.json({ ok: true }); }
+  if (a.send) { const m = await sendOne(cfg.bulk || cfg, { name: s.name, email: '', from: a.from }, { to: a.to, subject: 'Please confirm your email', body: `Hi ${a.first},\n\nPress the button to join the ${s.name} email list.\n\n[button:Yes, sign me up](${base}/confirm/${a.token})\n\nIf you did not ask for this, do nothing and you will not hear from us again.` }); if (m.status !== 'sent') throw new HttpError(400, 'The confirmation email could not be sent. Try again in a minute.'); }
+  res.json({ ok: true, ask: true });
 }));
+app.post('/api/public/confirm/:token', limit('subscribe', 60, 36e5), wrap(async (req, res) => { const tok = String(req.params.token || ''), r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('confirmOp(a)', tok)).catch(() => null); if (!r || r.out.error) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
+// What someone can choose about the emails they get. The code in their own link is the key; it opens only their choices.
+app.get('/api/public/prefs/:token', limit('pget', 120, 6e4), wrap(async (req, res) => { const tok = String(req.params.token || ''), r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('prefsGet(a)', tok)).catch(() => null); if (!r || !r.out || r.out.error) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
+app.post('/api/public/prefs/:token', limit('subscribe', 60, 36e5), wrap(async (req, res) => { const tok = String(req.params.token || ''), b = req.body || {}, r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('prefsOp(a)', { tok, topics: b.topics, why: b.why, back: b.back === true })).catch(() => null); if (!r || r.out.error) throw new HttpError(404, 'This link is not valid.'); res.json(r.out); }));
 app.post('/api/public/unsubscribe/:token', limit('subscribe', 60, 36e5), wrap(async (req, res) => {
-  const tok = String(req.params.token || ''), r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('unsubscribeOp(a)', tok)).catch(() => null); if (!r || r.out.error) throw new HttpError(404, 'This link is not valid.'); res.json(r.out);
+  const tok = String(req.params.token || ''), r = await withStudio(studioOfToken(tok), baseUrl(req), api => api.call('unsubscribeOp(a)', tok)).catch(() => null); if (!r || r.out.error) throw new HttpError(404, 'This link is not valid.'); await listMail.left(studioOfToken(tok), req.query.m); res.json(r.out);
 }));
 /* ---------- agreements with contractors (associates, second shooters, editors) ---------- */
 // The page a contractor signs on. It has no login; its link opens that one agreement and nothing else.
