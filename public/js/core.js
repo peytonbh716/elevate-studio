@@ -44,6 +44,32 @@ function emailPlain(text) {
     .replace(/\*\*([^*\s](?:[^\n]*?[^*\s])?)\*\*/g, '$1').replace(/__([^_\s](?:[^\n]*?[^_\s])?)__/g, '$1').replace(/\*([^*\s](?:[^\n]*?[^*\s])?)\*/g, '$1');
 }
 /* email-markup:end */
+/* site-paths:start */
+/* The addresses of a website's pages, and where old addresses lead. One set of rules for the builder, the server and assistants.
+   A page's address is up to six parts, like "about" or "blog/2024/3/12/ava-and-ryan". SITE_TAKEN are the ones Elevate answers itself. */
+const SITE_TAKEN = /^(api|app|login|crew|healthz|js|css|help|help-video|data|vendor|lightroom|doc-designs|gallery-designs|site-demo|connect|connected|join|authorize|oauth|\.well-known|mcp|g|p|f|q|d|a|v|m|s|job|call|cal|share|subscribe|unsubscribe|confirm|previous|site)(\/|$)|^book\/|^(embed\.js|sw\.js|manifest\.webmanifest|sitemap\.xml|robots\.txt|icon[\w.-]*)$/;
+const sitePathOk = v => typeof v === 'string' && v.length <= 150 && /^[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*){0,5}$/.test(v) && !SITE_TAKEN.test(v);
+// "/Blog/My%20Post/" and "blog/my post" are the same address. What comes back has no slash at either end; '' is the front page.
+function siteNorm(v) { v = String(v == null ? '' : v).replace(/[?#].*$/, ''); try { v = decodeURIComponent(v); } catch (e) { /* kept as it was typed */ } return v.toLowerCase().replace(/[\u0000-\u001f\\]+/g, '').trim().replace(/\/+/g, '/').replace(/^\/|\/$/g, '').slice(0, 300); }
+// What a person typed or pasted: a whole web address, or only the end of one.
+const siteTyped = v => siteNorm(String(v || '').trim().replace(/^https?:\/\/[^/?#]*/i, '').replace(/^(www\.)?([a-z0-9-]+\.)+[a-z]{2,24}(?=\/|$)/i, ''));
+// Every old address has one place to go: { f: 'old-page', t: 'pricing' }. f may end in /* for a whole folder; t may too, and then keeps the rest. t is '/' for the front page, or a web address.
+const siteRedir = l => (Array.isArray(l) ? l : []).filter(r => r && typeof r.f === 'string' && r.f && typeof r.t === 'string' && r.t).slice(0, 1000);
+/* Where an address leads now: a path, a web address, or null. has(path) says whether a page lives there. Followed up to five times, so a page moved twice
+   still takes one hop, and a circle leads nowhere. */
+function siteGoes(list, path, has) {
+  const l = siteRedir(list), seen = {}; let at = path, hit = null;
+  for (let i = 0; i < 5; i++) {
+    if (seen[at]) return null; seen[at] = 1;
+    let r = l.find(x => x.f === at), rest = ''; if (!r) { r = l.filter(x => x.f.endsWith('/*') && (at === x.f.slice(0, -2) || at.startsWith(x.f.slice(0, -1)))).sort((a, b) => b.f.length - a.f.length)[0]; if (r) rest = at.slice(r.f.length - 1); }
+    if (!r) return hit; if (/^https:\/\//.test(r.t)) return r.t;
+    at = siteNorm(r.t.endsWith('/*') ? r.t.slice(0, -1) + rest : r.t); if (at === path) return null; hit = at; if (has && has(at)) return hit;
+  }
+  return null;
+}
+// Sends one old address somewhere, and keeps the list tidy: what led to the old one now leads to the new one, and nothing leads away from a page in use.
+function siteSend(list, f, t) { const to = t === '' ? '/' : t, l = siteRedir(list).filter(r => r.f !== f && r.f !== to).map(r => (r.t === f ? { f: r.f, t: to } : r)).filter(r => r.f !== r.t); if (f && t != null && f !== to) l.push({ f, t: to }); return l; }
+/* site-paths:end */
 const mailBtnColor = () => { try { const b = brandNow(), v = hexOf(b.accent) || hexOf((b.colors || {}).accent) || hexOf(((S.settings.custom || {}).brand || {}).accent); return v || '#1a1a1a'; } catch (e) { return '#1a1a1a'; } };
 // Before an email leaves, its buttons take the studio's color of today. A button whose address never filled in (no private page yet) becomes plain words.
 const BTN_RX = /\[button:([^\]|\n]+)(\|#[0-9a-fA-F]{6})?(\|[sml])?\]\(([^)\n]*)\)/g, btnLive = u => /^(https?:\/\/|mailto:)\S+$/.test(String(u).trim());
