@@ -1572,6 +1572,12 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.56.0: prices in the visitor's own currency, list forms saved in two goes
+
+- **Currency on a choice question**: `fl.money` with `fl.curs = { GBP: [...] }`, words in the order of the choices. `formMoney` (ctx-extra.js) picks the currency from the visitor's country (`request.cf.country`, `formLand` in worker.js, never stored) and sends `fl.show`. **Only what people read changes**: the value sent, the rules, Meta events and the saved answer are always the choice as the studio wrote it. `?cur=GBP` on the form's address shows a currency, for the owner to check.
+- `curWords` fills the words in with a rough rounded conversion (`CUR_RATE`). It is a starting text. Never use it for real money. `ftOpts` keeps the words in step when choices change, and leaves words the owner typed alone.
+- **`form.early` on a list-only form**: `listFormPart` adds the person when they press Next after their email (`form.hold`: never just for leaving the box) and returns a key kept in `subscriber.part`. `listFormIn` finishes it. Meta events go out only when the whole form is sent, because the rules may read later answers. A corrected email replaces the one typed by mistake.
+
 ## 3.55.0: what happens to an email to the list
 - `src/listmail.js` holds it all on the server: `mountResendIn` (before bodies are parsed, because the signature is over the raw body) and `mountListMail`. `scripts/build.mjs` now collects `api.call('...')` from it too. A new server module that uses `api.call` must be added there, or the call fails as an unknown operation.
 - Tables (migration 29): `list_mail` one row per email sent (`tr` says what was counted: 1 opens, 2 clicks), `list_links` the addresses in it, `list_clicks`. All kept in the member's own database. Nothing is sent to us or anyone else.
