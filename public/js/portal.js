@@ -644,6 +644,15 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.55.0', [
+    ['See who opens and clicks', 'Every campaign and sequence now shows how many people opened it, clicked, unsubscribed, or never got it. Open Messages, Email list, Reports. Press a number to see who, then email or tag them. Counting starts with the emails you send from today.'],
+    ['Test two subject lines', 'Write two, and part of your list gets each one. Everyone else gets the one that does better.'],
+    ['Segments', 'Group people by what they do, like opened in the last 90 days but not a client yet. A segment keeps itself up to date, and you can email it.'],
+    ['Send again to people who did not open', 'One button in a campaign report. Change the subject and try again.'],
+    ['Better emails, faster', 'Start from a ready-made email or a past one, save your own templates, set the grey preview line, and see it on a computer and a phone before you send.'],
+    ['Tag people who click', 'A click can add a tag, and a tag can start a sequence.'],
+    ['Let people choose', 'People can leave one topic and stay on your list, and tell you why when they go. You can also ask new sign-ups to confirm by email.']
+  ]],
   ['3.54.0', [
     ['Your email list, in numbers', 'See your subscribers, how many are new, who unsubscribed, and how many people have each tag. Press a number or a tag to see who. Open Messages, Email list, People.'],
     ['Sort, filter and pick many people', 'Sort by name, date or last emailed, and filter by tag, source or when they joined. Then email, tag, unsubscribe or download everyone you picked, with Undo.'],
