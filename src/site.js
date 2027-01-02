@@ -2,6 +2,7 @@
    escaped, photos can only be ones the studio uploaded to this CRM, and no code a studio typed ever runs on the page.
    The site answers at /s/<studio> and, once a domain is attached, at that domain's front page. */
 import { moreTemplates } from './site-templates.js';
+import { SITE_TAKEN, sitePathOk, siteNorm, siteGoes } from './engine.gen.js';
 import { drawCanvas, col, fontOk, canvasFonts, sitePalette } from './canvas.js';
 export const SITE_SQL2 = [`alter table site_domains add column live integer not null default 0`];
 export const SITE_SQL = [`create table if not exists site_domains(host text primary key, studio_id text not null, created_at text not null)`];
@@ -357,9 +358,10 @@ export const tplSite = id => (TPL[id] ? { template: TPL[id].look, tpl: id, pages
    was saved as fixed fields is read as one page with the blocks it had, so nothing is lost and nothing needs converting. */
 export const BLOCKS = { hero: 'Opening', band: 'Scrolling words', work: 'Photos', stories: 'Featured weddings', films: 'Films', reel: 'One big film', points: 'Reasons', steps: 'How it works', stats: 'Numbers', press: 'Featured in', about: 'About you', packs: 'Collections', reviews: 'Kind words', faq: 'Questions', text: 'Words and a button', photo: 'One wide photo', cta: 'Closing photo and button', contact: 'Contact', free: 'Canvas', photos: 'The client\'s photos', gfilms: 'The client\'s films', dpacks: 'Packages', dterms: 'The agreement', psec: 'Live section' };
 import { docPacks, docTerms, docPortal, docSay, docClean } from './docs.js';
-const slugOk = v => /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(v || ''));
+// A page named before 3.57.0 may have an address Elevate uses itself, like "help". It keeps it, and stays at /site/help on the studio's own domain.
+const oldSlug = v => /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(v || '')), atSite = v => (v && SITE_TAKEN.test(v) ? 'site/' : '') + v;
 export function pagesOf(s) {
-  if (Array.isArray(s.pages) && s.pages.length) return s.pages.filter(p => p && typeof p === 'object').slice(0, 30).map((p, i) => ({ id: cut(p.id, 40) || 'p' + i, slug: i === 0 ? '' : slugOk(p.slug) ? p.slug : 'page-' + i, title: cut(p.title, 60) || (i === 0 ? 'Home' : 'Page ' + (i + 1)), nav: p.nav !== false, seo: p.seo || {}, blocks: (Array.isArray(p.blocks) ? p.blocks : []).filter(b => b && BLOCKS[b.type]).slice(0, 40) }));
+  if (Array.isArray(s.pages) && s.pages.length) return s.pages.filter(p => p && typeof p === 'object').slice(0, 30).map((p, i) => ({ id: cut(p.id, 40) || 'p' + i, slug: i === 0 ? '' : sitePathOk(p.slug) || oldSlug(p.slug) ? p.slug : 'page-' + i, title: cut(p.title, 60) || (i === 0 ? 'Home' : 'Page ' + (i + 1)), nav: p.nav !== false, seo: p.seo || {}, blocks: (Array.isArray(p.blocks) ? p.blocks : []).filter(b => b && BLOCKS[b.type]).slice(0, 40) }));
   const h = s.hero || {}, c = s.contact || {};
   return [{ id: 'home', slug: '', title: 'Home', nav: true, seo: s.seo || {}, blocks: [
     { id: 'hero', type: 'hero', headline: h.headline, sub: h.sub, button: h.button, image: h.image }, { id: 'band', type: 'band', words: s.words }, { id: 'work', type: 'work', title: s.workTitle, photos: s.portfolio },
@@ -421,7 +423,7 @@ function galSample(g, studio) {
 export function siteHtml(d, url, o) {
   o = o || {}; const pv = !!o.preview, s = d.site || {}, t = TEMPLATES[s.template] ? s.template : 'editorial', name = cut(d.name, 80) || 'Studio', SM = SAMPLE[t], pages = pagesOf(s), page = pages.find(p => p.slug === (o.page || '')); if (!page) return null;
   const D = o.doc || null, G = o.gallery || null, many = !!D && pages.length > 1 && (D.kind === 'guide' || D.kind === 'brochure'), all = many && D.pdf ? pages.flatMap(p => p.blocks) : page.blocks;   // a gallery's page: the same canvases, drawn round one client's photos
-  const base = o.base == null ? '' : o.base, href = p => (p.slug ? base + (o.sub || '/') + p.slug : base || '/'), place = cut(s.place, 80), // "The contact form" is a contact section, or a canvas with a form on it, on this page or on another.
+  const base = o.base == null ? '' : o.base, href = p => (p.slug ? base + (o.sub || '/') + (o.own ? atSite(p.slug) : p.slug) : base || '/'), place = cut(s.place, 80), // "The contact form" is a contact section, or a canvas with a form on it, on this page or on another.
     formOn = p => p.blocks.find(b => !b.off && (b.type === 'contact' || (b.type === 'free' && (b.els || []).some(e => e && e.t === 'form')))), cHere = formOn(page), cPage = cHere ? page : pages.find(formOn) || pages[0], cId = b => (b ? (/^[\w-]{1,40}$/.test(String(b.id || '')) ? String(b.id) : 'contact') : 'contact'), toForm = cHere ? '#' + cId(cHere) : G ? '#g-photos' : o.doc ? (o.doc.kind === 'contract' ? '#dd-sign' : page.blocks.some(b => b.type === 'dpacks' && !b.off) ? '#dd-packs' : '#dd-email') : href(cPage) + '#' + cId(formOn(cPage));
   const packs = (d.packages || []).slice(0, 6), from = packs.map(p => p.price).filter(Boolean)[0]; let btnText = 'Check your date', firstPic = null, n = 0;
   page.blocks.concat(pages[0].blocks).map(b => { if (b.type !== 'free' || !b.over) return b; const el = (b.els || []).find(e => e && e.t === 'btn'); return { type: 'hero', button: el && el.text }; }).forEach(b => { if (b.type === 'hero' && cut(b.button, 30) && btnText === 'Check your date') btnText = cut(b.button, 30); });
@@ -538,15 +540,16 @@ ${hideFoot ? '' : `<footer class="foot"><p class="foot-name" style="--n:${Math.m
      nothing else: every CRM address on it is sent to the CRM's own address (see `gate`). */
 export const SITE_SQL4 = [`alter table site_domains add column site text not null default ''`];
 export const SITE_SQL3 = [`alter table site_domains add column home text`];
-const CODE_NAME = /^[a-z0-9][a-z0-9._-]{0,60}\.(html|css|js|json|txt|svg|xml|webmanifest)$/, CODE_TYPE = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', xml: 'application/xml', webmanifest: 'application/manifest+json' };
+const CODE_NAME = /^(?=.{1,160}$)(?:[a-z0-9][a-z0-9_-]*\/){0,5}[a-z0-9][a-z0-9._-]*\.(html|css|js|json|txt|svg|xml|webmanifest)$/, CODE_TYPE = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', xml: 'application/xml', webmanifest: 'application/manifest+json' };
 export const CODE_BOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-top-navigation-by-user-activation';
 const codeOf = s => (s && s.mode === 'code' && s.code && s.code.files && typeof s.code.files === 'object' && typeof s.code.files['index.html'] === 'string' ? s.code.files : null);
-function sendCode(res, files, pg, o) { pg = String(pg || ''); const name = !pg ? 'index.html' : pg.includes('.') ? pg : pg + '.html'; if (!CODE_NAME.test(name) || typeof files[name] !== 'string') return false; let body = files[name]; const ext = name.split('.').pop();
+function sendCode(res, files, pg, o) { pg = String(pg || ''); const name = !pg ? 'index.html' : pg.split('/').pop().includes('.') ? pg : pg + '.html'; if (!CODE_NAME.test(name) || typeof files[name] !== 'string') return false; let body = files[name]; const ext = name.split('.').pop();
+  if (ext === 'html' && o.own && !o.base && name.includes('/')) o = Object.assign({}, o, { base: '/' });   // a page in a folder still finds "style.css" beside the front page
   if (ext === 'html' && o.base && !/<base\b/i.test(body)) body = /<head[^>]*>/i.test(body) ? body.replace(/<head[^>]*>/i, m => m + `<base href="${o.base}">`) : `<base href="${o.base}">` + body;
   res.set(Object.assign({ 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Cache-Control': o.draft ? 'no-store' : 'public, max-age=120', 'X-Robots-Tag': o.draft ? 'noindex' : 'all', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' }, o.own ? (o.draft ? {} : { 'X-Site-Page': '1' }) : { 'Content-Security-Policy': CODE_BOX })).type(CODE_TYPE[ext]).send(body); return true; }
 
 export function mountSite(app, d) {
-  const { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, data, studioBySlug, checkUrl } = d;
+  const { q, auth, staff, owner, sameSite, limit, wrap, HttpError, baseUrl, data, studioBySlug, checkUrl, readPage } = d;
   /* YouTube refuses to play (error 153) when it cannot see which site the video is on. So website pages, which are public, tell other sites their
      domain and nothing more. Every page with a private link (portals, documents, galleries, the CRM) keeps "no-referrer"; there only the video box says it. */
   const send = (res, html, cache) => res.set(Object.assign({ 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': CSP, 'Cache-Control': cache || 'no-store', 'X-Frame-Options': 'DENY' }, /^public/.test(cache || '') ? { 'X-Site-Page': '1' } : {})).type('html').send(html);
@@ -555,13 +558,14 @@ export function mountSite(app, d) {
   const siteId = v => (/^[\w-]{1,40}$/.test(String(v || '')) ? String(v) : '');
   const hostOf = req => String(req.get('host') || '').toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
   // The front page of an attached domain is that studio's site. Returns false when this address is not one.
-  d.front.fn = async (req, res, pg) => { pg = pg || ''; const host = hostOf(req), row = host ? (await q('select studio_id, site from site_domains where host=$1', [host]))[0] : null; if (!row) return false; const dd = await data(row.studio_id, baseUrl(req), false, row.site); if (!dd || !dd.site || !dd.site.on) return false; if (codeOf(dd.site)) return sendCode(res, codeOf(dd.site), pg, {}); /* reached only while `gate` has not taken this address over yet, so the CRM may still answer here: locked box */ const html = siteHtml(dd, 'https://' + host + (pg ? '/site/' + pg : '/'), { page: pg, base: '', sub: '/site/' }); if (!html) return false; send(res, html, 'public, max-age=300'); return true; };
+  d.front.fn = async (req, res, pg) => { pg = pg || ''; const host = hostOf(req), row = host ? (await q('select studio_id, site from site_domains where host=$1', [host]))[0] : null; if (!row) return false; const dd = await data(row.studio_id, baseUrl(req), false, row.site); if (!dd || !dd.site || !dd.site.on) return false; if (codeOf(dd.site)) return sendCode(res, codeOf(dd.site), pg, {}); /* reached only while `gate` has not taken this address over yet, so the CRM may still answer here: locked box */ const html = siteHtml(dd, 'https://' + host + '/' + atSite(pg), { page: pg, base: '', own: true }); if (!html) return false; send(res, html, 'public, max-age=300'); return true; };
   // A page other than the first one, on the studio's own domain. Any other address there still leads to the CRM.
   app.get('/site/:page', limit('site', 600, 6e4), wrap(async (req, res) => { if (!(await d.front.fn(req, res, String(req.params.page || '-')))) throw new HttpError(404, 'That page does not exist.'); }));
-  const pubPage = async (req, res) => { const st = await siteBySlug(req.params.slug), dd = st ? await data(st.id, baseUrl(req), false, st.ref) : null; if (!dd || !dd.site || !dd.site.on) throw new HttpError(404, 'This website is not published.'); const host = (await q('select d.host from site_domains d where d.studio_id=$1 and d.site=$2 and d.live=1', [st.id, st.ref ? String((dd && dd.id) || '-') : '']))[0], pg = String(req.params.page || ''); if (codeOf(dd.site)) { if (!sendCode(res, codeOf(dd.site), pg, { base: '/s/' + st.slug + '/' })) throw new HttpError(404, 'That page does not exist.'); return; } const html = siteHtml(dd, host ? 'https://' + host.host + (pg ? '/site/' + pg : '/') : baseUrl(req) + '/s/' + st.slug + (pg ? '/' + pg : ''), { page: pg, base: '/s/' + st.slug }); if (!html) throw new HttpError(404, 'That page does not exist.'); send(res, html, 'public, max-age=300'); };
+  const pubPage = async (req, res) => { const st = await siteBySlug(req.params.slug), dd = st ? await data(st.id, baseUrl(req), false, st.ref) : null; if (!dd || !dd.site || !dd.site.on) throw new HttpError(404, 'This website is not published.'); const host = (await q('select d.host from site_domains d where d.studio_id=$1 and d.site=$2 and d.live=1', [st.id, st.ref ? String((dd && dd.id) || '-') : '']))[0], pg = String(req.params.page || ''); if (codeOf(dd.site)) { if (!sendCode(res, codeOf(dd.site), pg, { base: '/s/' + st.slug + '/' })) throw new HttpError(404, 'That page does not exist.'); return; } const html = siteHtml(dd, host ? 'https://' + host.host + '/' + atSite(pg) : baseUrl(req) + '/s/' + st.slug + (pg ? '/' + pg : ''), { page: pg, base: '/s/' + st.slug }); if (!html) { const to = siteGoes(dd.site.redir, siteNorm(pg), x => !x || pagesOf(dd.site).some(p => p.slug === x)); if (to != null) return res.redirect(/^https:/.test(to) ? to : '/s/' + st.slug + (to ? '/' + encodeURI(to) : '')); }   // old addresses can be tried out here before the domain moves
+    if (!html) throw new HttpError(404, 'That page does not exist.'); send(res, html, 'public, max-age=300'); };
   // The owner's look at free code before it is published: the same locked box, behind a long random key that only the owner's CRM holds.
   const draftCode = async (req, res) => { const st = await siteBySlug(req.params.slug), key = String(req.params.key || ''), dd = st && key.length >= 24 ? await data(st.id, baseUrl(req), true, st.ref) : null, c = dd && dd.site && dd.site.code; if (!c || c.key !== key || !c.files || !sendCode(res, c.files, String(req.params.file || ''), { draft: true, base: '/s/' + st.slug + '/draft/' + key + '/' })) throw new HttpError(404, 'That page does not exist.'); };
-  app.get('/s/:slug/draft/:key', limit('site', 600, 6e4), wrap(draftCode)); app.get('/s/:slug/draft/:key/:file', limit('site', 600, 6e4), wrap(draftCode));
+  app.get('/s/:slug/draft/:key', limit('site', 600, 6e4), wrap(draftCode)); app.get('/s/:slug/draft/:key/:file(.+)', limit('site', 600, 6e4), wrap(draftCode));
   // The visit counter: a hidden page in the locked box. It may load two pictures, one from Meta and one from Google, and nothing else.
   app.get('/s/:slug/embed/_count', limit('scount', 600, 6e4), wrap(async (req, res) => { const st = await siteBySlug(req.params.slug), dd = st ? await data(st.id, baseUrl(req), false, st.ref) : null, t = dd && dd.site && dd.site.on ? dd.tags : null; if (!t) throw new HttpError(404, 'Not found.');
     const v = (k, n) => String(req.query[k] || '').slice(0, n), e = encodeURIComponent, now = Date.now(), pics = [];
@@ -573,20 +577,50 @@ export function mountSite(app, d) {
   app.get('/s/:slug/embed/:id', limit('site', 600, 6e4), wrap(async (req, res) => { const st = await siteBySlug(req.params.slug), dd = st ? await data(st.id, baseUrl(req), false, st.ref) : null, s = dd && dd.site && dd.site.on ? dd.site : null; let hit = null;
     if (s) pagesOf(s).flatMap(p => p.blocks).concat((s.every || {}).top || [], (s.every || {}).bottom || []).forEach(b => { if (b && b.type === 'free' && Array.isArray(b.els)) b.els.forEach(e => { if (e && e.t === 'code' && e.id === String(req.params.id)) hit = e; }); }); if (!hit) throw new HttpError(404, 'Not found.');
     res.set({ 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Content-Security-Policy': CODE_BOX + "; frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'public, max-age=120', 'X-Robots-Tag': 'noindex' }).type('html').send('<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>' + String(hit.code || '').slice(0, 100000)); }));
-  app.get('/s/:slug', limit('site', 600, 6e4), wrap(pubPage)); app.get('/s/:slug/:page', limit('site', 600, 6e4), wrap(pubPage));
+  app.get('/s/:slug', limit('site', 600, 6e4), wrap(pubPage)); app.get('/s/:slug/:page(.+)', limit('site', 600, 6e4), wrap(pubPage));
   // An address that runs the studio's own code serves the site and nothing else. Asked for anything that belongs to the CRM,
   // it sends the browser to the CRM's own address. What it knows about a host is kept for half a minute, so for the first
   // 45 seconds after a code site is published (`codeAt`) the code still runs in the locked box: by then every copy of this
   // worker has stopped serving the CRM on that address. No `codeAt` means the box stays on.
+  /* On a studio's own domain every page has its real address (/about, /blog/ava-and-ryan), and an address from an earlier website leads to its new page for good
+     (301), so links and Google keep working. Elevate's own addresses are never taken over (SITE_TAKEN). Pages used to be at /site/about: those lead on too. */
+  const mine = async (req, res, host, row) => {
+    const p = req.path; if (p === '/' || /^\/blog\/s[a-f0-9]{14}\.[\w-]{20,}$/.test(p.replace(/\.js$/, ''))) return false;   /* a post written in Elevate has a link of its own there */ const path = siteNorm(p), was = path.startsWith('site/') ? path.slice(5) : '', map = path === 'sitemap.xml' || path === 'robots.txt'; if (!was && !map && SITE_TAKEN.test(path)) return false;
+    const dd = await data(row.studio_id, baseUrl(req), false, row.site); if (!dd || !dd.site || !dd.site.on) return false;
+    const code = codeOf(dd.site), pages = code ? [] : pagesOf(dd.site), has = x => !x || (code ? typeof code[x + '.html'] === 'string' : pages.some(g => g.slug === x)), q0 = req.url.indexOf('?'), ask = q0 < 0 ? '' : req.url.slice(q0);
+    const away = to => { const full = /^https:/.test(to) ? to : '/' + encodeURI(to); res.status(301).set({ 'Cache-Control': 'public, max-age=3600', Location: full + (full.includes('?') || full.includes('#') ? '' : ask) }).type('text').send('Moved'); return true; };
+    if (was) { if (has(was)) return !code && SITE_TAKEN.test(was) ? d.front.fn(req, res, was) : away(was); const t = siteGoes(dd.site.redir, was, has); return t == null ? false : away(t); }
+    if (map) { if (code) return false; res.set({ 'Cache-Control': 'public, max-age=3600' });
+      if (path === 'robots.txt') res.type('text').send(`User-agent: *\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`);
+      else res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter(g => !g.slug || g.nav || g.seo.list === true).map(g => `<url><loc>https://${host}/${atSite(g.slug)}</loc></url>`).join('\n')}\n</urlset>\n`);
+      return true; }
+    if (!code && has(path)) return p === '/' + path ? d.front.fn(req, res, path) : away(path);   // /About/ and /about are one page
+    const to = siteGoes(dd.site.redir, path, has); return to == null ? false : away(to);
+  };
   const gates = new Map(), isHome = h => !h || h === 'localhost' || h === '127.0.0.1' || /(^|\.)workers\.dev$/.test(h);
   d.gate.fn = async (req, res, next) => { try { const host = hostOf(req), p = req.path; if (isHome(host)) return next();
-      if (p === '/healthz' || p.startsWith('/api/public/') || p.startsWith('/f/') || p.startsWith('/g/') || p.startsWith('/blog/') || p.startsWith('/d/') || p === '/embed.js' || /^\/(js|css|site-demo)\//.test(p) || /^\/icon[\w.-]*$/.test(p)) return next();   // these work the same on every address, so nothing is looked up for them
+      if (p === '/healthz' || p.startsWith('/api/public/') || p.startsWith('/f/') || p.startsWith('/g/') || p.startsWith('/d/') || p === '/embed.js' || /^\/(js|css|site-demo)\//.test(p) || /^\/icon[\w.-]*$/.test(p)) return next();   // these work the same on every address, so nothing is looked up for them
       await d.init(); let c = gates.get(host);
-      if (!c || Date.now() - c.at > 30000) { const row = (await q('select studio_id, home, site from site_domains where host=$1', [host]))[0]; let files = null, dd0 = null; if (row) { dd0 = await data(row.studio_id, 'https://' + host, false, row.site); files = dd0 && dd0.site && dd0.site.on ? codeOf(dd0.site) : null; } c = { at: Date.now(), files, home: (row && row.home) || '', since: files ? Number(dd0.site.codeAt) || Infinity : 0 }; if (gates.size > 300) gates.clear(); gates.set(host, c); }
-      if (!c.files) return next(); const read = req.method === 'GET' || req.method === 'HEAD', own = Date.now() - c.since > 45000;
-      if (read && !p.slice(1).includes('/') && sendCode(res, c.files, p.slice(1), { own })) return;
+      if (!c || Date.now() - c.at > 30000) { const row = (await q('select studio_id, home, site from site_domains where host=$1', [host]))[0]; let files = null, dd0 = null; if (row) { dd0 = await data(row.studio_id, 'https://' + host, false, row.site); files = dd0 && dd0.site && dd0.site.on ? codeOf(dd0.site) : null; } c = { at: Date.now(), files, row: row || null, home: (row && row.home) || '', since: files ? Number(dd0.site.codeAt) || Infinity : 0 }; if (gates.size > 300) gates.clear(); gates.set(host, c); }
+      const read = req.method === 'GET' || req.method === 'HEAD'; if (!c.files) { if (read && c.row && await mine(req, res, host, c.row)) return; return next(); } const own = Date.now() - c.since > 45000;
+      if (read && sendCode(res, c.files, p.slice(1), { own })) return; if (read && await mine(req, res, host, c.row)) return; if (p.startsWith('/blog/')) return next();
       if (read && c.home && /^https:\/\/[\w.-]+(:\d+)?$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(c.home)) return res.redirect(c.home + p);
       res.status(404).type('txt').send('Not found'); } catch (e) { next(e); } };
+  /* The addresses an old website has, read from the list it gives Google (its sitemap), or from the links on its front page. Only asked for when the owner presses the button. */
+  app.post('/api/site/oldlinks', auth, staff, sameSite, limit('soldl', 30, 36e5), wrap(async (req, res) => {
+    const raw = String((req.body || {}).url || '').trim().slice(0, 300); let u; try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (e) { throw new HttpError(400, 'Type your old website, like yourstudio.com.'); }
+    const bare = h => String(h).toLowerCase().replace(/^www\./, ''); if ((await q('select 1 from site_domains where host=$1 and live=1', [bare(u.hostname)])).length) throw new HttpError(400, 'That address already shows your Elevate website, so the old one cannot be read there. Paste the old addresses instead.');
+    const out = new Set(), hosts = new Set([bare(u.host)]), get = a => readPage(a, 3e6).catch(() => null);
+    const take = (list, base) => { for (const x of list) { if (out.size >= 1000) return; try { const y = new URL(x, base); if (!hosts.has(bare(y.host))) continue; const n = siteNorm(y.pathname); if (n && !/\.(jpe?g|png|gif|webp|avif|svg|ico|css|js|xml|pdf|mp4|mov|zip|json|txt)$/.test(n) && !/^(cart|checkout|account|search|wp-admin|wp-json|wp-login\.php|wp-content|cdn-cgi|feed)(\/|$)/.test(n)) out.add(n); } catch (e) { /* not an address */ } } };
+    const locs = t => [...t.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/g)].map(m => m[1].replace(/&amp;/g, '&')); let from = '';
+    for (const f of ['/sitemap.xml', '/sitemap_index.xml', '/wp-sitemap.xml']) {
+      const r = await get(u.origin + f); if (!r || !/<(urlset|sitemapindex)/i.test(r.text)) continue; from = 'sitemap'; hosts.add(bare(new URL(r.url).host));
+      if (/<sitemapindex/i.test(r.text)) (await Promise.all(locs(r.text).filter(x => { try { return hosts.has(bare(new URL(x).host)); } catch (e) { return false; } }).slice(0, 12).map(get))).forEach(k => { if (k) take(locs(k.text), k.url); }); else take(locs(r.text), r.url);
+      if (out.size) break;
+    }
+    if (!out.size) { const r = await get(u.origin + '/'); if (!r) throw new HttpError(400, 'That website could not be read. Check the address, or paste the old addresses instead.'); from = 'page'; hosts.add(bare(new URL(r.url).host)); take([...r.text.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"'#]+)/gi)].map(m => m[1].replace(/&amp;/g, '&')), r.url); }
+    res.json({ host: bare(u.host), from, paths: [...out].sort() });
+  }));
   // One page of the designed site as plain HTML, for the owner's Claude to start free code from.
   d.gate.html = async (sid, base, page, which) => { const dd = await data(sid, base, true, which); if (!dd) return null; const slug = dd.at || dd.slug || ''; return siteHtml(Object.assign({}, dd, { site: Object.assign({}, dd.site, { mode: '' }) }), base + '/s/' + slug, { page: String(page || ''), base: '/s/' + slug }); };
   // The owner's view of the site as it would look, published or not.
