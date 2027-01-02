@@ -1084,6 +1084,8 @@ function formAfter(p, form, answers, key) {
 /* ---------- the email list ----------
    One way in for everybody: the sign-up form, a form, a workflow step, or added by hand. Someone who unsubscribed stays off
    unless they ask to be on it again themselves (o.agreed: they ticked the box or used the sign-up form). */
+// Who a campaign goes to: everybody, a tag, or people picked by hand (c.pick), less anyone with the tag in c.not.
+const segHit = (c, s) => (c.seg === 'all' || (c.seg === 'pick' ? (c.pick || []).includes(s.id) : (s.tags || []).includes(String(c.seg || '').slice(4)))) && !(c.not && (s.tags || []).includes(c.not));
 const listSeqs = () => (S.campaigns || []).filter(c => c.kind === 'seq');
 function listJoin(o) {
   const email = String(o.email || '').trim().toLowerCase().slice(0, 200), name = String(o.name || '').trim().slice(0, 120); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;

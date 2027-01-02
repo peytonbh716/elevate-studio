@@ -644,6 +644,13 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.54.0', [
+    ['Your email list, in numbers', 'See your subscribers, how many are new, who unsubscribed, and how many people have each tag. Press a number or a tag to see who. Open Messages, Email list, People.'],
+    ['Sort, filter and pick many people', 'Sort by name, date or last emailed, and filter by tag, source or when they joined. Then email, tag, unsubscribe or download everyone you picked, with Undo.'],
+    ['Press a person to see everything', 'Their details and tags, every email from your list they were sent, and where they are in a sequence.'],
+    ['Manage your tags', 'Rename, join or delete tags in one place. Your forms, sequences and workflows follow along.'],
+    ['Bring in a list, leave a tag out', 'Add people from a Mailchimp or Flodesk file. A campaign can also leave out everyone with a tag.']
+  ]],
   ['3.53.0', [
     ['Events that run over several days', 'A rehearsal dinner and a wedding, or a whole weekend. Add a last day beside the event date, and every day in between counts as taken on your calendar, your booking page and in date warnings.'],
     ['How long from call to booking', 'Reports shows the days between the call and the signed contract. Type the day under Call taken on, on any lead, or let your calls fill it in.'],
