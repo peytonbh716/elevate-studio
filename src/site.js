@@ -583,13 +583,13 @@ export function mountSite(app, d) {
   // 45 seconds after a code site is published (`codeAt`) the code still runs in the locked box: by then every copy of this
   // worker has stopped serving the CRM on that address. No `codeAt` means the box stays on.
   /* On a studio's own domain every page has its real address (/about, /blog/ava-and-ryan), and an address from an earlier website leads to its new page for good
-     (301), so links and Google keep working. Elevate's own addresses are never taken over (SITE_TAKEN). Pages used to be at /site/about: those lead on too. */
+     (301), so links and Google keep working. Elevate's own addresses are never taken over (SITE_TAKEN). Pages used to be at /site/about: those still open, and tell Google the new address (canonical). */
   const mine = async (req, res, host, row) => {
     const p = req.path; if (p === '/' || /^\/blog\/s[a-f0-9]{14}\.[\w-]{20,}$/.test(p.replace(/\.js$/, ''))) return false;   /* a post written in Elevate has a link of its own there */ const path = siteNorm(p), was = path.startsWith('site/') ? path.slice(5) : '', map = path === 'sitemap.xml' || path === 'robots.txt'; if (!was && !map && SITE_TAKEN.test(path)) return false;
     const dd = await data(row.studio_id, baseUrl(req), false, row.site); if (!dd || !dd.site || !dd.site.on) return false;
     const code = codeOf(dd.site), pages = code ? [] : pagesOf(dd.site), has = x => !x || (code ? typeof code[x + '.html'] === 'string' : pages.some(g => g.slug === x)), q0 = req.url.indexOf('?'), ask = q0 < 0 ? '' : req.url.slice(q0);
     const away = to => { const full = /^https:/.test(to) ? to : '/' + encodeURI(to); res.status(301).set({ 'Cache-Control': 'public, max-age=3600', Location: full + (full.includes('?') || full.includes('#') ? '' : ask) }).type('text').send('Moved'); return true; };
-    if (was) { if (has(was)) return !code && SITE_TAKEN.test(was) ? d.front.fn(req, res, was) : away(was); const t = siteGoes(dd.site.redir, was, has); return t == null ? false : away(t); }
+    if (was) { if (has(was)) return code ? false : d.front.fn(req, res, was);   /* shown, never sent on: a rule in Cloudflare may be showing /site/links at /links, and that would go round in circles */ const t = siteGoes(dd.site.redir, was, has); return t == null ? false : away(t); }
     if (map) { if (code) return false; res.set({ 'Cache-Control': 'public, max-age=3600' });
       if (path === 'robots.txt') res.type('text').send(`User-agent: *\nAllow: /\n\nSitemap: https://${host}/sitemap.xml\n`);
       else res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.filter(g => !g.slug || g.nav || g.seo.list === true).map(g => `<url><loc>https://${host}/${atSite(g.slug)}</loc></url>`).join('\n')}\n</urlset>\n`);
