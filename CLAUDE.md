@@ -1572,6 +1572,13 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.54.0: the email list
+
+- The People tab is `elTab()` in `extra.js`. One filter (`V.ls`), one `elRows()`: counts, the download and every bulk action go by it. Typing redraws only the rows (`elRedraw`), so the box keeps its cursor.
+- `segHit(c, s)` in `engine.js` is the one place that says who a campaign reaches (`seg` all, `tag:X` or `pick` with `c.pick`, less the tag in `c.not`). The screen and the server both use it.
+- Renaming a tag goes through `FORM['el.tagName']`: subscribers, `form.list.tag`, `trig`, unsent campaigns and the "list" step of workflows. Anything new that holds a list tag has to be added there and to `tagUses`.
+- A rename never starts a sequence; adding a tag does (`seqStart`). Someone who unsubscribed is never put back by an import or a bulk action, only one at a time, by hand, after a question.
+
 ## 3.53.0: events of several days, call to booking, films sold elsewhere
 
 - `p.eventEnd` is the last day, set only for an event of more than one day. **Never compare `eventDate` to ask whether a day is taken**: use `evOn(p, day)`, `evMeet(a, b)`,

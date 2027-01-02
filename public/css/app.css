@@ -2206,3 +2206,15 @@ details.card.et-sec,#content details.card.et-sec{padding:0;margin-bottom:6px;bor
 
 /* a locked film sold on the studio's own link: the box for it shows only when that is picked */
 .gal-film-own{display:none;margin-top:4px}.gal-film:has(option[value=link]:checked) .gal-film-own{display:block}
+
+/* the email list: numbers, tags, filters and picking many people */
+.el-kpi{text-align:left;font:inherit;color:inherit;cursor:pointer} .el-kpi:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.el-side{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;margin:14px 0} .el-side>div:only-child{grid-column:1/-1}
+.el-tags{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .el-tag{display:inline-flex;gap:7px;align-items:center;min-height:36px;padding:6px 13px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;max-width:100%;overflow-wrap:anywhere;text-align:left} .el-tag b{font-weight:650;color:var(--muted)} .el-tag:hover{border-color:var(--accent-text)} .el-tag.on{background:var(--ink);border-color:var(--ink);color:var(--surface)} .el-tag.on b{color:inherit} .el-tag:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.el-grow{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;align-items:end;height:88px} .el-grow div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:100%;font-size:11.5px;color:var(--muted)} .el-grow i{width:100%;max-width:26px;border-radius:5px 5px 2px 2px;background:var(--accent)} .el-grow i.z{background:var(--line-2)}
+.el-find{display:flex;flex-wrap:wrap;gap:8px} .el-find .inp{width:auto;flex:0 1 auto;max-width:100%} .el-find #el-q{flex:1 1 220px}
+.el-sum{margin:14px 0 6px;flex-wrap:wrap} .el-all{padding:8px 0;border-bottom:1px solid var(--line)}
+.el-bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;margin:8px 0;border-radius:var(--r);background:color-mix(in srgb,var(--accent) 10%,var(--surface));border:1px solid var(--line)}
+.el-list .item.picked{background:color-mix(in srgb,var(--accent) 7%,transparent)} .el-who{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;flex-direction:column;gap:2px} .el-who:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px} .el-who:hover b{text-decoration:underline} .el-mail{overflow-wrap:anywhere} .el-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:2px}
+@media (max-width:760px){.el-side{grid-template-columns:minmax(0,1fr);gap:18px} .el-find .inp{flex:1 1 calc(50% - 4px);min-width:0} .el-find #el-q{flex:1 1 100%} .el-bulk{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} .el-bulk>*{flex:none} .el-tags{max-height:none}}
+#el-tagwin .item{flex-wrap:nowrap} #el-tagwin .item .btn{flex:none}
