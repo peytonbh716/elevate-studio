@@ -644,6 +644,10 @@ ACT['help.tour'] = () => { V.tutQ = ''; V.tutG = ''; welcomeTour(false); };
 ACT['help.find'] = d => { $('#search-pop')?.classList.add('hide'); V.tutQ = ''; V.tutG = ''; welcomeTour(false, d.id, d.part); };
 /* What changed: after an update, one small note with a button. Newest first; a few plain lines each. */
 const WHATS_NEW = [
+  ['3.56.0', [
+    ['Prices in their own currency', 'Ask what people charge or what their budget is, and someone in London sees pounds while someone in Toronto sees Canadian dollars. Open a choice question in your form and tick it. We fill in round amounts for you to check.'],
+    ['Email list forms with more than one page', 'Ask for a name and email first, then your questions. People can go on your list as soon as they press Next, even if they never finish. It is in the form settings, next to My email list only.']
+  ]],
   ['3.55.0', [
     ['See who opens and clicks', 'Every campaign and sequence now shows how many people opened it, clicked, unsubscribed, or never got it. Open Messages, Email list, Reports. Press a number to see who, then email or tag them. Counting starts with the emails you send from today.'],
     ['Test two subject lines', 'Write two, and part of your list gets each one. Everyone else gets the one that does better.'],
