@@ -24,7 +24,21 @@
       <button class="btn primary block" id="sub-submit">Sign up</button>
       <p class="small muted">You can leave at any time with the link at the bottom of every email.</p>
     </form>
+    <form id="topics" class="stack hide" style="margin-bottom:18px">
+      <div id="topic-list" class="stack tight"></div>
+      <button class="btn primary block" id="topics-save">Save what I get</button>
+    </form>
     <button class="btn primary block hide" id="unsub-btn">Unsubscribe</button>
+    <form id="why" class="stack hide">
+      <p class="small">Mind saying why? It is optional.</p>
+      <div class="stack tight">
+        <label class="check"><input type="radio" name="why" value="often"><span>Too many emails</span></label>
+        <label class="check"><input type="radio" name="why" value="notme"><span>Not for me</span></label>
+        <label class="check"><input type="radio" name="why" value="never"><span>I never signed up</span></label>
+        <label class="check"><input type="radio" name="why" value="other"><span>Another reason</span></label>
+      </div>
+      <button type="button" class="btn block" id="back-btn">That was a mistake, keep me on</button>
+    </form>
   </div>
 </main>
 <script src="/js/subscribe.js"></script>
