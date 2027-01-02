@@ -1,6 +1,6 @@
 // GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
-export const VERSION = "3.55.1";
+export const VERSION = "3.56.0";
 // How this copy was put online (see buildInfo in scripts/build.mjs). Status reads it to say how updates arrive.
 export const BUILD = {"ci":false,"repo":"","branch":"main","auto":true,"early":false,"flow":"# Keeps this copy of Elevate on the newest version. It runs by itself once a day, and you can run it any time:\n# Actions, then \"Update Elevate\", then \"Run workflow\".\n#\n# It replaces the program, never the data. Your clients, projects and settings live in your Cloudflare database.\n# It leaves wrangler.jsonc alone (that file says which database and address are yours) and CUSTOM.md too.\n# If you or Claude changed the code in this copy, turn this off first (Actions, \"Update Elevate\", the \"...\" menu,\n# \"Disable workflow\"): an update replaces changed files with the standard ones.\nname: Update Elevate\non:\n  schedule:\n    - cron: \"23 9 * * *\"\n  workflow_dispatch:\npermissions:\n  contents: write\nenv:\n  ELEVATE_SOURCE: https://github.com/peytonbh716/elevate-studio.git\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n      - uses: actions/checkout@v4\n      - name: Get the newest version\n        run: |\n          git clone --depth 1 \"$ELEVATE_SOURCE\" /tmp/elevate-new\n          bash /tmp/elevate-new/scripts/apply-update.sh /tmp/elevate-new .\n","name":"elevate"};
 // The email markup from core.js, on its own, for sendOne in worker.js.
@@ -132,6 +132,19 @@ const LANDS = 'AD AE AF AG AI AL AM AO AR AT AU AW AX AZ BA BB BD BE BF BG BH BI
 const LAND_EU = 'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' '), LAND_EURO = LAND_EU.filter(c => !['CZ', 'DK', 'HU', 'PL', 'RO', 'SE'].includes(c));
 const LAND_X = { EUR: LAND_EURO, XOF: 'BF BJ CI GW ML NE SN TG'.split(' '), XAF: 'CF CG CM GA GQ TD'.split(' '), XCD: 'AG AI DM GD KN LC MS VC'.split(' '), XPF: ['NC', 'PF', 'WF'] };
 function landHome() { const c = curNow(), one = c.slice(0, 2); return LAND_X[c] || (LANDS.includes(one) ? [one] : ['US']); }   // a currency code starts with its country's code
+// The currency people use in a country, or '' when it is not known here. Most currency codes start with the country's own.
+const LAND_MORE = { EUR: 'AD MC SM VA ME XK'.split(' '), GBP: ['GG', 'IM', 'JE'], CHF: ['LI'], USD: 'AS EC FM GU MH MP PR PW SV TC TL UM VG VI'.split(' '), DKK: ['FO', 'GL'], AUD: ['CC', 'CX', 'KI', 'NF', 'NR', 'TV'], NZD: ['CK', 'NU', 'PN', 'TK'] };
+const curOfLand = land => { const l = String(land || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(l)) return ''; for (const m of [LAND_X, LAND_MORE]) { const hit = Object.keys(m).find(c => m[c].includes(l)); if (hit) return hit; } return CUR_ALL.find(c => c.slice(0, 2) === l) || ''; };
+/* A choice like "$2k-$5k" in another currency, as a start the owner checks and changes ("Show prices in each visitor's own currency" on a form).
+   CUR_RATE is roughly what one US dollar was worth in January 2027. It only fills in these words. Never use it to charge, add up or convert real money. */
+const CUR_RATE = { USD: 1, CAD: 1.4, GBP: 0.75, AUD: 1.5, EUR: 0.88, NZD: 1.72, CHF: 0.8, SEK: 9.5, NOK: 10, DKK: 6.5, ZAR: 17.5, INR: 88, MXN: 18.5, SGD: 1.3, HKD: 7.8, AED: 3.67, JPY: 150, BRL: 5.4, PHP: 58, PLN: 3.7 };
+const curSign = c => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(0).replace(/[\d.,\s]+/g, '') || '$'; } catch (e) { return '$'; } };
+// A round number close to n: 6.9 is 7, 13.8 is 14, 34 is 35, 6,870 is 7,000.
+const curRound = n => { if (!(n > 0)) return 0; const p = Math.pow(10, Math.floor(Math.log10(n))), m = n / p, step = m < 2 ? (n >= 10 ? 0.1 : 0.5) : n >= 10 ? 0.5 : 1; return Number((Math.round(m / step) * step * p).toFixed(2)); };
+function curWords(text, from, to) {
+  const k = CUR_RATE[to] / CUR_RATE[from]; if (!k || from === to) return String(text || ''); const a = curSign(from), b = curSign(to), esc1 = a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return String(text || '').replace(new RegExp(`(${esc1}\\s?)?(\\d[\\d,]*(?:\\.\\d+)?)(\\s?[kKmM]\\b)?`, 'g'), (all, sign, num, unit) => { const n = curRound(Number(num.replace(/,/g, '')) * k); return (sign ? b + (b.length > 1 && !/\s$/.test(sign) ? ' ' : '') : '') + n.toLocaleString('en-US') + (unit || ''); }).replace(new RegExp('\\b' + from + '\\b', 'g'), to);
+}
 function shipTo() { const v = ((S.settings || {}).store || {}).ship; if (v === 'all') return LANDS; const l = Array.isArray(v) ? v.filter(c => LANDS.includes(c)) : []; return l.length ? l : landHome(); }
 const r2 = n => (curWhole() ? Math.round(Number(n) || 0) : r2n(n));
 const pad = n => String(n).padStart(2, '0');
@@ -1668,10 +1681,25 @@ function formAnswerRows(form, answers, all) {
   return ((form || {}).fields || []).filter(fl => !ANSWER_SKIP.includes(fl.type) && !fl.listAgree && (all || !['contact.name', 'contact.email', 'contact.phone'].includes(fl.map))).map(fl => [plain(cfSaid(fl.label, form, a), 300).replace(/\s+/g, ' ') || 'Answer', plain(a[fl.id], 2000)]).filter(x => x[1]).slice(0, 60);
 }
 // Somebody sent a list-only form: onto the list, what else they said kept with them, a note for the studio, and the form's own events for Meta.
-function listFormIn(form, answers, web) {
-  const d = formLeadData(form, answers), email = d.email || answers[((form.fields || []).find(x => x.type === 'email') || {}).id] || '', r = formToList(form, answers), s = r && r.sub, said = formAnswerRows(form, answers);
-  form.listN = (Number(form.listN) || 0) + 1; if (s && said.length) s.said = said.slice(0, 20).map(x => [x[0].slice(0, 120), x[1].slice(0, 500)]);
-  emit('list.joined', null, { fid: form.id, form: form.name, name: d.name || '', email, again: !!(r && !r.joined), said });
+const listMail = (form, a) => String(formLeadData(form, a).email || a[((form.fields || []).find(x => x.type === 'email') || {}).id] || '').trim();
+const listSaid = (s, said) => { if (s && said.length) s.said = said.slice(0, 20).map(x => [x[0].slice(0, 120), x[1].slice(0, 500)]); };
+/* Saved in two goes (form.early): people are added the moment they press Next after their email, so they get their emails even if they stop there. What they
+   answer after that is kept with them. s.part = { f: the form, k: the key their page holds, at, made: this form is what added them } until the form is sent.
+   No Meta event goes out before the whole form is in: the rules may read answers that come later. */
+const listOpen = (form, key) => (key && (S.subscribers || []).find(s => s.part && s.part.f === form.id && s.part.k === key && Date.now() - s.part.at < 864e5)) || null;
+// They went back and corrected their email: the address typed by mistake comes off again, if this form is what added it.
+function listSwap(form, answers, open) { const mail = listMail(form, answers).toLowerCase(); if (!open || !mail || open.email === mail) return open; if (open.part.made) S.subscribers = S.subscribers.filter(s => s !== open); else delete open.part; return null; }
+function listFormPart(form, answers, key) {
+  const said = formAnswerRows(form, answers), had = listOpen(form, key); if (key && !had) return ''; let s = listSwap(form, answers, had); if (s) { listSaid(s, said); return s.part.k; }
+  const r = formToList(form, answers); s = r && r.sub; if (!s) return '';   // no email yet, or they have to tick a box first
+  s.part = { f: form.id, k: mkToken(), at: Date.now(), made: !!r.joined }; if (!had) { form.listN = (Number(form.listN) || 0) + 1; emit('list.joined', null, { fid: form.id, form: form.name, name: formLeadData(form, answers).name || '', email: s.email, again: !r.joined, said }); }
+  listSaid(s, said); return s.part.k;
+}
+function listFormIn(form, answers, web, resume) {
+  const had = listOpen(form, resume), open = listSwap(form, answers, had);
+  const d = formLeadData(form, answers), email = listMail(form, answers), r = open ? { sub: open, joined: false } : formToList(form, answers), s = r && r.sub, said = formAnswerRows(form, answers);
+  if (!had) form.listN = (Number(form.listN) || 0) + 1; listSaid(s, said); if (s) delete s.part;
+  if (!had || said.length) emit('list.joined', null, { fid: form.id, form: form.name, name: d.name || '', email, again: !!(r && !r.joined), rest: !!had, said });
   // One event for each person and rule, however often they send it: the id is the person's own.
   const key = 'l.' + form.id + '.' + (s ? s.id : uid('x')), who = { name: d.name || '', email, phone: d.phone || '', web: web || {} };
   (form.metaRules || []).slice(0, 10).forEach(r1 => { const name = metaName(r1.event); if (name && formRuleHit(r1, form, answers)) emit('action.meta', null, { name, custom: true, id: key + '.' + r1.id, who }); });
@@ -3488,12 +3516,16 @@ function cfCalcs(form, a) {
     if (!ok || n == null || !isFinite(n)) return; val[fl.id] = n; out[fl.id] = cfCalcText(fl, n, form); });
   return out;
 }
+/* A choice can be worded in the visitor's own money. The server works out their country and sends fl.show, the words for each choice in the order of the
+   choices. Only what people read changes: the answer that is sent and every rule still go by the choice as the studio wrote it. */
+const cfChoice = (fl, v) => { const i = (fl.options || []).indexOf(v), s = i >= 0 && (fl.show || [])[i]; return s ? String(s) : String(v); };
+const cfSeen = (fl, v) => !fl || !Array.isArray(fl.show) ? v : fl.type === 'checks' ? optPicks(v, fl.options).map(x => cfChoice(fl, x)).join(', ') : cfChoice(fl, v);
 /* An earlier answer inside a later question: {{question id}}, {{question id:first}} for the first word of a name, and {{question id|words}} for what to say
    when there is no answer. Web addresses and link marks are taken out of an answer, so nothing somebody types can become a link. */
 const CF_TOK = /\{\{\s*([\w-]{1,60})(:first)?\s*(?:\|([^{}]*))?\}\}/g, cfHasTok = t => typeof t === 'string' && t.includes('{{');
 function cfFill(text, form, a) {
   if (!cfHasTok(text)) return text; let gap = false;
-  const out = text.replace(CF_TOK, (m, id, first, other) => { const fl = (form.fields || []).find(x => x.id === id); let v = fl ? String((a || {})[id] == null ? '' : a[id]).replace(/https?:\/\//gi, '').replace(/[[\]{}]/g, '').trim() : ''; if (first) v = v.split(/\s+/)[0]; v = v.slice(0, 200) || String(other || '').trim(); if (!v) gap = true; return v; });
+  const out = text.replace(CF_TOK, (m, id, first, other) => { const fl = (form.fields || []).find(x => x.id === id); let v = fl ? String((a || {})[id] == null ? '' : cfSeen(fl, a[id])).replace(/https?:\/\//gi, '').replace(/[[\]{}]/g, '').trim() : ''; if (first) v = v.split(/\s+/)[0]; v = v.slice(0, 200) || String(other || '').trim(); if (!v) gap = true; return v; });
   return gap ? out.replace(/ +([,.!?;:])/g, '$1').replace(/^[\s,]+/, '').replace(/ {2,}/g, ' ') : out;
 }
 /* Conversational logic, for forms that ask one question at a time. form.branches: { any, when: [conditions], then: 'show' | 'skip' | 'jump' | 'end', q, end }.
@@ -3877,10 +3909,19 @@ function formTalkView(f) {
   const ends = (f.ends || []).slice(0, 20).map(e => { if (e.go === 'cal') { const c = formCalendar(f, Object.assign({}, e.cal || {}, { when: 'after' })); if (c) cals[e.id] = c; } return { id: str(e.id, 60), title: str(e.title, 300), body: str(e.body, 3000), go: e.go === 'url' && /^https:\/\//i.test(e.url || '') ? 'url' : e.go === 'cal' && cals[e.id] ? 'cal' : 'msg', url: e.go === 'url' && /^https:\/\//i.test(e.url || '') ? str(e.url, 500) : '' }; });
   return { ends, cals, branches: (f.branches || []).slice(0, 60).map(r => ({ id: str(r.id, 60), any: !!r.any, then: str(r.then, 5), q: str(r.q, 60), end: str(r.end, 60), when: (r.when || []).slice(0, 8).map(condView) })) };
 }
-function publicFormView(token) {
+/* "Show prices in each visitor's own currency" on a choice question: fl.money with fl.curs = { GBP: ['Under £1.5k', ...] } in the order of the choices. land is the
+   visitor's country from Cloudflare; pick is a currency asked for in the address (?cur=GBP), so the owner can look. Anyone else sees the studio's own words,
+   with the currency said when it is not the one they use at home. */
+function formMoney(fl, land, pick) {
+  if (!fl.money || fl.priced || !['select', 'radio', 'checks'].includes(fl.type)) return {}; const home = curNow(), cur = curOk(pick) ? pick : curOfLand(land), l = cur !== home && (fl.curs || {})[cur], ok = Array.isArray(l) && l.some(x => String(x || '').trim());
+  return { ...(ok ? { show: (fl.options || []).map((o, i) => str(l[i], 200).trim() || o) } : {}), curSay: ok ? 'Prices in ' + cur : cur === home ? '' : 'Prices in ' + home };
+}
+// x: the form's token, or { t, land, pick } with the visitor's country (formMoney).
+function publicFormView(x) {
+  const { t: token, land, pick } = typeof x === 'string' ? { t: x } : x || {};
   const f = formByToken(token); if (!f) return null; const fst = formStyleNow(f);
-  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: formListOnly(f) ? Object.assign(pubTags() || {}, { metaLead: false }) : pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, partAt: f.early ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, ...formTalkView(f), fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
-    cur: moneySign(), whole: curWhole(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => fl.type === 'calc' ? { id: fl.id, type: 'calc', label: '', fmt: fl.fmt === 'num' ? 'num' : '', options: [], logic: [], calc: { zero: !!(fl.calc || {}).zero, parts: ((fl.calc || {}).parts || []).slice(0, 12).map(x => ({ op: str(x.op, 1), k: x.k === 'n' ? 'n' : 'f', f: str(x.f, 60), n: x.k === 'n' ? Number(x.n) || 0 : 0 })) } } : ({ ...(fl.num ? { num: true, vals: (fl.vals || []).slice(0, 100).map(n => n === '' || n == null || !isFinite(Number(n)) ? '' : Number(n)) } : {}), maxMB: Number(fl.maxMB) || 0, priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
+  return { lookup: (f.spam || {}).check === false ? '' : ((f.fields.find(fl => fl.map === 'contact.phone') || {}).id || ''), studio: S.settings.studio.name, tags: formListOnly(f) ? Object.assign(pubTags() || {}, { metaLead: false }) : pubTags(), look: clientLook(), form: { id: f.id, kind: f.kind, name: f.name, intro: f.intro || '', thanks: f.thanks || '', thanksBody: f.thanksBody || '', redirect: /^https?:\/\//i.test(f.redirect || '') ? f.redirect : '', early: !!f.early, hold: formListOnly(f), partAt: f.early && !formListOnly(f) ? str(f.partAt, 60) : '', pickDate: !!f.pickDate, flow: f.flow === 'steps' ? 'steps' : '', booking: formBooking(f), style: fst, ...formTalkView(f), fonts: myFonts().filter(m => Object.keys(fst).some(k => /font$/i.test(k) && fst[k] === m.name)), css: str(f.css, 20000), code: str(f.code, 20000),
+    cur: moneySign(), whole: curWhole(), showPrices: f.showPrices !== false, fields: f.fields.map(fl => fl.type === 'calc' ? { id: fl.id, type: 'calc', label: '', fmt: fl.fmt === 'num' ? 'num' : '', options: [], logic: [], calc: { zero: !!(fl.calc || {}).zero, parts: ((fl.calc || {}).parts || []).slice(0, 12).map(x => ({ op: str(x.op, 1), k: x.k === 'n' ? 'n' : 'f', f: str(x.f, 60), n: x.k === 'n' ? Number(x.n) || 0 : 0 })) } } : ({ ...(fl.num ? { num: true, vals: (fl.vals || []).slice(0, 100).map(n => n === '' || n == null || !isFinite(Number(n)) ? '' : Number(n)) } : {}), maxMB: Number(fl.maxMB) || 0, priced: !!fl.priced && f.showPrices !== false, prices: fl.priced && f.showPrices !== false ? (fl.prices || []).slice(0, 100).map(n => Number(n) || 0) : [], id: fl.id, type: fl.type, label: fl.label, required: !!fl.required, options: fl.options || [], ...formMoney(fl, land, pick), help: fl.help || '', placeholder: fl.placeholder || '', width: fl.width || '', optStyle: str(fl.optStyle, 10), optCols: Number(fl.optCols) || 0, btn: str(fl.btn, 40), text: fl.text || '', day: fl.type === 'date' && fl.map === 'project.eventDate', src: fl.src || '', param: fl.param || '', value: fl.value || '', logic: (fl.logic || []).slice(0, 20).map(r => ({ is: str(r.is, 200), then: str(r.then, 6), url: r.then === 'endurl' && /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) })), endTitle: str(f.endTitle, 200), endBody: str(f.endBody, 2000),
     // Rules that end the form go to the page so it can stop before anything is sent. Rules that only choose where to go afterwards stay here.
     rules: (f.rules || []).filter(r => r && (r.then === 'end' || r.then === 'page')).slice(0, 20).map(r => ({ then: r.then, to: r.then === 'page' ? Number(r.to) || 0 : 0, any: !!r.any, when: (r.when || []).slice(0, 8).map(c => ({ f: str(c.f, 60), op: str(c.op, 10), v: str(c.v, 200) })), msg: str(r.msg, 600), url: /^https:\/\//i.test(r.url || '') ? str(r.url, 500) : '' })) } };
 }
@@ -4070,7 +4111,7 @@ function publicFormSubmit(token, raw, x) {
   const walk = cfTalk(f) ? cfWalk(f, clean) : null, a = walk ? walk.a : cfCalcs(f, clean);
   if (o.bot) { f.blocked = (Number(f.blocked) || 0) + 1; return { thanks: f.thanks, redirect: '' }; }   // a bot is thanked and nothing is kept
   // Someone whose details were already saved (form.early): the answers they have given since are added to that lead, also when a rule ended the form.
-  if (o.part && formListOnly(f)) return { resume: '' };   // nothing is kept until a list-only form is sent
+  if (o.part && formListOnly(f)) { if (!f.early || !listMail(f, a)) return { resume: '' }; const fake2 = leadLooksFake(f, a); if (fake2) return { error: fake2 }; return { resume: listFormPart(f, a, o.resume) }; }
   if (o.part && o.resume) {
     if (!f.early) return { resume: '' };
     const at = S.formSends.find(s => s.formId === f.id && s.early && s.part && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5), p = at && proj(at.projectId); if (!p) return { resume: '' };
@@ -4109,7 +4150,7 @@ function publicFormSubmit(token, raw, x) {
   const fake = fakeLead(); if (fake) return { error: fake };
   const open = o.resume ? S.formSends.find(s => s.formId === f.id && s.part && s.resume && s.resume === o.resume && Date.now() - new Date(s.sentAt).getTime() < 864e5) : null;
   const wasEarly = !!(open && open.early), p = formListOnly(f) ? null : open ? finishLeadForm(f, a, open) : submitLeadForm(f, a, { join: !!bk });
-  if (formListOnly(f)) listFormIn(f, a, o.web); if (p && open) emit('form.finished', p, { form: f.name, label: formLabel(f), fid: f.id });
+  if (formListOnly(f)) listFormIn(f, a, o.web, o.resume); if (p && open) emit('form.finished', p, { form: f.name, label: formLabel(f), fid: f.id });
   if (p && wasEarly) { delete open.early; open.status = 'submitted'; const c = contactOf(p); if (c && Array.isArray(c.tags)) c.tags = c.tags.filter(t => t !== FORM_EARLY_TAG); }
   web(p); if (p) formToList(f, a); if (p && fl0.length) { const fs = S.formSends.filter(s => s.formId === f.id && s.projectId === p.id).pop(); if (fs) fs.files = (fs.files || []).concat(fl0.map(z => ({ id: z.id, field: z.field, name: z.name, size: z.size }))).slice(-80); log(p, 'form', `Sent ${fl0.length} file${fl0.length === 1 ? '' : 's'} with "${f.name}"`); }
   const ending = walk && walk.end; if (p && ending) formEnded(p, f, ending);
@@ -4342,7 +4383,7 @@ function ownerAlerts() {
     // A form set not to tell the studio (form.alert === false) never does. fmA: what they answered, when it came from a form.
     const fm = (e.data || {}).fid ? S.forms.find(x => x.id === e.data.fid) : null; if (fm && fm.alert === false && ['lead.created', 'lead.again', 'form.finished', 'list.joined'].includes(e.type)) return;
     const fmText = rows => (rows.length ? '\n\n' + rows.map(r => `**${r[0]}**\n${r[1]}`).join('\n\n').slice(0, 12000) : '');
-    if (e.type === 'list.joined') { const d = e.data; if (a.inquiry !== false) out.push({ to, subject: `${formLabel(fm) || d.form}: ${d.name || d.email}`, body: `${d.name || d.email} just joined your email list.\n\nEmail: ${d.email}\nForm: ${d.form}${fmText(d.said || [])}\n\nOpen your email list: ${PORTAL_BASE}/app#list`, url: '/app#list' }); return; }
+    if (e.type === 'list.joined') { const d = e.data; if (a.inquiry !== false) out.push({ to, subject: `${formLabel(fm) || d.form}: ${d.name || d.email}`, body: `${d.name || d.email} ${d.rest ? 'finished your form' : 'just joined your email list'}.\n\nEmail: ${d.email}\nForm: ${d.form}${fmText(d.said || [])}\n\nOpen your email list: ${PORTAL_BASE}/app#list`, url: '/app#list' }); return; }
     const p = proj(e.projectId); if (!p) return; const fmS = fm ? S.formSends.filter(x => x.projectId === p.id && x.formId === fm.id).pop() : null, fmA = fmS ? (fmS.part ? '\n\nThey are still filling in the form. You get the rest when they send it.' : '') + fmText(formAnswerRows(fm, fmS.answers)) : ''; const hh = /^appointment\./.test(e.type) && (e.data || {}).host && (e.data || {}).host !== HOST_ME ? hostById(e.data.host) : null; const n0 = out.length, c = contactOf(p), who = coupleName(c), link = `\n\nOpen in your CRM: ${PORTAL_BASE}/app#project-${p.id}`, d = e.data || {};
     if (e.type === 'lead.created' && a.inquiry !== false) { const nw = leadWords(d.form), from = d.form ? `\nForm: ${d.via || d.form}` : d.via ? `\nCame from: ${d.via}` : ''; out.push({ to, subject: `New ${nw}: ${who}`, body: `${who} just came in${p.eventDate ? ' for ' + evLong(p) : ''}${p.venue ? ' at ' + p.venue : ''}.\n\nEmail: ${c.email || 'not given'}\nPhone: ${c.phone || 'not given'}${from}${fmA}${link}` });
       // The lead has an owner: that person hears about it too, at their own address. Never twice to the same address.

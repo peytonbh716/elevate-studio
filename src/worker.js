@@ -2920,11 +2920,13 @@ app.get('/book/:slug/calendar/:token', limit('pget', 120, 6e4), wrap(async (req,
 }));
 app.get('/api/public/form/:token', limit('pget', 120, 6e4), wrap(async (req, res) => {
   if (!tokenOk(req.params.token)) throw new HttpError(404, 'This form is not available.');
-  const out = await formOpen(req.params.token, baseUrl(req)); if (!out) throw new HttpError(404, 'This form is not available.'); res.json(out);
+  const out = await formOpen(req.params.token, baseUrl(req), formLand(req)); if (!out) throw new HttpError(404, 'This form is not available.'); res.json(out);
 }));
 // What a visitor needs to fill in a form, or null. Reads the settings and the forms only, never the leads.
-async function formOpen(token, base) {
-  const see = api => api.call('publicFormView(a)', token), sid = studioOfToken(token);
+// The visitor's country, as Cloudflare sees it. Used for the currency on a form and not kept.
+const formLand = req => ({ land: String((req.raw && req.raw.cf && req.raw.cf.country) || '').slice(0, 2), pick: String(req.query.cur || '').toUpperCase().slice(0, 3) });
+async function formOpen(token, base, w) {
+  const see = api => api.call('publicFormView(a)', { t: token, land: (w || {}).land || '', pick: (w || {}).pick || '' }), sid = studioOfToken(token);
   const r = (await peekStudio('id', sid, base, ['settings', 'forms', 'workflows'], see).catch(() => null)) || (await withStudio(sid, base, see).catch(() => ({ out: null }))); if (!r.out) return null;
   const ph = r.out.lookup && r.cfg.twilio ? r.out.lookup : ''; delete r.out.lookup; r.out.stamp = formStamp(token, ph); if (!VARS.GALLERY) r.out.form.fields.forEach(f => { if (f.type === 'file') f.maxMB = Math.min(f.maxMB || 10, 10); }); return r.out;   // with no file storage, 10 MB is the most, and the form says so
 }
@@ -2943,7 +2945,7 @@ async function formPageHtml(origin, out) {
 app.get('/f/:token', limit('fpage', 240, 6e4), wrap(async (req, res) => {
   const token = req.params.token; res.set('Cache-Control', 'no-store');
   try {
-    const out = tokenOk(token) ? await formOpen(token, baseUrl(req)) : null; if (!out) return res.sendFile('/form.html');
+    const out = tokenOk(token) ? await formOpen(token, baseUrl(req), formLand(req)) : null; if (!out) return res.sendFile('/form.html');
     // Opened by its own link, a form with a calendar step belongs on the page that can show both.
     if (out.form.booking && req.query.embed !== '1' && req.get('sec-fetch-dest') === 'document') { const i = req.url.indexOf('?'); return res.redirect('/q/' + encodeURIComponent(token) + (i >= 0 ? req.url.slice(i) : '')); }
     res.type('html').send(await formPageHtml(req.origin, out));
