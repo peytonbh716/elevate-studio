@@ -35,6 +35,8 @@ const body = SOURCES.map(f => `/* ===== ${f} ===== */\n${f === 'src/ctx-extra.js
 const VERSION = JSON.parse(read('package.json')).version;
 const BUILD = buildInfo(root, process.env);
 const MARKUP = /\/\* email-markup:start \*\/([\s\S]*?)\/\* email-markup:end \*\//.exec(read('public/js/core.js'))[1].replace(/^function (emailHtml|emailPlain)\(/gm, 'export function $1(');
+// The rules for the addresses of a website's pages, on their own, for site.js.
+const PATHS = /\/\* site-paths:start \*\/([\s\S]*?)\/\* site-paths:end \*\//.exec(read('public/js/core.js'))[1].replace(/^(const|function) /gm, 'export $1 ');
 const out = `// GENERATED FILE. Do not edit. Change public/js/core.js, engine.js, seed.js or src/ctx-extra.js instead,
 // then run "npm run build" (wrangler does this for you before dev and deploy).
 export const VERSION = ${JSON.stringify(VERSION)};
@@ -42,6 +44,7 @@ export const VERSION = ${JSON.stringify(VERSION)};
 export const BUILD = ${JSON.stringify(BUILD)};
 // The email markup from core.js, on its own, for sendOne in worker.js.
 ${MARKUP}
+${PATHS}
 export function makeEngine(__G) {
   const { Date, console, crypto, TextEncoder, URLSearchParams, setTimeout, clearTimeout } = __G;
   const window = undefined, document = undefined, navigator = undefined, localStorage = undefined, location = undefined, fetch = undefined, self = undefined, process = undefined;
