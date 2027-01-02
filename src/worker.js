@@ -139,7 +139,9 @@ const MIGRATIONS = [
   // Added in 3.7.0: which of a studio's Stripe accounts a saved card belongs to ('' is the first one). A card only works in the account it was saved in.
   { v: 26, sql: ['select 1'], columns: [['autopay', 'acct', "text not null default ''"]] },
   // Added in 3.23.0: files of any size sent with a form. "obj" is where a file sits in the file storage ('' is the database); form_files are uploads on their way.
-  { v: 27, sql: ["create table if not exists form_files(id text primary key, studio_id text not null, token text not null, field text not null, name text not null, size integer not null, k text not null, part integer not null, up_id text not null default '', parts text not null default '{}', ready integer not null default 0, project_id text not null default '', created_at text not null)", 'create index if not exists form_files_studio on form_files(studio_id, created_at)'], columns: [['files', 'obj', "text not null default ''"]] }
+  { v: 27, sql: ["create table if not exists form_files(id text primary key, studio_id text not null, token text not null, field text not null, name text not null, size integer not null, k text not null, part integer not null, up_id text not null default '', parts text not null default '{}', ready integer not null default 0, project_id text not null default '', created_at text not null)", 'create index if not exists form_files_studio on form_files(studio_id, created_at)'], columns: [['files', 'obj', "text not null default ''"]] },
+  // Added in 3.53.0: a locked film can be paid for on a page of the studio's own.
+  { v: 28, sql: ['select 1'], columns: [['gallery_items', 'buy', "text not null default ''"]] }
 ];
 const SCHEMA_NOW = MIGRATIONS[MIGRATIONS.length - 1].v;
 // Queries are written the common way ($1, now(), interval) and translated once for D1.

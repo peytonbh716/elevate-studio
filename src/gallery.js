@@ -46,6 +46,8 @@ const MAX_FILE = 95e6;          // one upload request; Cloudflare's own limit is
 const DL = ['off', 'full', 'web'];   // what a client may download: nothing, the originals, or screen-size copies of photos
 const DESIGN = { layout: ['rows', 'grid', 'columns'], cover: ['full', 'split', 'none'], font: ['sans', 'serif'], tone: ['auto', 'light', 'dark'] };
 const design = v => { let d = {}; try { d = typeof v === 'string' ? JSON.parse(v || '{}') : v || {}; } catch (e) { d = {}; } const out = {}; Object.keys(DESIGN).forEach(k => { out[k] = DESIGN[k].includes(d[k]) ? d[k] : DESIGN[k][0]; }); out.watermark = cut(d.watermark, 40); out.sell = d.sell === true; out.main = idOk(d.main) ? d.main : ''; out.page = /^[\w-]{1,40}$/.test(d.page || '') ? d.page : ''; return out; };
+// The studio's own page where a locked film is paid for (a Stripe payment link, say). Only a full https address is ever kept or handed out.
+const buyLink = v => { const s = String(v || '').trim(); if (!s) return ''; try { const u = new URL(s); return u.protocol === 'https:' && !u.username && !u.password && u.hostname.includes('.') && u.href.length <= 1000 ? u.href : ''; } catch (e) { return ''; } };
 const lockedFilm = r => r.kind === 'video' && r.price > 0 && !r.paid;   // a film the client has to pay for before it plays or downloads
 const AUDIO = ['audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/x-m4a'], approval = v => { try { const a = JSON.parse(v || 'null'); return a && a.at ? { name: cut(a.name, 80), at: String(a.at) } : null; } catch (e) { return null; } };
 const emailOk = e => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(e);
@@ -102,7 +104,7 @@ export function mountGalleries(app, d) {
   const mine = async (req, id) => { const g = (await q('select * from galleries where id=$1 and studio_id=$2', [String(id || ''), req.user.studio_id]))[0], see = g && d.seeSet ? await d.seeSet(req) : null; if (!g || (see && !see.has(g.project_id))) throw new HttpError(404, 'That gallery was not found.'); return g; };
   const stats = async gid => (await q('select count(*) as n, coalesce(sum(size),0) as bytes, coalesce(sum(fav),0) as favs, coalesce(sum(dl),0) as dls from gallery_items where gallery_id=$1 and ready=1', [gid]))[0] || {};
   const outG = async (g, base) => { const s = await stats(g.id), ls = await q('select items, sent_at from gallery_lists where gallery_id=$1', [g.id]); s.favs = new Set(ls.flatMap(l => ids(l.items))).size; s.sent = ls.filter(l => l.sent_at).length; s.people = Number(((await q('select count(*) as n from gallery_visitors where gallery_id=$1', [g.id]))[0] || {}).n) || 0; s.notes = Number(((await q('select count(*) as n from gallery_notes where gallery_id=$1', [g.id]))[0] || {}).n) || 0; return { id: g.id, projectId: g.project_id, name: g.name, url: `${await home(g.studio_id, base)}/g/${g.token}`, pin: !!g.pin_hash, proof: !!g.proof, approved: approval(g.approved), music: !!g.music, notes: s.notes, password: !!g.pass_hash, expires: g.expires, downloads: DL[g.downloads] || 'off', design: design(g.design), askEmail: !!g.ask_email, sent: s.sent, people: s.people, live: !!g.live, cover: g.cover, sections: sections(g), views: g.views, lastView: g.last_view, count: Number(s.n) || 0, bytes: Number(s.bytes) || 0, favs: Number(s.favs) || 0, dls: Number(s.dls) || 0 }; };
-  const outI = r => ({ id: r.id, pos: r.pos, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.size, dl: r.dl, title: r.title || '', price: (r.price || 0) / 100, paid: !!r.paid, stills: Number(r.stills) || 0, rev: Number(r.rev) || 0 });
+  const outI = r => ({ id: r.id, pos: r.pos, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.size, dl: r.dl, title: r.title || '', price: (r.price || 0) / 100, paid: !!r.paid, buy: r.buy || '', stills: Number(r.stills) || 0, rev: Number(r.rev) || 0 });
   // A payment for a film is recorded on the order. The film itself is marked paid the next time the gallery is opened, so it stays open for everyone with the link.
   const syncPaid = async (g, rows) => { if (!rows.some(lockedFilm)) return; const got = await shop.films(g.studio_id, { galleryId: g.id }).catch(() => []); for (const r of rows) if (lockedFilm(r) && got.includes(r.id)) { await q('update gallery_items set paid=1 where id=$1 and gallery_id=$2', [r.id, g.id]); r.paid = 1; } };
 
@@ -150,7 +152,8 @@ export function mountGalleries(app, d) {
   app.post('/api/galleries/:id/items/:item/info', auth, staff, sameSite, wrap(async (req, res) => {
     const g = await mine(req, req.params.id), b = req.body || {}, it = (await q('select * from gallery_items where id=$1 and gallery_id=$2', [String(req.params.item), g.id]))[0]; if (!it) throw new HttpError(404, 'That file was not found.'); const set = {};
     if (typeof b.title === 'string') set.title = cut(b.title, 80);
-    if (b.price != null) { const c = Math.round(Number(b.price) * 100); if (!(c >= 0 && c <= 5e10)) throw new HttpError(400, 'That price is too high.'); if (it.kind !== 'video' && c) throw new HttpError(400, 'Only a film can have a price to unlock.'); set.price = c; if (!c) set.paid = 0; }
+    if (b.price != null) { const c = Math.round(Number(b.price) * 100); if (!(c >= 0 && c <= 5e10)) throw new HttpError(400, 'That price is too high.'); if (it.kind !== 'video' && c) throw new HttpError(400, 'Only a film can have a price to unlock.'); set.price = c; if (!c) { set.paid = 0; set.buy = ''; } }
+    if (typeof b.buy === 'string' && it.kind === 'video' && set.price !== 0) { const u = buyLink(b.buy); if (b.buy.trim() && !u) throw new HttpError(400, 'Paste the full link, starting with https://'); set.buy = u; }
     if (b.stills != null && it.kind === 'video') set.stills = Math.max(0, Math.min(STILLS, Math.round(Number(b.stills) || 0)));
     if (typeof b.paid === 'boolean') set.paid = b.paid ? 1 : 0;
     if (b.w != null && b.h != null) { set.w = Math.max(0, Math.min(60000, Math.round(Number(b.w) || 0))); set.h = Math.max(0, Math.min(60000, Math.round(Number(b.h) || 0))); }
@@ -241,7 +244,7 @@ export function mountGalleries(app, d) {
     if (!okKey) { delete st.store; return res.json({ studio: st, locked: true, name: g.name }); }
     if (req.query.seen === '1') await q('update galleries set views=views+1, last_view=$1 where id=$2', [now(), g.id]);
     const rows = await q('select * from gallery_items where gallery_id=$1 and ready=1 order by pos, created_at', [g.id]); await syncPaid(g, rows);
-    const items = rows.map(r => Object.assign({ id: r.id, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.kind === 'photo' ? 0 : r.size }, r.rev > 1 ? { rev: r.rev } : {}, r.title ? { title: r.title } : {}, r.stills >= 3 && !lockedFilm(r) ? { later: 1 } : {}, lockedFilm(r) ? { locked: true, cents: r.price, size: 0 } : {}));
+    const items = rows.map(r => Object.assign({ id: r.id, sec: r.sec, name: r.name, kind: r.kind, w: r.w, h: r.h, size: r.kind === 'photo' ? 0 : r.size }, r.rev > 1 ? { rev: r.rev } : {}, r.title ? { title: r.title } : {}, r.stills >= 3 && !lockedFilm(r) ? { later: 1 } : {}, lockedFilm(r) ? Object.assign({ locked: true, cents: r.price, size: 0 }, buyLink(r.buy) ? { buy: buyLink(r.buy) } : {}) : {}));
     const names = g.proof ? Object.fromEntries((await q('select email, name from gallery_visitors where gallery_id=$1', [g.id])).map(v => [v.email, v.name])) : {};
     const notes = g.proof ? (await q('select * from gallery_notes where gallery_id=$1 order by created_at', [g.id])).map(n => ({ item: n.item_id, who: names[n.email] || 'A guest', text: n.text, at: n.created_at, t: Number(n.t) >= 0 ? Number(n.t) : -1 })) : [];   // names only; never an email address
     const store = design(g.design).sell && !g.proof ? st.store || null : null; delete st.store;
@@ -292,7 +295,7 @@ export function mountGalleries(app, d) {
   /* Paying to unlock a film. The browser says only which film; the price is the one saved on it here. */
   app.post('/api/public/gallery/:token/film', limit('gorder', 20, 6e5), wrap(async (req, res) => {
     const { g } = await open(req, true), email = who(req), b = req.body || {}, it = idOk(b.item) ? (await q('select * from gallery_items where id=$1 and gallery_id=$2 and ready=1', [b.item, g.id]))[0] : null; if (!it) throw new HttpError(404, 'That film was not found.');
-    await syncPaid(g, [it]); if (!lockedFilm(it)) return res.json({ open: true });
+    await syncPaid(g, [it]); if (!lockedFilm(it)) return res.json({ open: true }); if (buyLink(it.buy)) return res.json({ url: buyLink(it.buy) });   // paid for on the studio's own page, never here as well
     const base = await home(g.studio_id, baseUrl(req)), token = 'o' + rid(24).replace(/[^A-Za-z0-9]/g, '').padEnd(20, '0'), back = `${base}/g/${g.token}?order=${token}`;
     const o = await shop.film(g.studio_id, baseUrl(req), { galleryId: g.id, gallery: g.name, projectId: g.project_id, email, name: cut(b.name, 80), itemId: it.id, itemName: it.title || it.name.replace(/\.[^.]+$/, ''), cents: it.price, token, url: back });
     if (!o || o.error) throw new HttpError(400, (o && o.error) || 'That could not be started.');
