@@ -1016,21 +1016,45 @@ function dmAiDone(a) {
 /* ---------- email list and campaigns ---------- */
 function subscribeOp(a) {
   const email = str(a.email, 200).toLowerCase(); if (!isEmailish(email)) return { error: 'Enter a valid email address.' };
+  // "Ask people to confirm": they wait, off the list, until they press the button in an email.
+  if ((S.settings.list || {}).confirm) {
+    S.subscribers = S.subscribers || []; let s = S.subscribers.find(x => x.email === email); if (s && s.status === 'on') return { ok: true }; if (!s) { if (S.subscribers.length >= 20000) return { error: 'This list is full.' }; s = { id: uid('sb'), email, name: str(a.name, 120), tags: [], status: 'wait', source: str(a.source, 60) || 'Sign-up form', ts: nowISO() }; S.subscribers.push(s); } ensureSubTokens(mkToken);
+    const send = !s.askAt || Date.now() - Date.parse(s.askAt) > 6e5; if (send) s.askAt = nowISO(); return { ok: true, ask: { send, to: email, first: first(s.name || str(a.name, 120)) || 'there', token: s.token, from: mailFrom().from } };
+  }
   if (!listJoin({ email, name: str(a.name, 120), source: str(a.source, 60) || 'Sign-up form', agreed: true })) return { error: 'This list is full.' }; ensureSubTokens(mkToken); return { ok: true };
 }
 function ensureSubTokens(mk) { (S.subscribers || []).forEach(s => { if (!s.token) s.token = mk(); }); }
-function unsubscribeOp(tok) { const s = (S.subscribers || []).find(x => x.token && x.token === tok); if (!s) return { error: 'This link is not valid.' }; s.status = 'off'; s.offAt = nowISO(); return { email: s.email, studio: S.settings.studio.name }; }
+const subBy = tok => (tok ? (S.subscribers || []).find(x => x.token && x.token === tok) : null);
+function confirmOp(tok) { const s = subBy(tok); if (!s) return { error: 'This link is not valid.' }; if (s.status !== 'on') { listJoin({ email: s.email, agreed: true }); s.okAt = nowISO(); } return { ok: true, studio: S.settings.studio.name }; }
+/* Topics are tags the owner lets people choose for themselves. Leaving one takes the tag off and keeps it off (s.no), whatever a form or a workflow says later. */
+const listTopics = () => ((S.settings.list || {}).topics || []).slice(0, 12);
+function prefsGet(tok) { const s = subBy(tok); if (!s) return { error: 'This link is not valid.' }; return { email: s.email, studio: S.settings.studio.name, on: s.status === 'on', topics: listTopics().map(t => ({ t, on: (s.tags || []).includes(t) })), look: lookInfo() }; }
+function prefsOp(a) {
+  const s = subBy(a.tok); if (!s) return { error: 'This link is not valid.' }; if (a.why && s.status !== 'on') s.offWhy = str(a.why, 60); if (a.back && s.status !== 'on') listJoin({ email: s.email, agreed: true });
+  if (Array.isArray(a.topics)) { const want = new Set(a.topics.map(String)), T = listTopics(), add = T.filter(t => want.has(t) && !(s.tags || []).includes(t)), off = T.filter(t => !want.has(t)); s.tags = (s.tags || []).filter(t => !off.includes(t)).concat(add); s.no = [...new Set((s.no || []).filter(t => !want.has(t)).concat(off))]; if (!s.no.length) delete s.no; if (add.length) seqStart(s, false, add); } return prefsGet(a.tok);
+}
+// Someone pressed a link in an email that tags people who do. The tag can start a sequence, like any other.
+function listTagOp(a) { const s = (S.subscribers || []).find(x => x.id === a.sid), t = str(a.tag, 40); if (!s || !t || s.status !== 'on' || (s.tags || []).includes(t) || (s.no || []).includes(t) || (s.tags || []).length >= 30) return; s.tags = (s.tags || []).concat(t); seqStart(s, false, [t]); return true; }
+// An address that does not exist, or somebody who pressed "spam": never emailed from the list again.
+function listBounce(a) { const s = (S.subscribers || []).find(x => x.id === a.sid); if (!s || s.status === 'off') return; s.status = 'off'; s.offAt = nowISO(); s.offWhy = a.why === 'complaint' ? 'complaint' : 'bounced'; return true; }
+const listTrack = () => { const L = S.settings.list || {}; return { opens: L.opens !== false, clicks: L.clicks !== false, utm: !!L.utm, base: PORTAL_BASE }; };
+// What the server has to look up before the next batch: what people did (a scheduled campaign to a segment that asks), and how each subject line is doing.
+function campaignNeeds() {
+  const now = nowISO(), l = (S.campaigns || []).filter(c => c.status === 'scheduled' && c.sendAt && c.sendAt <= now && String(c.seg || '').startsWith('seg:')).map(c => segNeeds(segOf(c.seg.slice(4)))).filter(Boolean);
+  return { eng: l.length ? [...new Set(l.flat())] : null, ab: (S.campaigns || []).filter(c => c.status === 'sending' && c.ab && !c.ab.win && c.ab.until && c.ab.until <= now).map(c => c.id) };
+}
+function unsubscribeOp(tok) { const s = (S.subscribers || []).find(x => x.token && x.token === tok); if (!s) return { error: 'This link is not valid.' }; if (s.status !== 'off') { s.status = 'off'; s.offAt = nowISO(); delete s.offWhy; } return { email: s.email, studio: S.settings.studio.name }; }
 /* The next few emails to the list: sequences first, then campaigns. A daily cap keeps a studio inside its mail provider's limit
    (Gmail allows about 500 a day). key names each email, so the server can make sure none goes out twice. */
 function campaignBatch(o) {
   if (autoPaused()) return [];   // "Pause everything"
   const n = o.n;
   const out = [], L = S.settings.list = S.settings.list || {}, addr = String(L.address || '').trim(), now = nowISO(), subs = S.subscribers || [];
-  (S.campaigns || []).forEach(c => { if (c.status === 'scheduled' && c.sendAt && c.sendAt <= now) Object.assign(c, { status: 'sending', startedAt: now, at: 0, sent: 0, failed: 0, to: subs.filter(s => s.status === 'on' && segHit(c, s)).map(s => s.id) }); });
+  (S.campaigns || []).forEach(c => { if (c.status === 'scheduled' && c.sendAt && c.sendAt <= now) Object.assign(c, { status: 'sending', startedAt: now, at: 0, sent: 0, failed: 0, to: (ids => (c.ab ? mixed(ids) : ids))((hit => subs.filter(s => s.status === 'on' && hit(s)).map(s => s.id))(segTest(c, o.eng))) }); });
   const sending = (S.campaigns || []).filter(c => c.status === 'sending'), seqs = listSeqs().filter(c => c.on && (c.steps || []).length); if (!sending.length && !seqs.length) return out;
   if (L.day !== today()) { L.day = today(); L.n = 0; } if (L.wait && L.wait > now) return out; const room = Math.min(n, Math.max(0, (o.bulk ? Number(L.bulkDay) || 5000 : Number(L.perDay) || 400) - (L.n || 0)));
-  const tally = {}, push = (c, s, key, m, step) => { tally[c.id] = (tally[c.id] || 0) + 1; const first1 = (s.name || '').trim().split(/\s+/)[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there').replace(/\{\{\s*scheduler\.link\s*\}\}/g, () => calBooking() || PORTAL_BASE + '/book/' + STUDIO_SLUG);
-    out.push({ cid: c.id, sid: s.id, key, step, unsub: PORTAL_BASE + '/api/public/unsubscribe/' + s.token, to: s.email, subject: put(m.subject), body: mailBtns(c.sig && !m.noSig ? listSigned(put(m.body)) : put(m.body)) + `\n{foot}\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
+  const tally = {}, push = (c, s, key, m, step) => { tally[c.id] = (tally[c.id] || 0) + 1; const nm = (s.name || '').trim().split(/\s+/), first1 = nm[0] || 'there', put = t => String(t || '').replace(/\{\{\s*first\s*\|([^{}]{0,40})\}\}/g, (x, d) => nm[0] || d.trim()).replace(/\{\{\s*last\s*\}\}/g, nm.length > 1 ? nm[nm.length - 1] : '').replace(/\{\{\s*email\s*\}\}/g, s.email).replace(/\{\{\s*first\s*\}\}/g, first1).replace(/\{\{\s*name\s*\}\}/g, s.name || 'there').replace(/\{\{\s*scheduler\.link\s*\}\}/g, () => calBooking() || PORTAL_BASE + '/book/' + STUDIO_SLUG);
+    out.push({ cid: c.id, sid: s.id, key, step, v: m.v || '', pre: put(m.pre), tag: m.clickTag || '', utm: c.name || '', unsub: PORTAL_BASE + '/api/public/unsubscribe/' + s.token, to: s.email, subject: put(m.subject), body: mailBtns(c.sig && !m.noSig ? listSigned(put(m.body)) : put(m.body)) + `\n{foot}\n${S.settings.studio.name}${addr ? '\n' + addr : ''}\n[Unsubscribe](${PORTAL_BASE}/unsubscribe/${s.token})` }); L.n = (L.n || 0) + 1; };
   if (seqs.length && addr) { let booked = null; const isBooked = mail => { if (!booked) { const ids = new Set(S.projects.filter(p => p.bookedAt).map(p => p.contactId)); booked = new Set(S.contacts.filter(c => ids.has(c.id)).map(c => String(c.email || '').toLowerCase())); } return booked.has(mail); };
     for (const s of subs) { if (!s.seq) continue; if (out.length >= room) break;
       for (const c of seqs) { const e = s.seq[c.id]; if (!e || e.done || e.due > now || out.length >= room) continue;
@@ -1038,7 +1062,11 @@ function campaignBatch(o) {
         if (step.subject && step.body) push(c, s, 'seq:' + c.id + ':' + step.id + ':' + s.id, step, step.id); const nx = c.steps[++e.n]; e.last = now; if (nx) e.due = new Date(Date.now() + (Number(nx.days) || 0) * 864e5).toISOString(); else e.done = 'end'; } } }
   for (const c of sending) {
     const ids = c.to || [], byId = new Map(subs.map(s => [s.id, s])); c.at = c.at || 0;
-    while (c.at < ids.length && out.length < room) { const s = byId.get(ids[c.at]); c.at++; if (!s || s.status !== 'on' || !s.token) { c.skipped = (c.skipped || 0) + 1; continue; } push(c, s, 'camp:' + c.id + ':' + s.id, c); }
+    /* Two subject lines: the first part of the list is split between them, then it waits, and the rest get the one more people opened (or clicked). */
+    if (c.ab && !c.ab.n) c.ab.n = Number(c.ab.pct) >= 100 ? 1e9 : Math.min(ids.length, Math.max(2, Math.round(ids.length * (Number(c.ab.pct) || 30) / 100)));
+    if (c.ab && !c.ab.win && c.at >= c.ab.n && c.at < ids.length) { if (!c.ab.until) { c.ab.until = new Date(Date.now() + (Number(c.ab.hours) || 4) * 36e5).toISOString(); continue; } if (c.ab.until > now) continue; const r = (o.ab || {})[c.id] || {}, k = c.ab.by === 'click' ? 'click' : 'open', A = (r.a || {})[k] || 0, B = (r.b || {})[k] || 0; c.ab.win = B > A ? 'b' : 'a'; }
+    const stop = c.ab && !c.ab.win ? Math.min(ids.length, c.ab.n) : ids.length;
+    while (c.at < stop && out.length < room) { const v = c.ab ? c.ab.win || (c.at % 2 ? 'b' : 'a') : '', s = byId.get(ids[c.at]); c.at++; if (!s || s.status !== 'on' || !s.token) { c.skipped = (c.skipped || 0) + 1; continue; } push(c, s, 'camp:' + c.id + ':' + s.id, v ? Object.assign({}, c, { v, subject: v === 'b' ? c.ab.subject : c.subject }) : c); }
     if (c.at >= ids.length) { c.status = 'sent'; c.sentAt = nowISO(); } if (out.length >= room) break;
   }
   Object.keys(tally).forEach(id => { const c = S.campaigns.find(x => x.id === id), n = tally[id]; autoLog(null, `Emailed ${n} ${n === 1 ? 'person' : 'people'} on your list: ${c.name || c.subject}`, c.kind === 'seq' ? 'Your email sequence' : c.sendAt ? 'The campaign you scheduled' : 'The campaign you sent', 'send'); });
