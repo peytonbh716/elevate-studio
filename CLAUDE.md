@@ -1575,7 +1575,7 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 ## 3.57.0: page addresses, old links, sitemap
 
 - **The rules are in core.js between `site-paths:start` and `:end`**, and `build.mjs` also exports them for `src/site.js`. `SITE_TAKEN` lists the addresses Elevate answers itself: **add a new public route there**, or a member's page or redirect could cover it.
-- A page's `slug` may now hold up to six parts (`blog/2024/3/12/ava-and-ryan`). On a studio's own domain pages are at `/<slug>`. They used to be at `/site/<slug>`, and those lead on with a 301. At `/s/<studio>` nothing moved.
+- A page's `slug` may now hold up to six parts (`blog/2024/3/12/ava-and-ryan`). On a studio's own domain pages are at `/<slug>`. They used to be at `/site/<slug>`, and those still open the page, with the new address as canonical. **Never redirect `/site/<slug>` to `/<slug>`**: a studio may have a Cloudflare rule that shows one at the other, and that becomes a loop. At `/s/<studio>` nothing moved.
 - `mine` in `src/site.js` runs inside `gate`, before every other route, only on an attached domain: page, then sitemap.xml and robots.txt, then `siteGoes` (301). A page always wins over a redirect. `/blog/<token>` posts are left alone.
 - `s.redir = [{ f, t }]` is part of the site, so draft, Publish and Undo cover it. Change it only through `siteSend`, which keeps chains short. `f` can be `blog/*`. At most 1,000.
 - `sbReslug` changes an address: links inside the site follow, and a published address gets a redirect. Renaming a published page no longer changes its address (`p.own` marks one typed by hand).
