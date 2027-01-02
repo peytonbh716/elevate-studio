@@ -1572,6 +1572,16 @@ A client someone brings over must never get an email, a bill, a late fee, a char
 - They sign as `role: 'other'` with no `py`. `signWho` can be `g:<guest id>`.
 - Automatic emails (reminders, receipts) still go to the client only.
 
+## 3.53.0: events of several days, call to booking, films sold elsewhere
+
+- `p.eventEnd` is the last day, set only for an event of more than one day. **Never compare `eventDate` to ask whether a day is taken**: use `evOn(p, day)`, `evMeet(a, b)`,
+  `lastDay(p)` and `evDays(p)` in `core.js`. Change dates through `setEvent(p, date, end)`. Anything counted before the event goes by the first day, anything after it by the last.
+  Write the date for people with `evShort` and `evLong`. Sunset and the forecast are for the first day. A slice for a client or the crew carries `...evEnd(p)`.
+- `p.callOn` is the day a sales call was taken, typed by the owner. `callTaken(p)` is the one place that answers it; `callToBook(yr)` is the report.
+- `gallery_items.buy`: the studio's own payment page for a locked film. `buyLink` lets only https through, on the way in and on the way out. Nothing tells us about a payment made there, so
+  the owner unlocks the film. `/film` never starts a checkout for such a film.
+- The Money in chart keeps the year that was picked (`meta.money.yr`), not "next year".
+
 ## 3.52.0: shipping prices, and an address for free orders
 
 - `settings.store.post = { home, in, out }`, one price per order. `orderCreate` works it out (`postCfg`); the page only shows it. The client picks the country in the cart, and
