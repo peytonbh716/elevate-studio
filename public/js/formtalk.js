@@ -93,7 +93,7 @@ function ftOpts(fl, was, now) {
   ['vals', 'prices'].forEach(k => { if (!Array.isArray(fl[k])) return; if (was.length !== now.length) { const old = fl[k]; fl[k] = now.map(o => { const i = was.indexOf(o); return i >= 0 && old[i] != null ? old[i] : k === 'vals' ? ftGuess(o) : ''; }); } });
   Object.keys(fl.curs || {}).forEach(c => { const old = fl.curs[c] || [], from = curNow(); fl.curs[c] = now.map((o, i) => { const j = was.length === now.length ? i : was.indexOf(o); return j >= 0 && old[j] != null && (was[j] === o || old[j] !== curWords(was[j], from, c)) ? old[j] : curWords(o, from, c); }); });   // words nobody changed follow the choice
   if (was.length !== now.length) return; const ch = now.map((o, i) => i).filter(i => was[i] !== now[i]); if (ch.length !== 1) return; const a = was[ch[0]], b = now[ch[0]];
-  ['branches', 'rules', 'metaRules'].forEach(k => (FB[k] || []).forEach(r => (r.when || []).forEach(c => { if (c && c.f === fl.id && c.v === a) c.v = b; }))); (fl.logic || []).forEach(r => { if (r && r.is === a) r.is = b; });
+  ['branches', 'rules', 'metaRules', 'fits'].forEach(k => (FB[k] || []).forEach(r => (r.when || []).forEach(c => { if (c && c.f === fl.id && c.v === a) c.v = b; }))); (fl.logic || []).forEach(r => { if (r && r.is === a) r.is = b; });
 }
 
 /* ---------- calculated numbers ---------- */
